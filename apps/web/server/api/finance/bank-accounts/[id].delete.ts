@@ -1,11 +1,8 @@
+import { deleteItem, getPortalScope, listItems, requireCan } from '../../../utils/portal'
 import {
-  deleteItem,
-  getPortalScope,
-  listItems,
-  requireCan,
-  scopeZoneIds,
-} from '../../../utils/portal'
-import { assertBudgetScopeTarget } from '../../../utils/finance-real'
+  assertBudgetScopeTarget,
+  financeVisibleZoneIds,
+} from '../../../utils/finance-real'
 
 /** DELETE /api/finance/bank-accounts/:id — remove a configured bank account. */
 export default defineEventHandler(async (event) => {
@@ -31,7 +28,7 @@ export default defineEventHandler(async (event) => {
     scope,
     String(existing.scope_type) as 'branch' | 'zone' | 'area',
     String(existing.scope_id),
-    await scopeZoneIds(event, scope),
+    await financeVisibleZoneIds(event, scope),
   )
   await deleteItem(event, scope, 'finance_bank_accounts', id)
   return { data: { deleted: true, id } }

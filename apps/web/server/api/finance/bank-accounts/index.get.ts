@@ -1,11 +1,9 @@
 import { z } from 'zod'
+import { getPortalScope, listItems, requireCan } from '../../../utils/portal'
 import {
-  getPortalScope,
-  listItems,
-  requireCan,
-  scopeZoneIds,
-} from '../../../utils/portal'
-import { assertBudgetScopeTarget } from '../../../utils/finance-real'
+  assertBudgetScopeTarget,
+  financeVisibleZoneIds,
+} from '../../../utils/finance-real'
 
 const querySchema = z.object({
   scope_type: z.enum(['branch', 'zone', 'area']),
@@ -25,7 +23,12 @@ export default defineEventHandler(async (event) => {
     })
   }
   const { scope_type: scopeType, scope_id: scopeId } = parsed.data
-  assertBudgetScopeTarget(scope, scopeType, scopeId, await scopeZoneIds(event, scope))
+  assertBudgetScopeTarget(
+    scope,
+    scopeType,
+    scopeId,
+    await financeVisibleZoneIds(event, scope),
+  )
   const result = await listItems<Record<string, unknown>>(
     event,
     scope,
@@ -45,6 +48,7 @@ export default defineEventHandler(async (event) => {
         'bank_name',
         'account_name',
         'account_number',
+        'opening_balance',
         'sort_order',
         'active',
       ],
@@ -52,5 +56,11 @@ export default defineEventHandler(async (event) => {
       limit: -1,
     },
   )
-  return { data: result.data.map((row) => ({ ...row, id: String(row.id) })) }
+  return {
+    data: result.data.map((row) => ({
+      ...row,
+      id: String(row.id),
+      opening_balance: Number(row.opening_balance ?? 0),
+    })),
+  }
 })

@@ -182,12 +182,14 @@ describe('batch 80 — server finance module semantics', () => {
 
 describe('batch 80 — finance UI surfaces', () => {
   const hub = codeOf('apps/web/pages/finance/index.vue')
+  const hubTabs = codeOf('apps/web/components/FinanceHubTabs.vue')
 
   it('replaces the simplified hub tabs with workbook finance tabs', () => {
-    assert.match(hub, /Weekly remittances/)
-    assert.match(hub, /Monthly financial summary/)
-    assert.match(hub, /Budgets/)
-    assert.match(hub, /Chart of accounts/)
+    assert.match(hubTabs, /Weekly remittances/)
+    assert.match(hubTabs, /Monthly financial summary/)
+    assert.match(hubTabs, /Budgets/)
+    assert.match(hubTabs, /Chart of accounts/)
+    assert.match(hub, /FinanceHubTabs/)
     assert.match(hub, /FinanceRealDashboard/)
     assert.match(hub, /FinanceRealWeekly/)
     assert.match(hub, /FinanceRealStatements/)
@@ -215,7 +217,7 @@ describe('batch 80 — finance UI surfaces', () => {
     assert.match(src, /Closing bank/)
     assert.match(src, /Closing cash/)
     assert.match(src, /\/api\/finance\/monthly-summaries/)
-    assert.match(src, /Download XLSX/)
+    assert.match(src, /Download monthly statement XLSX/)
   })
 
   it('budgets view lets multiple Q1–Q3 quarters be selected', () => {
@@ -234,8 +236,8 @@ describe('batch 80 — finance UI surfaces', () => {
   it('chart view is grouped by workbook sections and filters by scope', () => {
     const src = codeOf('apps/web/components/FinanceRealChart.vue')
     assert.match(src, /FINANCE_SECTIONS/)
-    assert.match(src, /SAGE code/)
-    assert.match(src, /Q\/B code/)
+    assert.match(src, /Code/)
+    assert.match(src, /Account name/)
     assert.match(src, /All scopes/)
     assert.match(src, /\/api\/finance\/chart/)
   })

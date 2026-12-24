@@ -107,7 +107,7 @@ describe('batch 83/86 — monthly summary auto-applies the 2026 formula ratio', 
     assert.match(formula, /rules\.area_rate/)
     assert.match(formula, /rules\.savings_rate/)
     assert.match(ui, /WECA 2026 formula/)
-    assert.match(ui, /Area retained/)
+    assert.match(ui, /Area projects/)
     assert.match(ui, /Savings/)
   })
 

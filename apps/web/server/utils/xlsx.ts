@@ -31,16 +31,45 @@ export interface XlsxValidation {
   prompt?: string
 }
 
-export type XlsxCellValue =
-  | string
-  | number
-  | null
-  | undefined
-  | {
-      value?: string | number | null
-      formula?: string
-      bold?: boolean
-    }
+export type XlsxBorderStyle = 'thin' | 'medium' | 'thick' | 'double' | 'dashed' | 'dotted'
+
+export interface XlsxBorderSide {
+  style?: XlsxBorderStyle
+  color?: string
+}
+
+export interface XlsxStyle {
+  font?: {
+    name?: string
+    size?: number
+    bold?: boolean
+    italic?: boolean
+    color?: string
+  }
+  /** Solid fill colour as RRGGBB or AARRGGBB. */
+  fill?: string | null
+  border?: {
+    left?: XlsxBorderSide
+    right?: XlsxBorderSide
+    top?: XlsxBorderSide
+    bottom?: XlsxBorderSide
+  }
+  alignment?: {
+    horizontal?: 'left' | 'center' | 'right' | 'justify'
+    vertical?: 'top' | 'center' | 'bottom'
+    wrapText?: boolean
+  }
+  numFmt?: string
+}
+
+export interface XlsxCellObject {
+  value?: string | number | null
+  formula?: string
+  bold?: boolean
+  style?: XlsxStyle
+}
+
+export type XlsxCellValue = string | number | null | undefined | XlsxCellObject
 
 export interface XlsxSheet {
   name: string
@@ -55,6 +84,29 @@ export interface XlsxSheet {
   /** 1-based column indexes painted as required headers. */
   requiredColumns?: number[]
   widths?: Record<number, number>
+  /** A1 ranges to merge, e.g. A1:K1. */
+  merges?: string[]
+  /** Explicit row heights in points keyed by 1-based row number. */
+  rowHeights?: Record<number, number>
+  defaultRowHeight?: number
+  /** Top-left cell of the frozen pane, e.g. D1. */
+  freezePane?: string
+  showGridLines?: boolean
+  /** RRGGBB or AARRGGBB tab colour. */
+  tabColor?: string
+  /** A1 range, e.g. A1:F127. */
+  printArea?: string
+  orientation?: 'portrait' | 'landscape'
+  paperSize?: number
+  centerHorizontally?: boolean
+  margins?: {
+    left?: number
+    right?: number
+    top?: number
+    bottom?: number
+    header?: number
+    footer?: number
+  }
 }
 
 function xmlEscape(value: string): string {
@@ -209,11 +261,247 @@ export function unzip(buffer: Buffer): Map<string, Buffer> {
   return files
 }
 
-// ---------------------------------------------------------------------------
-// Writer.
-// ---------------------------------------------------------------------------
+function normaliseColor(value: string | undefined): string | undefined {
+  if (!value) return undefined
+  const raw = value.replace(/^#/, '').toUpperCase()
+  if (/^[0-9A-F]{6}$/.test(raw)) return `FF${raw}`
+  if (/^[0-9A-F]{8}$/.test(raw)) return raw
+  return undefined
+}
 
-function sheetXml(sheet: XlsxSheet): string {
+function borderSide(tag: string, side: XlsxBorderSide | undefined): string {
+  if (!side || !side.style) return `<${tag}/>`
+  const color = normaliseColor(side.color) ?? 'FF000000'
+  return `<${tag} style="${side.style}"><color rgb="${color}"/></${tag}>`
+}
+
+interface StyleXf {
+  numFmtId: number
+  fontId: number
+  fillId: number
+  borderId: number
+  alignment?: XlsxStyle['alignment']
+}
+
+class StyleRegistry {
+  readonly numFmts: Array<{ id: number; formatCode: string }> = [
+    { id: 164, formatCode: 'yyyy-mm-dd' },
+  ]
+
+  private readonly numFmtIds = new Map<string, number>([['yyyy-mm-dd', 164]])
+
+  private nextNumFmtId = 165
+
+  readonly fonts: Array<{
+    name: string
+    size: number
+    bold?: boolean
+    italic?: boolean
+    color?: string
+  }> = [
+    { name: 'Calibri', size: 11 },
+    { name: 'Calibri', size: 11, bold: true, color: 'FFFFFFFF' },
+    { name: 'Calibri', size: 11, bold: true },
+  ]
+
+  private readonly fontIds = new Map<string, number>()
+
+  readonly fills: Array<string | null> = [null, 'gray125', 'FF9A3412']
+  private readonly fillIds = new Map<string, number>([['FF9A3412', 2]])
+
+  readonly borders: Array<NonNullable<XlsxStyle['border']>> = [{}]
+  private readonly borderIds = new Map<string, number>()
+  readonly xfs: StyleXf[] = [
+    { numFmtId: 0, fontId: 0, fillId: 0, borderId: 0 },
+    { numFmtId: 0, fontId: 1, fillId: 2, borderId: 0 },
+    { numFmtId: 164, fontId: 0, fillId: 0, borderId: 0 },
+    { numFmtId: 0, fontId: 2, fillId: 0, borderId: 0 },
+  ]
+
+  private readonly styleIds = new Map<string, number>()
+
+  private numFmtId(format: string | undefined): number {
+    if (!format) return 0
+    const existing = this.numFmtIds.get(format)
+    if (existing !== undefined) return existing
+    const id = this.nextNumFmtId
+    this.nextNumFmtId += 1
+    this.numFmtIds.set(format, id)
+    this.numFmts.push({ id, formatCode: format })
+    return id
+  }
+
+  private fontId(font: NonNullable<XlsxStyle['font']>): number {
+    const entry = {
+      name: font.name ?? 'Calibri',
+      size: font.size ?? 11,
+      bold: font.bold === true,
+      italic: font.italic === true,
+      color: normaliseColor(font.color),
+    }
+    const key = JSON.stringify(entry)
+    const existing = this.fontIds.get(key)
+    if (existing !== undefined) return existing
+    // Check built-in fonts too so matching rich fonts reuse them.
+    if (entry.name === 'Calibri' && entry.size === 11 && !entry.bold && !entry.italic)
+      return 0
+    if (
+      entry.name === 'Calibri' &&
+      entry.size === 11 &&
+      entry.bold &&
+      !entry.italic &&
+      entry.color === 'FFFFFFFF'
+    )
+      return 1
+    if (
+      entry.name === 'Calibri' &&
+      entry.size === 11 &&
+      entry.bold &&
+      !entry.italic &&
+      !entry.color
+    )
+      return 2
+    const id = this.fonts.length
+    this.fonts.push(entry)
+    this.fontIds.set(key, id)
+    return id
+  }
+
+  private fillId(fill: string | null | undefined): number {
+    const color = normaliseColor(fill ?? undefined)
+    if (!color) return 0
+    const existing = this.fillIds.get(color)
+    if (existing !== undefined) return existing
+    const id = this.fills.length
+    this.fills.push(color)
+    this.fillIds.set(color, id)
+    return id
+  }
+
+  private borderId(border: NonNullable<XlsxStyle['border']> | undefined): number {
+    if (!border) return 0
+    const normalized = {
+      left: border.left?.style
+        ? {
+            style: border.left.style,
+            color: normaliseColor(border.left.color) ?? 'FF000000',
+          }
+        : undefined,
+      right: border.right?.style
+        ? {
+            style: border.right.style,
+            color: normaliseColor(border.right.color) ?? 'FF000000',
+          }
+        : undefined,
+      top: border.top?.style
+        ? {
+            style: border.top.style,
+            color: normaliseColor(border.top.color) ?? 'FF000000',
+          }
+        : undefined,
+      bottom: border.bottom?.style
+        ? {
+            style: border.bottom.style,
+            color: normaliseColor(border.bottom.color) ?? 'FF000000',
+          }
+        : undefined,
+    }
+    if (!normalized.left && !normalized.right && !normalized.top && !normalized.bottom)
+      return 0
+    const key = JSON.stringify(normalized)
+    const existing = this.borderIds.get(key)
+    if (existing !== undefined) return existing
+    const id = this.borders.length
+    this.borders.push(normalized)
+    this.borderIds.set(key, id)
+    return id
+  }
+
+  style(style: XlsxStyle): number {
+    const key = JSON.stringify(style)
+    const existing = this.styleIds.get(key)
+    if (existing !== undefined) return existing
+    const xf: StyleXf = {
+      numFmtId: this.numFmtId(style.numFmt),
+      fontId: this.fontId(style.font ?? {}),
+      fillId: this.fillId(style.fill),
+      borderId: this.borderId(style.border),
+      alignment: style.alignment,
+    }
+    const id = this.xfs.length
+    this.xfs.push(xf)
+    this.styleIds.set(key, id)
+    return id
+  }
+
+  stylesXml(): string {
+    const numFmts =
+      this.numFmts.length > 0
+        ? `<numFmts count="${this.numFmts.length}">${this.numFmts
+            .map(
+              (entry) =>
+                `<numFmt numFmtId="${entry.id}" formatCode="${xmlEscape(entry.formatCode)}"/>`,
+            )
+            .join('')}</numFmts>`
+        : ''
+    const fonts = `<fonts count="${this.fonts.length}">${this.fonts
+      .map((font) => {
+        const color = font.color ? `<color rgb="${font.color}"/>` : ''
+        return `<font>${font.bold ? '<b/>' : ''}${font.italic ? '<i/>' : ''}<sz val="${font.size}"/>${color}<name val="${xmlEscape(font.name)}"/></font>`
+      })
+      .join('')}</fonts>`
+    const fills = `<fills count="${this.fills.length}">${this.fills
+      .map((fill, index) => {
+        if (index === 0) return '<fill><patternFill patternType="none"/></fill>'
+        if (index === 1) return '<fill><patternFill patternType="gray125"/></fill>'
+        return `<fill><patternFill patternType="solid"><fgColor rgb="${fill ?? 'FF9A3412'}"/><bgColor indexed="64"/></patternFill></fill>`
+      })
+      .join('')}</fills>`
+    const borders = `<borders count="${this.borders.length}">${this.borders
+      .map((border) => {
+        if (!border || Object.keys(border).length === 0)
+          return '<border><left/><right/><top/><bottom/><diagonal/></border>'
+        return `<border>${borderSide('left', border.left)}${borderSide('right', border.right)}${borderSide('top', border.top)}${borderSide('bottom', border.bottom)}<diagonal/></border>`
+      })
+      .join('')}</borders>`
+    const cellXfs = `<cellXfs count="${this.xfs.length}">${this.xfs
+      .map((xf) => {
+        const alignment = xf.alignment
+          ? `<alignment${xf.alignment.horizontal ? ` horizontal="${xf.alignment.horizontal}"` : ''}${xf.alignment.vertical ? ` vertical="${xf.alignment.vertical}"` : ''}${xf.alignment.wrapText ? ' wrapText="1"' : ''}/>`
+          : ''
+        const attrs = [
+          `numFmtId="${xf.numFmtId}"`,
+          `fontId="${xf.fontId}"`,
+          `fillId="${xf.fillId}"`,
+          `borderId="${xf.borderId}"`,
+          'xfId="0"',
+          xf.numFmtId ? 'applyNumberFormat="1"' : '',
+          xf.fontId ? 'applyFont="1"' : '',
+          xf.fillId ? 'applyFill="1"' : '',
+          xf.borderId ? 'applyBorder="1"' : '',
+          alignment ? 'applyAlignment="1"' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')
+        return `<xf ${attrs}>${alignment}</xf>`
+      })
+      .join('')}</cellXfs>`
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${numFmts}${fonts}${fills}${borders}<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>${cellXfs}<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`
+  }
+}
+
+function freezePaneXml(ref: string | undefined): string {
+  if (!ref) return ''
+  const match = /^([A-Z]+)(\d+)$/.exec(ref.toUpperCase())
+  if (!match) return ''
+  const xSplit = columnIndex(match[1]!) - 1
+  const ySplit = Number(match[2]) - 1
+  const activePane = xSplit > 0 ? (ySplit > 0 ? 'bottomRight' : 'topRight') : 'bottomLeft'
+  return `<pane${xSplit > 0 ? ` xSplit="${xSplit}"` : ''}${ySplit > 0 ? ` ySplit="${ySplit}"` : ''} topLeftCell="${ref.toUpperCase()}" activePane="${activePane}" state="frozen"/>`
+}
+
+function sheetXml(sheet: XlsxSheet, registry: StyleRegistry): string {
   const rows: string[] = []
   let maxColumns = 1
   const cellXml = (
@@ -222,33 +510,35 @@ function sheetXml(sheet: XlsxSheet): string {
     raw: XlsxCellValue,
     defaultBold = false,
   ): string => {
-    if (raw === null || raw === undefined || raw === '') return ''
-    let value: string | number | null | undefined = raw as string | number
-    let formula: string | undefined
-    let bold = defaultBold
-    if (typeof raw === 'object') {
-      value = raw.value
-      formula = raw.formula
-      bold = raw.bold === true
-    }
+    const object: XlsxCellObject | null =
+      typeof raw === 'object' && raw !== null ? raw : null
+    const value: string | number | null | undefined = object
+      ? object.value
+      : (raw as string | number | null | undefined)
+    const formula = object?.formula
+    const style = object?.style
+    const bold = object ? object.bold === true : defaultBold
+    const styleId = style ? registry.style(style) : bold ? 3 : defaultBold ? 1 : 0
+    const hasStyle = styleId > 0
+    const hasValue = value !== null && value !== undefined && value !== ''
+    if (!formula && !hasValue && !hasStyle) return ''
     const ref = `${columnLetter(columnNumber)}${rowNumber}`
+    const styleAttr = styleId > 0 ? ` s="${styleId}"` : ''
     if (formula) {
-      const style = bold ? ' s="3"' : ''
-      const cached =
-        typeof value === 'number' && Number.isFinite(value)
-          ? `<v>${value}</v>`
-          : typeof value === 'string' && value !== ''
-            ? `<v>${xmlEscape(value)}</v>`
-            : ''
-      return `<c r="${ref}"${style}><f>${xmlEscape(formula)}</f>${cached}</c>`
+      const formulaBody = formula.startsWith('=') ? formula.slice(1) : formula
+      if (typeof value === 'number' && Number.isFinite(value)) {
+        return `<c r="${ref}"${styleAttr}><f>${xmlEscape(formulaBody)}</f><v>${value}</v></c>`
+      }
+      if (typeof value === 'string' && value !== '') {
+        return `<c r="${ref}"${styleAttr} t="str"><f>${xmlEscape(formulaBody)}</f><v>${xmlEscape(value)}</v></c>`
+      }
+      return `<c r="${ref}"${styleAttr}><f>${xmlEscape(formulaBody)}</f></c>`
     }
+    if (!hasValue) return `<c r="${ref}"${styleAttr}/>`
     if (typeof value === 'number' && Number.isFinite(value)) {
-      return `<c r="${ref}"${bold ? ' s="3"' : ''}><v>${value}</v></c>`
+      return `<c r="${ref}"${styleAttr}><v>${value}</v></c>`
     }
-    const text = String(value ?? '')
-    if (text === '') return ''
-    const style = bold ? ' s="3"' : defaultBold ? ' s="1"' : ''
-    return `<c r="${ref}" t="inlineStr"${style}><is><t>${xmlEscape(text)}</t></is></c>`
+    return `<c r="${ref}"${styleAttr} t="inlineStr"><is><t>${xmlEscape(String(value ?? ''))}</t></is></c>`
   }
 
   if (Array.isArray(sheet.matrix)) {
@@ -256,17 +546,23 @@ function sheetXml(sheet: XlsxSheet): string {
     sheet.matrix.forEach((row, rowIndex) => {
       const number = rowIndex + 1
       const cells = row.map((cell, index) => cellXml(number, index + 1, cell)).join('')
-      if (cells !== '') rows.push(`<row r="${number}">${cells}</row>`)
-      else rows.push(`<row r="${number}"/>`)
+      const height = sheet.rowHeights?.[number]
+      const attrs = height
+        ? ` r="${number}" ht="${height}" customHeight="1"`
+        : ` r="${number}"`
+      if (cells !== '') rows.push(`<row${attrs}>${cells}</row>`)
+      else rows.push(height ? `<row${attrs}/>` : `<row r="${number}"/>`)
     })
   } else {
     const header = sheet.header ?? []
     maxColumns = Math.max(maxColumns, header.length)
+    const headerHeight = sheet.rowHeights?.[1]
     rows.push(
-      `<row r="1">${header
+      `<row r="1"${headerHeight ? ` ht="${headerHeight}" customHeight="1"` : ''}>${header
         .map((value, index) => {
-          const style = sheet.requiredColumns?.includes(index + 1) ? ' s="1"' : ''
-          return `<c r="${columnLetter(index + 1)}1" t="inlineStr"${style}><is><t>${xmlEscape(value)}</t></is></c>`
+          const styleId = sheet.requiredColumns?.includes(index + 1) ? 1 : 0
+          const styleAttr = styleId ? ` s="${styleId}"` : ''
+          return `<c r="${columnLetter(index + 1)}1"${styleAttr} t="inlineStr"><is><t>${xmlEscape(value)}</t></is></c>`
         })
         .join('')}</row>`,
     )
@@ -276,11 +572,22 @@ function sheetXml(sheet: XlsxSheet): string {
         .map((_, index) => {
           const value = row[index] ?? ''
           if (value === '') return ''
-          const dateStyle = sheet.dateColumns?.includes(index + 1) ? ' s="2"' : ''
-          return `<c r="${columnLetter(index + 1)}${number}" t="inlineStr"${dateStyle}><is><t>${xmlEscape(value)}</t></is></c>`
+          const styleId = sheet.dateColumns?.includes(index + 1) ? 2 : 0
+          const styleAttr = styleId ? ` s="${styleId}"` : ''
+          return `<c r="${columnLetter(index + 1)}${number}"${styleAttr} t="inlineStr"><is><t>${xmlEscape(value)}</t></is></c>`
         })
         .join('')
-      rows.push(`<row r="${number}">${cells}</row>`)
+      const height = sheet.rowHeights?.[number]
+      const attrs = height
+        ? ` r="${number}" ht="${height}" customHeight="1"`
+        : ` r="${number}"`
+      rows.push(
+        cells !== ''
+          ? `<row${attrs}>${cells}</row>`
+          : height
+            ? `<row${attrs}/>`
+            : `<row r="${number}"/>`,
+      )
     })
   }
   const columnIndexes = new Set<number>()
@@ -307,11 +614,38 @@ function sheetXml(sheet: XlsxSheet): string {
           .join('')}</dataValidations>`
       : ''
   const rowCount = Math.max(1, rows.length)
+  const sheetPr = sheet.tabColor
+    ? `<sheetPr><tabColor rgb="${normaliseColor(sheet.tabColor) ?? sheet.tabColor}"/></sheetPr>`
+    : ''
+  const pane = freezePaneXml(sheet.freezePane)
+  const views = `<sheetViews><sheetView${sheet.showGridLines === false ? ' showGridLines="0"' : ''} workbookViewId="0">${pane}</sheetView></sheetViews>`
+  const formatPr =
+    sheet.defaultRowHeight !== undefined
+      ? `<sheetFormatPr defaultRowHeight="${sheet.defaultRowHeight}" customHeight="1"/>`
+      : ''
+  const merges =
+    sheet.merges && sheet.merges.length > 0
+      ? `<mergeCells count="${sheet.merges.length}">${sheet.merges
+          .map((range) => `<mergeCell ref="${range}"/>`)
+          .join('')}</mergeCells>`
+      : ''
+  const printOptions = sheet.centerHorizontally
+    ? '<printOptions horizontalCentered="1"/>'
+    : ''
+  const margins = sheet.margins
+    ? `<pageMargins left="${sheet.margins.left ?? 0.7}" right="${sheet.margins.right ?? 0.7}" top="${sheet.margins.top ?? 0.75}" bottom="${sheet.margins.bottom ?? 0.75}" header="${sheet.margins.header ?? 0.3}" footer="${sheet.margins.footer ?? 0.3}"/>`
+    : ''
+  const pageSetup =
+    sheet.orientation || sheet.paperSize
+      ? `<pageSetup${sheet.orientation ? ` orientation="${sheet.orientation}"` : ''}${sheet.paperSize ? ` paperSize="${sheet.paperSize}"` : ''}/>`
+      : ''
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:${columnLetter(Math.max(1, maxColumns))}${rowCount}"/>${cols}<sheetData>${rows.join('')}</sheetData>${validations}</worksheet>`
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${sheetPr}<dimension ref="A1:${columnLetter(Math.max(1, maxColumns))}${rowCount}"/>${views}${formatPr}${cols}<sheetData>${rows.join('')}</sheetData>${merges}${validations}${printOptions}${margins}${pageSetup}</worksheet>`
 }
 
 export function buildXlsx(sheets: XlsxSheet[]): Buffer {
+  const registry = new StyleRegistry()
+  const sheetXmls = sheets.map((sheet) => sheetXml(sheet, registry))
   const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${sheets
     .map(
@@ -323,13 +657,23 @@ export function buildXlsx(sheets: XlsxSheet[]): Buffer {
     )}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`
   const rootRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`
+  const definedNames = sheets
+    .map((sheet, index) =>
+      sheet.printArea
+        ? `<definedName name="_xlnm.Print_Area" localSheetId="${index}">&#39;${xmlEscape(sheet.name.replaceAll("'", "''"))}&#39;!${sheet.printArea}</definedName>`
+        : '',
+    )
+    .filter(Boolean)
+    .join('')
   const workbook = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets
     .map(
       (sheet, index) =>
         `<sheet name="${xmlEscape(sheet.name)}" sheetId="${index + 1}"${sheet.hidden ? ' state="hidden"' : ''} r:id="rId${index + 1}"/>`,
     )
-    .join('')}</sheets></workbook>`
+    .join(
+      '',
+    )}</sheets>${definedNames ? `<definedNames>${definedNames}</definedNames>` : ''}</workbook>`
   const workbookRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets
     .map(
@@ -339,17 +683,15 @@ export function buildXlsx(sheets: XlsxSheet[]): Buffer {
     .join(
       '',
     )}<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`
-  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy-mm-dd"/></numFmts><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF9A3412"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs></styleSheet>`
   const files = [
     { name: '[Content_Types].xml', data: Buffer.from(contentTypes) },
     { name: '_rels/.rels', data: Buffer.from(rootRels) },
     { name: 'xl/workbook.xml', data: Buffer.from(workbook) },
     { name: 'xl/_rels/workbook.xml.rels', data: Buffer.from(workbookRels) },
-    { name: 'xl/styles.xml', data: Buffer.from(styles) },
-    ...sheets.map((sheet, index) => ({
+    { name: 'xl/styles.xml', data: Buffer.from(registry.stylesXml()) },
+    ...sheets.map((_, index) => ({
       name: `xl/worksheets/sheet${index + 1}.xml`,
-      data: Buffer.from(sheetXml(sheet)),
+      data: Buffer.from(sheetXmls[index]!),
     })),
   ]
   return writeZip(files)

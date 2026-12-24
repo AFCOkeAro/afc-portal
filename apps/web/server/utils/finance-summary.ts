@@ -1025,6 +1025,8 @@ export interface MonthlySummaryOptions {
   scopeId?: string
   branchId?: string
   fullLines?: boolean
+  /** Return only the latest month that has recorded finance data. */
+  latestOnly?: boolean
 }
 
 export interface MonthlySummaryResult {
@@ -1213,7 +1215,12 @@ export async function loadMonthlySummaries(
   const branchMonthData = new Map<string, BranchMonthComputation>()
 
   for (const branch of visibleBranches) {
-    let openingBank = 0
+    let openingBank = roundMoney(
+      bankAccountsFor('branch', branch.id).reduce(
+        (total, account) => total + roundMoney(account.opening_balance ?? 0),
+        0,
+      ),
+    )
     let openingCash = 0
     for (const month of sortedAllMonths) {
       if (!orderedMonth(month)) continue
@@ -1261,7 +1268,12 @@ export async function loadMonthlySummaries(
     }
   }
 
-  const requestedMonths = months.filter(orderedMonth)
+  const requestedMonths =
+    options.latestOnly && months.length === 0
+      ? sortedAllMonths.length > 0
+        ? [sortedAllMonths[sortedAllMonths.length - 1]!]
+        : []
+      : months.filter(orderedMonth)
   const summaries: MonthlySummary[] = []
   const type = requestedType ?? 'branch'
 
@@ -1331,9 +1343,21 @@ export async function loadMonthlySummaries(
     areaMonths.add(monthKey(row.period_month))
   }
   for (const month of months) areaMonths.add(month)
+  for (const month of sortedAllMonths) areaMonths.add(month)
   const sortedAreaMonths = [...areaMonths].filter(orderedMonth).sort()
-  let openingAreaBank = 0
+  let openingAreaBank = roundMoney(
+    bankAccountsFor('area', areaId).reduce(
+      (total, account) => total + roundMoney(account.opening_balance ?? 0),
+      0,
+    ),
+  )
   let openingAreaCash = 0
+  const requestedAreaMonths =
+    options.latestOnly && months.length === 0
+      ? sortedAreaMonths.length > 0
+        ? [sortedAreaMonths[sortedAreaMonths.length - 1]!]
+        : []
+      : requestedMonths
   for (const month of sortedAreaMonths) {
     const areaSummary = buildAreaMonthSummary({
       areaId,
@@ -1352,7 +1376,7 @@ export async function loadMonthlySummaries(
     })
     openingAreaBank = areaSummary.totals.closing_bank
     openingAreaCash = areaSummary.totals.closing_cash
-    if (!requestedMonths.includes(month)) continue
+    if (!requestedAreaMonths.includes(month)) continue
     summaries.push(areaSummary)
     for (const branch of areaBranches) {
       const summary = summariesByBranchMonth.get(`${branch.id}|${month}`)
@@ -1363,7 +1387,7 @@ export async function loadMonthlySummaries(
     summaries,
     branches: areaBranches,
     formulaVersion: formula.version,
-    months: requestedMonths,
+    months: requestedAreaMonths,
   }
 }
 

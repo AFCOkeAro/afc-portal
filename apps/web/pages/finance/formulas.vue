@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { WecaFormulaRow } from '~/types/finance'
-import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: ['staff', 'finance'] })
 
@@ -26,6 +25,10 @@ function percent(rate: number): string {
 
 function moneyFloor(value: number): string {
   return `₦${value.toLocaleString('en-NG', { maximumFractionDigits: 2 })}`
+}
+
+function openFinanceTab(tab: string): void {
+  void navigateTo({ path: '/finance', query: { tab } })
 }
 
 function rulesText(row: WecaFormulaRow): string[] {
@@ -63,7 +66,7 @@ function rulesText(row: WecaFormulaRow): string[] {
         />
       </template>
     </PageHeader>
-    <SectionHubTabs group="finance" active="/finance/formulas" />
+    <FinanceHubTabs active="formulas" @select="openFinanceTab" />
 
     <UAlert
       v-if="error"

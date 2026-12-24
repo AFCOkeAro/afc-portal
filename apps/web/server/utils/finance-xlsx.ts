@@ -1,13 +1,37 @@
+import type { WecaFormulaRules } from '@afc/shared/weca'
 import type { MonthlySummary, SummaryLine } from './finance-summary'
-import { buildXlsx, type XlsxCellValue, type XlsxSheet } from './xlsx'
+import {
+  buildXlsx,
+  type XlsxCellObject,
+  type XlsxCellValue,
+  type XlsxSheet,
+  type XlsxStyle,
+} from './xlsx'
 
-const SECTION_TITLES: Record<string, string> = {
-  income: 'CASH  INFLOW',
-  intercompany: 'Inter-Company',
-  capital: 'CAPITAL EXPENDITURE CASH OUTFLOW',
-  programme: 'PROGRAMME EXPENDITURE OUTFLOW',
-  recurrent: 'REVENUE EXPENDITURE OUTFLOW',
-  remittance: 'REMITTANCES',
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+]
+
+const STATEMENT_ZERO_FMT = '_(* #,##0_);_(* \\(#,##0\\);_(* "-"??_);_(@_)'
+const BRANCH_MONEY_FMT = '#,##0.00;[Red]\\(#,##0.00\\);"-";@'
+const SUMMARY_ATT_FMT = '_-* #,##0_-;\\-* #,##0_-;_-* "-"??_-;_-@'
+const SUMMARY_MONEY_FMT = '_-* #,##0.00_-;\\-* #,##0.00_-;_-* "-"??_-;_-@'
+
+function round2(value: unknown): number {
+  const number = Number(value ?? 0)
+  if (!Number.isFinite(number)) return 0
+  return Math.round((number + Number.EPSILON) * 100) / 100
 }
 
 function monthLabel(month: string): string {
@@ -19,6 +43,11 @@ function monthLabel(month: string): string {
   })
 }
 
+function monthName(month: string): string {
+  const [, monthNo] = month.split('-').map(Number)
+  return MONTH_NAMES[(monthNo ?? 1) - 1] ?? month
+}
+
 function shortMonthLabel(month: string): string {
   const [year, monthNo] = month.split('-').map(Number)
   return new Date(Date.UTC(year!, monthNo! - 1, 1)).toLocaleString('en-US', {
@@ -28,14 +57,14 @@ function shortMonthLabel(month: string): string {
   })
 }
 
-function sanitizeSheetName(raw: string, used: Set<string>): string {
+function uniqueSheetName(raw: string, used: Set<string>): string {
   let base = String(raw || 'Sheet')
     .replaceAll('[', ' ')
     .replaceAll(']', ' ')
     .replace(/[\\/:*?"<>|]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 28)
+    .slice(0, 31)
   if (!base) base = 'Sheet'
   let name = base
   let index = 2
@@ -48,52 +77,118 @@ function sanitizeSheetName(raw: string, used: Set<string>): string {
   return name
 }
 
-function money(value: unknown, digits = 2): number {
-  const number = Number(value ?? 0)
-  if (!Number.isFinite(number)) return 0
-  const factor = 10 ** digits
-  return Math.round((number + Number.EPSILON) * factor) / factor
+function borderSide(style: 'thin' | 'medium' = 'thin') {
+  return { style, color: 'FF000000' }
+}
+
+function thinBorder(style: 'thin' | 'medium' = 'thin'): NonNullable<XlsxStyle['border']> {
+  const side = borderSide(style)
+  return { left: side, right: side, top: side, bottom: side }
+}
+
+function sideBorder(options: {
+  left?: 'thin' | 'medium' | 'none'
+  right?: 'thin' | 'medium' | 'none'
+  top?: 'thin' | 'medium' | 'none'
+  bottom?: 'thin' | 'medium' | 'none'
+}): NonNullable<XlsxStyle['border']> {
+  const make = (value: 'thin' | 'medium' | 'none' | undefined) =>
+    !value || value === 'none' ? undefined : borderSide(value)
+  return {
+    left: make(options.left),
+    right: make(options.right),
+    top: make(options.top),
+    bottom: make(options.bottom),
+  }
+}
+
+function cellStyle(options: {
+  font?: XlsxStyle['font']
+  bold?: boolean
+  numFmt?: string
+  border?: XlsxStyle['border']
+  horizontal?: NonNullable<XlsxStyle['alignment']>['horizontal']
+  vertical?: NonNullable<XlsxStyle['alignment']>['vertical']
+  wrapText?: boolean
+  fill?: string | null
+}): XlsxStyle {
+  const style: XlsxStyle = {
+    font: options.font ?? {
+      name: 'Ebrima',
+      size: 10,
+      bold: options.bold === true,
+      color: 'FF000000',
+    },
+    numFmt: options.numFmt,
+    border: options.border,
+    alignment:
+      options.horizontal || options.vertical || options.wrapText
+        ? {
+            horizontal: options.horizontal,
+            vertical: options.vertical,
+            wrapText: options.wrapText,
+          }
+        : undefined,
+    fill: options.fill ?? undefined,
+  }
+  return style
+}
+
+function valueCell(
+  value: string | number | null | undefined,
+  style?: XlsxStyle,
+): XlsxCellObject {
+  return { value, style }
+}
+
+function blankCell(style?: XlsxStyle): XlsxCellObject {
+  return { value: null, style }
+}
+
+function formulaCell(
+  formula: string,
+  value: number | string | null,
+  style?: XlsxStyle,
+): XlsxCellObject {
+  return { formula, value, style }
 }
 
 function lineValue(line: SummaryLine | undefined): [number, number, number] {
   if (!line) return [0, 0, 0]
-  return [money(line.bank), money(line.cash), money(line.total)]
+  return [round2(line.bank), round2(line.cash), round2(line.total)]
 }
 
-function addLineRow(
-  matrix: XlsxCellValue[][],
-  line: SummaryLine | undefined,
-  fallback: { sage?: string; qb?: string; name: string },
-): void {
-  const [bank, cash, total] = lineValue(line)
-  matrix.push([
-    line?.sage_code ?? fallback.sage ?? '',
-    line?.qb_code ?? fallback.qb ?? '',
-    line?.name ?? fallback.name,
-    bank,
-    cash,
-    total,
-  ])
+const SECTION_TITLES: Record<string, string> = {
+  capital: 'CAPITAL EXPENDITURE CASH OUTFLOW',
+  programme: 'PROGRAMME EXPENDITURE OUTFLOW',
+  recurrent: 'REVENUE EXPENDITURE OUTFLOW ',
+  remittance: 'REMITTANCES',
 }
 
-function sectionRows(
-  summary: MonthlySummary,
-  sections: string[],
-  includeZero = true,
-): Array<{ section: string; lines: SummaryLine[] }> {
-  return sections.map((section) => ({
-    section,
-    lines: summary.lines
-      .filter(
-        (line) =>
-          line.section === section &&
-          (includeZero || line.total !== 0 || line.bank !== 0 || line.cash !== 0),
-      )
-      .sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name)),
-  }))
+function statementLines(summary: MonthlySummary, sections: string[]): SummaryLine[] {
+  return summary.lines
+    .filter((line) => sections.includes(line.section))
+    .sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name))
 }
 
-function buildWorkbookSheet(
+function isFundTransferLine(line: SummaryLine): boolean {
+  const name = line.name.toLowerCase()
+  return name.includes('bank withdrawal') || name.includes('cash lodgement')
+}
+
+function formatBandMoney(value: number): string {
+  return `N${Number(value).toLocaleString('en-US', { maximumFractionDigits: 2 })}`
+}
+
+function percentLabel(rate: number): string {
+  return `${Number((rate * 100).toFixed(4))}%`
+}
+
+function numberLiteral(value: number): string {
+  return String(Number(value.toFixed(6)))
+}
+
+function buildStatementSheet(
   summary: MonthlySummary,
   context: { scopeName: string; branchAreaName?: string; year: string },
 ): XlsxSheet {
@@ -102,223 +197,654 @@ function buildWorkbookSheet(
     ? 'AREA MONTHLY FINANCIAL STATEMENT'
     : 'BRANCH MONTHLY FINANCIAL STATEMENT'
   const label = isArea ? 'AREA' : 'BRANCH'
+  const moneyFmt = isArea ? STATEMENT_ZERO_FMT : BRANCH_MONEY_FMT
+  // Keep style creation explicit; Ebrima 10 is the workbook template font.
+  const titleCellStyle = cellStyle({
+    font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
+    horizontal: 'center',
+  })
+  const labelStyle = cellStyle({
+    font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
+  })
+  const sectionStyle = (align: 'center' | undefined, horizontalText = false) =>
+    cellStyle({
+      font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
+      numFmt: horizontalText ? moneyFmt : undefined,
+      border: thinBorder('thin'),
+      horizontal: align,
+    })
+  const lineTextStyle = cellStyle({
+    font: { name: 'Ebrima', size: 10, color: 'FF000000' },
+    border: thinBorder('thin'),
+  })
+  const lineNumberStyle = cellStyle({
+    font: { name: 'Ebrima', size: 10, color: 'FF000000' },
+    numFmt: moneyFmt,
+    border: thinBorder('thin'),
+  })
+  const boldTextStyle = cellStyle({
+    font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
+    border: thinBorder('thin'),
+  })
+  const boldNumberStyle = cellStyle({
+    font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
+    numFmt: moneyFmt,
+    border: thinBorder('thin'),
+  })
+  const plainStyle = cellStyle({
+    font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
+  })
+  const plainNormalStyle = cellStyle({
+    font: { name: 'Ebrima', size: 10, color: 'FF000000' },
+  })
+
   const matrix: XlsxCellValue[][] = []
-  matrix.push([null, null, 'APOSTOLIC FAITH CHURCH WECA HQTS'])
-  matrix.push([null, null, title])
-  matrix.push([null, `${label}:`, context.scopeName, 'YEAR:', context.year])
-  matrix.push([
-    null,
-    'AREA:',
-    context.branchAreaName ?? '',
-    'MONTH:',
-    monthLabel(summary.period_month),
-  ])
-  matrix.push(['CODE/SAGE', 'CODE Q/B', 'DESCRIPTION', 'BANK', 'CASH', 'TOTAL'])
-
-  // Section A — cash inflow, including opening balance and fund transfers.
-  matrix.push(['A', 'A', 'CASH  INFLOW'])
-  matrix.push([
-    '',
-    '',
-    'Balance Brought Forward',
-    money(summary.totals.opening_bank),
-    money(summary.totals.opening_cash),
-    money(summary.totals.opening_bank + summary.totals.opening_cash),
-  ])
-  const inflowSections = isArea ? ['income', 'intercompany'] : ['income']
-  const inflowRows: Array<{
-    line?: SummaryLine
-    fallback?: { sage?: string; qb?: string; name: string }
-  }> = []
-  let sectionStarted = false
-  for (const group of sectionRows(summary, inflowSections)) {
-    if (group.section === 'intercompany') {
-      matrix.push(['', '', 'Inter-Company'])
-    }
-    for (const line of group.lines) {
-      addLineRow(matrix, line, { name: line.name })
-      inflowRows.push({ line })
-    }
-    if (group.section === 'income' && !sectionStarted) sectionStarted = true
+  const nextRow = () => matrix.length + 1
+  const pushRow = (row: XlsxCellValue[]) => {
+    matrix.push(row)
+    return matrix.length
   }
-  // Include visible accounts that were filtered out (zero-valued) in full
-  // template exports when lines are present only for non-zero summary rows.
-  if (summary.lines.length === 0) {
-    matrix.push(['', '', 'Tithes & Offering', 0, 0, 0])
-  }
-  const bankIn = money(summary.totals.opening_bank + summary.totals.bank_inflow)
-  const cashIn = money(summary.totals.opening_cash + summary.totals.cash_inflow)
-  matrix.push(['', '', 'TOTAL CASH INFLOW ', bankIn, cashIn, money(bankIn + cashIn)])
-
-  // Section B/C/D — expenditure sections.
-  const expenseTotals: Record<string, { bank: number; cash: number; total: number }> = {}
-  for (const section of ['capital', 'programme', 'recurrent']) {
-    matrix.push(['', '', SECTION_TITLES[section] ?? section.toUpperCase()])
-    const bankStart = matrix.length
-    for (const line of summary.lines
-      .filter((row) => row.section === section)
-      .sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name))) {
-      addLineRow(matrix, line, { name: line.name })
-    }
-    const bank = money(
-      summary.totals[
-        section === 'recurrent'
-          ? 'bank_expenditure'
-          : ('bank_expenditure' as keyof MonthlySummary['totals'])
-      ],
+  const pushBlankRow = () => pushRow([])
+  const styledHeaderRow = (
+    values: Array<string | null>,
+    options?: { numericCols?: number[] },
+  ) => {
+    pushRow(
+      values.map((value, index) => {
+        const numeric = options?.numericCols?.includes(index + 1)
+        return valueCell(
+          value ?? '',
+          cellStyle({
+            font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
+            numFmt: numeric ? moneyFmt : undefined,
+            border: thinBorder('thin'),
+            horizontal: index === 1 ? 'center' : undefined,
+          }),
+        )
+      }),
     )
-    // Compute section values from its own lines so the sheet is self-checking.
-    const sectionLines = summary.lines.filter((row) => row.section === section)
-    const sBank = money(sectionLines.reduce((t, row) => t + row.bank, 0))
-    const sCash = money(sectionLines.reduce((t, row) => t + row.cash, 0))
-    // For recurrent, exclude capital/programme from the total; each section
-    // is summed independently.
-    matrix.push([
-      '',
-      '',
-      `TOTAL ${SECTION_TITLES[section]}`,
-      sBank,
-      sCash,
-      money(sBank + sCash),
+  }
+
+  // Title block (merged C1:D1 and C2:D2 like the Treasury template).
+  pushRow([
+    blankCell(),
+    blankCell(),
+    valueCell('APOSTOLIC FAITH CHURCH WECA HQTS', titleCellStyle),
+    blankCell(),
+    blankCell(),
+    blankCell(),
+  ])
+  pushRow([
+    blankCell(),
+    blankCell(),
+    valueCell(title, titleCellStyle),
+    blankCell(),
+    blankCell(),
+    blankCell(),
+  ])
+  const label3 = isArea ? 'AREA:' : 'BRANCH:'
+  const label4 = isArea ? 'AREA HQ:' : 'AREA:'
+  pushRow([
+    blankCell(),
+    valueCell(label3, labelStyle),
+    valueCell(context.scopeName, plainNormalStyle),
+    valueCell(
+      isArea ? 'YEAR   ' : 'YEAR:',
+      cellStyle({
+        font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
+        numFmt: moneyFmt,
+      }),
+    ),
+    valueCell(context.year, plainNormalStyle),
+    blankCell(),
+  ])
+  pushRow([
+    blankCell(),
+    valueCell(label4, labelStyle),
+    valueCell(context.branchAreaName ?? '', plainNormalStyle),
+    valueCell(
+      'MONTH:',
+      cellStyle({
+        font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
+        numFmt: moneyFmt,
+      }),
+    ),
+    valueCell(monthLabel(summary.period_month), plainNormalStyle),
+    blankCell(),
+  ])
+  styledHeaderRow(
+    ['CODE/SAGE', 'CODE Q/B', 'DESCRIPTION', isArea ? 'BANK ' : 'BANK', 'CASH ', 'TOTAL'],
+    { numericCols: [4, 5, 6] },
+  )
+
+  const pushSectionHeader = (letter: string, titleText: string) => {
+    pushRow([
+      valueCell(letter, sectionStyle('center')),
+      valueCell(letter, sectionStyle('center')),
+      valueCell(titleText, sectionStyle(undefined)),
+      blankCell(sectionStyle(undefined, true)),
+      blankCell(sectionStyle(undefined, true)),
+      blankCell(sectionStyle(undefined, true)),
     ])
-    expenseTotals[section] = { bank: sBank, cash: sCash, total: money(sBank + sCash) }
-    void bankStart
-    void bank
+  }
+
+  const addStatementLine = (line: {
+    sage_code?: string | null
+    qb_code?: string | null
+    name: string
+    bank: number
+    cash: number
+    bold?: boolean
+  }) => {
+    const rowNumber = nextRow()
+    const bank = round2(line.bank)
+    const cash = round2(line.cash)
+    const total = round2(bank + cash)
+    const textStyle = line.bold ? boldTextStyle : lineTextStyle
+    const numberStyle = line.bold ? boldNumberStyle : lineNumberStyle
+    pushRow([
+      valueCell(line.sage_code ?? '', textStyle),
+      valueCell(line.qb_code ?? '', textStyle),
+      valueCell(line.name, textStyle),
+      valueCell(bank, numberStyle),
+      valueCell(cash, numberStyle),
+      formulaCell(
+        isArea ? `=+D${rowNumber}+E${rowNumber}` : `=D${rowNumber}+E${rowNumber}`,
+        total,
+        numberStyle,
+      ),
+    ])
+    return rowNumber
+  }
+
+  const pushSectionTotal = (
+    labelText: string,
+    firstLineRow: number,
+    lastLineRow: number,
+    values: { bank: number; cash: number; total: number },
+  ) => {
+    const rowNumber = nextRow()
+    const hasRange = lastLineRow >= firstLineRow
+    const dFormula = hasRange ? `=SUM(D${firstLineRow}:D${lastLineRow})` : undefined
+    const eFormula = hasRange ? `=SUM(E${firstLineRow}:E${lastLineRow})` : undefined
+    const fFormula = hasRange
+      ? isArea
+        ? `=SUM(F${firstLineRow}:F${lastLineRow})`
+        : `=D${rowNumber}+E${rowNumber}`
+      : undefined
+    pushRow([
+      blankCell(boldTextStyle),
+      blankCell(boldTextStyle),
+      valueCell(labelText, boldTextStyle),
+      dFormula
+        ? formulaCell(dFormula, round2(values.bank), boldNumberStyle)
+        : valueCell(round2(values.bank), boldNumberStyle),
+      eFormula
+        ? formulaCell(eFormula, round2(values.cash), boldNumberStyle)
+        : valueCell(round2(values.cash), boldNumberStyle),
+      fFormula
+        ? formulaCell(fFormula, round2(values.total), boldNumberStyle)
+        : valueCell(round2(values.total), boldNumberStyle),
+    ])
+    return rowNumber
+  }
+
+  // Section A — cash inflow.
+  pushSectionHeader('A', 'CASH  INFLOW')
+  addStatementLine({
+    sage_code: '',
+    qb_code: '',
+    name: 'Balance Brought Forward ',
+    bank: summary.totals.opening_bank,
+    cash: summary.totals.opening_cash,
+    bold: true,
+  })
+  const incomeLines = statementLines(summary, ['income'])
+  const regularIncome = incomeLines.filter((line) => !isFundTransferLine(line))
+  const fundTransferLines = incomeLines.filter(isFundTransferLine)
+  let incomeBank = 0
+  let incomeCash = 0
+  for (const line of regularIncome) {
+    const [bank, cash] = lineValue(line)
+    incomeBank = round2(incomeBank + bank)
+    incomeCash = round2(incomeCash + cash)
+    addStatementLine({
+      sage_code: line.sage_code,
+      qb_code: line.qb_code,
+      name: line.name,
+      bank,
+      cash,
+    })
+  }
+  if (isArea) {
+    const intercompany = statementLines(summary, ['intercompany'])
+    if (intercompany.length > 0) {
+      pushRow([
+        blankCell(lineTextStyle),
+        blankCell(lineTextStyle),
+        valueCell('Inter-Company', boldTextStyle),
+        blankCell(lineNumberStyle),
+        blankCell(lineNumberStyle),
+        blankCell(lineNumberStyle),
+      ])
+      for (const line of intercompany) {
+        const [bank, cash] = lineValue(line)
+        incomeBank = round2(incomeBank + bank)
+        incomeCash = round2(incomeCash + cash)
+        addStatementLine({
+          sage_code: line.sage_code,
+          qb_code: line.qb_code,
+          name: line.name,
+          bank,
+          cash,
+        })
+      }
+      pushBlankRow()
+    }
+  }
+  if (fundTransferLines.length > 0) {
+    pushRow([
+      blankCell(lineTextStyle),
+      blankCell(lineTextStyle),
+      valueCell('Fund Transfers', boldTextStyle),
+      blankCell(lineNumberStyle),
+      blankCell(lineNumberStyle),
+      blankCell(lineNumberStyle),
+    ])
+    for (const line of fundTransferLines) {
+      const [bank, cash] = lineValue(line)
+      incomeBank = round2(incomeBank + bank)
+      incomeCash = round2(incomeCash + cash)
+      addStatementLine({
+        sage_code: line.sage_code,
+        qb_code: line.qb_code,
+        name: line.name,
+        bank,
+        cash,
+      })
+    }
+  }
+  const bankIn = round2(summary.totals.opening_bank + summary.totals.bank_inflow)
+  const cashIn = round2(summary.totals.opening_cash + summary.totals.cash_inflow)
+  const totalInflowRow = nextRow()
+  pushRow([
+    blankCell(boldTextStyle),
+    blankCell(boldTextStyle),
+    valueCell('TOTAL CASH INFLOW ', boldTextStyle),
+    formulaCell(`=SUM(D6:D${totalInflowRow - 1})`, bankIn, boldNumberStyle),
+    formulaCell(`=SUM(E6:E${totalInflowRow - 1})`, cashIn, boldNumberStyle),
+    formulaCell(
+      isArea
+        ? `=SUM(F6:F${totalInflowRow - 1})`
+        : `=D${totalInflowRow}+E${totalInflowRow}`,
+      round2(bankIn + cashIn),
+      boldNumberStyle,
+    ),
+  ])
+  if (isArea) pushBlankRow()
+
+  // Sections B/C/D — expenditure.
+  const sectionTotals: Record<string, { row: number; first: number; last: number }> = {}
+  for (const [letter, section] of [
+    ['B', 'capital'],
+    ['C', 'programme'],
+    ['D', 'recurrent'],
+  ] as const) {
+    pushSectionHeader(letter, SECTION_TITLES[section]!)
+    const lines = statementLines(summary, [section])
+    const first = nextRow()
+    let bankSum = 0
+    let cashSum = 0
+    for (const line of lines) {
+      const [bank, cash] = lineValue(line)
+      bankSum = round2(bankSum + bank)
+      cashSum = round2(cashSum + cash)
+      addStatementLine({
+        sage_code: line.sage_code,
+        qb_code: line.qb_code,
+        name: line.name,
+        bank,
+        cash,
+      })
+    }
+    const last = matrix.length
+    const totalRow = pushSectionTotal(`TOTAL ${SECTION_TITLES[section]}`, first, last, {
+      bank: bankSum,
+      cash: cashSum,
+      total: round2(bankSum + cashSum),
+    })
+    sectionTotals[section] = { row: totalRow, first, last }
+    if (isArea) pushBlankRow()
   }
 
   // Section E — remittances.
-  matrix.push(['E', 'E', 'REMITTANCES'])
-  const remittanceLines = summary.lines.filter((row) => row.section === 'remittance')
-  for (const line of remittanceLines.sort(
-    (a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name),
-  )) {
-    addLineRow(matrix, line, { name: line.name })
+  pushSectionHeader('E', SECTION_TITLES.remittance!)
+  const remittanceLines = statementLines(summary, ['remittance'])
+  const remFirst = nextRow()
+  let remBank = 0
+  let remCash = 0
+  for (const line of remittanceLines) {
+    const [bank, cash] = lineValue(line)
+    remBank = round2(remBank + bank)
+    remCash = round2(remCash + cash)
+    addStatementLine({
+      sage_code: line.sage_code,
+      qb_code: line.qb_code,
+      name: line.name,
+      bank,
+      cash,
+    })
   }
-  const remBank = money(remittanceLines.reduce((t, row) => t + row.bank, 0))
-  const remCash = money(remittanceLines.reduce((t, row) => t + row.cash, 0))
-  matrix.push([
-    '',
-    '',
-    'TOTAL CASH REMITTANCE  ',
-    remBank,
-    remCash,
-    money(remBank + remCash),
+  const remLast = matrix.length
+  const totalRemRow = pushSectionTotal('TOTAL CASH REMITTANCE  ', remFirst, remLast, {
+    bank: remBank,
+    cash: remCash,
+    total: round2(remBank + remCash),
+  })
+  // Recompute section totals from the source lines to keep formulas self-checking.
+  const sectionSum = (section: string) =>
+    statementLines(summary, [section]).reduce(
+      (acc, line) => {
+        const [bank, cash] = lineValue(line)
+        return { bank: round2(acc.bank + bank), cash: round2(acc.cash + cash) }
+      },
+      { bank: 0, cash: 0 },
+    )
+  const cap = sectionSum('capital')
+  const pro = sectionSum('programme')
+  const rev = sectionSum('recurrent')
+  const totalOutflowBank = round2(cap.bank + pro.bank + rev.bank + remBank)
+  const totalOutflowCash = round2(cap.cash + pro.cash + rev.cash + remCash)
+  const totalOutflow = round2(totalOutflowBank + totalOutflowCash)
+  const totalOutflowRow = nextRow()
+  pushRow([
+    blankCell(boldTextStyle),
+    blankCell(boldTextStyle),
+    valueCell('TOTAL EXPENDITURE  OUTFLOW (B+C+D+ E) ', boldTextStyle),
+    formulaCell(
+      `=${
+        isArea ? '+' : ''
+      }D${sectionTotals.capital!.row}+D${sectionTotals.programme!.row}+D${sectionTotals.recurrent!.row}+D${totalRemRow}`,
+      totalOutflowBank,
+      boldNumberStyle,
+    ),
+    formulaCell(
+      `=${
+        isArea ? '+' : ''
+      }E${sectionTotals.capital!.row}+E${sectionTotals.programme!.row}+E${sectionTotals.recurrent!.row}+E${totalRemRow}`,
+      totalOutflowCash,
+      boldNumberStyle,
+    ),
+    formulaCell(
+      isArea
+        ? `=+F${sectionTotals.capital!.row}+F${sectionTotals.programme!.row}+F${sectionTotals.recurrent!.row}+F${totalRemRow}`
+        : `=D${totalOutflowRow}+E${totalOutflowRow}`,
+      totalOutflow,
+      boldNumberStyle,
+    ),
   ])
-  const totalOutBank = money(
-    Object.values(expenseTotals).reduce((t, row) => t + row.bank, 0) + remBank,
-  )
-  const totalOutCash = money(
-    Object.values(expenseTotals).reduce((t, row) => t + row.cash, 0) + remCash,
-  )
-  matrix.push([
-    '',
-    '',
-    'TOTAL EXPENDITURE  OUTFLOW (B+C+D+E) ',
-    totalOutBank,
-    totalOutCash,
-    money(totalOutBank + totalOutCash),
-  ])
-  matrix.push([
-    '',
-    '',
-    'BALANCE CARRIED FORWARD (A-(B+C+D+E)) ',
-    money(bankIn - totalOutBank),
-    money(cashIn - totalOutCash),
-    money(bankIn + cashIn - totalOutBank - totalOutCash),
+  const closingBank = round2(bankIn - totalOutflowBank)
+  const closingCash = round2(cashIn - totalOutflowCash)
+  const closingRow = nextRow()
+  pushRow([
+    blankCell(boldTextStyle),
+    blankCell(boldTextStyle),
+    valueCell('BALANCE CARRIED FORWARD (A-(B+C+D+E)) ', boldTextStyle),
+    formulaCell(
+      `=${isArea ? '+' : ''}D${totalInflowRow}-D${totalOutflowRow}`,
+      closingBank,
+      boldNumberStyle,
+    ),
+    formulaCell(
+      `=${isArea ? '+' : ''}E${totalInflowRow}-E${totalOutflowRow}`,
+      closingCash,
+      boldNumberStyle,
+    ),
+    formulaCell(
+      isArea
+        ? `=+F${totalInflowRow}-F${totalOutflowRow}`
+        : `=D${closingRow}+E${closingRow}`,
+      round2(closingBank + closingCash),
+      boldNumberStyle,
+    ),
   ])
 
-  matrix.push([])
-  matrix.push(['', '', 'COMPLETE THE SECTION MONTHLY'])
-  matrix.push(['', '', 'BANK ACCOUNTS '])
-  matrix.push(['', 'BANK', 'ACCOUNT NAME / NUMBER', 'OPENING BALANCE', '', ''])
+  if (isArea) {
+    pushBlankRow()
+    pushBlankRow()
+  }
+  // Bank accounts and signatures — keep the exact template wording/spacing.
+  pushRow([
+    blankCell(),
+    blankCell(),
+    valueCell('                    COMPLETE THE SECTION MONTHLY ', plainStyle),
+    blankCell(),
+    blankCell(),
+    blankCell(),
+  ])
+  pushRow([
+    blankCell(),
+    valueCell('BANK ACCOUNTS ', plainStyle),
+    blankCell(),
+    blankCell(),
+    blankCell(),
+    blankCell(),
+  ])
+  pushRow([
+    blankCell(),
+    valueCell(
+      'Please list any current, deposit or savings accounts etc with account name and balance ',
+      plainNormalStyle,
+    ),
+    blankCell(),
+    blankCell(),
+    blankCell(),
+    blankCell(),
+  ])
+  pushRow([
+    blankCell(),
+    valueCell('NAME OF BANK ', plainNormalStyle),
+    blankCell(),
+    blankCell(),
+    valueCell(
+      'AMOUNT=N= ',
+      cellStyle({
+        font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
+        numFmt: moneyFmt,
+      }),
+    ),
+    blankCell(),
+  ])
   const configuredAccounts = summary.bank_accounts ?? []
+  const accountStart = nextRow()
   if (configuredAccounts.length > 0) {
-    for (const account of configuredAccounts) {
-      matrix.push([
-        '',
-        account.bank_name,
-        `${account.account_name}${account.account_number ? ` · ${account.account_number}` : ''}`,
-        money(account.opening_balance ?? 0),
-        '',
-        '',
+    configuredAccounts.forEach((account, index) => {
+      const accountLabel = `${account.bank_name} - ${account.account_name}${account.account_number ? ` (${account.account_number})` : ''}`
+      pushRow([
+        blankCell(),
+        valueCell(
+          `${index + 1}) ${accountLabel}….............................................`,
+          cellStyle({
+            font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
+          }),
+        ),
+        blankCell(),
+        blankCell(),
+        valueCell(
+          round2(account.opening_balance ?? 0),
+          cellStyle({
+            font: { name: 'Ebrima', size: 10, color: 'FF000000' },
+            numFmt: moneyFmt,
+          }),
+        ),
+        blankCell(),
+      ])
+    })
+  } else {
+    for (let index = 1; index <= 3; index += 1) {
+      pushRow([
+        blankCell(),
+        valueCell(
+          `${index}) Bank ${index}….............................................`,
+          cellStyle({
+            font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
+          }),
+        ),
+        blankCell(),
+        blankCell(),
+        blankCell(
+          cellStyle({
+            font: { name: 'Ebrima', size: 10, color: 'FF000000' },
+            numFmt: moneyFmt,
+          }),
+        ),
+        blankCell(),
       ])
     }
-  } else {
-    matrix.push(['', '', 'No bank account configured for this scope', '', '', ''])
   }
-  matrix.push([
-    '',
-    '',
-    'Balance brought forward (auto)',
-    '',
-    '',
-    money(summary.totals.opening_bank),
+  const cashInHandRow = nextRow()
+  pushRow([
+    blankCell(),
+    valueCell(
+      'CASH IN HAND…...................',
+      cellStyle({
+        font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
+      }),
+    ),
+    blankCell(),
+    blankCell(),
+    valueCell(
+      round2(summary.totals.closing_cash),
+      cellStyle({
+        font: { name: 'Ebrima', size: 10, color: 'FF000000' },
+        numFmt: moneyFmt,
+      }),
+    ),
+    blankCell(),
   ])
-  matrix.push([
-    '',
-    '',
-    'Bank inflow less outflow (auto)',
-    '',
-    '',
-    money(summary.totals.closing_bank),
+  const bankAccountOpeningTotal = configuredAccounts.reduce(
+    (total, account) => round2(total + round2(account.opening_balance ?? 0)),
+    0,
+  )
+  pushRow([
+    blankCell(),
+    valueCell(
+      'TOTAL BALANCE AVAILABLE ….....................',
+      cellStyle({
+        font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
+      }),
+    ),
+    blankCell(),
+    blankCell(),
+    formulaCell(
+      `=SUM(E${accountStart}:E${cashInHandRow})`,
+      round2(bankAccountOpeningTotal + round2(summary.totals.closing_cash)),
+      cellStyle({
+        font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
+        numFmt: moneyFmt,
+        border: { bottom: borderSide('medium') },
+      }),
+    ),
+    blankCell(),
   ])
-  matrix.push(['', '', 'Cash in hand', '', '', money(summary.totals.closing_cash)])
-  matrix.push([
-    '',
-    '',
-    'TOTAL BALANCE AVAILABLE',
-    '',
-    '',
-    money(summary.totals.closing_total),
+  pushBlankRow()
+  pushRow([
+    blankCell(),
+    valueCell(
+      'G. Sec/Treasurer…................................',
+      cellStyle({
+        font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
+      }),
+    ),
+    blankCell(),
+    valueCell(
+      'Branch Pastor….....….........................',
+      cellStyle({
+        font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
+      }),
+    ),
+    blankCell(),
+    blankCell(),
   ])
-  matrix.push([
-    '',
-    '',
-    'Attendance (devotional monthly total)',
-    '',
-    '',
-    summary.attendance.total,
+  pushBlankRow()
+  pushRow([
+    blankCell(),
+    valueCell(
+      'Signature…...........................................',
+      cellStyle({
+        font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
+      }),
+    ),
+    blankCell(),
+    valueCell(
+      'Signature…........................................',
+      cellStyle({
+        font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
+      }),
+    ),
+    blankCell(),
+    blankCell(),
   ])
-  matrix.push([
-    '',
-    '',
-    'Attendance weeks present / expected',
-    '',
-    `${summary.attendance.weeks_present}/${summary.attendance.expected_weeks}`,
-    '',
+  pushRow([
+    blankCell(),
+    valueCell(
+      'Date…...................................................',
+      cellStyle({
+        font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
+      }),
+    ),
+    blankCell(),
+    valueCell(
+      'Date…................................................',
+      cellStyle({
+        font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
+      }),
+    ),
+    blankCell(),
+    blankCell(),
   ])
-  matrix.push([
-    '',
-    '',
-    'Weekly remittance weeks captured / expected',
-    '',
-    `${summary.remittance.captured_weeks}/${summary.remittance.expected_weeks}`,
-    '',
-  ])
-  matrix.push([
-    '',
-    '',
-    'Flags',
-    '',
-    summary.flags.length ? summary.flags.join(', ') : 'complete',
-    '',
-  ])
-  matrix.push([])
-  matrix.push(['', '', 'G. Sec/Treasurer', '', 'Branch Pastor', ''])
-  matrix.push(['', '', 'Signature', '', 'Signature', ''])
-  matrix.push(['', '', 'Date', '', 'Date', ''])
-  matrix.push(['', '', 'Prepared in duplicate after the close of the month.'])
-  matrix.push([
-    '',
-    '',
-    'Generated by AFC Portal — WECA 2026 formula',
-    '',
-    summary.formula_version,
-    '',
-  ])
+  const noteLines = isArea
+    ? [
+        '(To be prepared in duplicate immediately after the close of the month. Mail Original to',
+        'WECA and retain the second copy in your file) ',
+      ]
+    : [
+        '(To be prepared in triplicate immediately after the close of the month. Mail Original and   ',
+        ' duplicate to your Area Headquarters and retain the third copy in your file) ',
+      ]
+  for (const note of noteLines) {
+    pushRow([
+      blankCell(),
+      valueCell(
+        note,
+        cellStyle({
+          font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
+        }),
+      ),
+      blankCell(),
+      blankCell(),
+      blankCell(),
+      blankCell(),
+    ])
+  }
 
-  const widths: Record<number, number> = { 1: 14, 2: 12, 3: 46, 4: 16, 5: 16, 6: 16 }
-  return { name: 'BRANCH', matrix, widths }
+  const lastRow = matrix.length
+  const widths = isArea
+    ? { 1: 15.29, 2: 14.57, 3: 41.86, 4: 17.14, 5: 16.71, 6: 19.29 }
+    : { 1: 17.71, 2: 12.71, 3: 43.14, 4: 17.71, 5: 17.71, 6: 17.71 }
+  return {
+    name: label,
+    matrix,
+    widths,
+    merges: ['C1:D1', 'C2:D2'],
+    freezePane: undefined,
+    showGridLines: false,
+    tabColor: isArea ? 'FF00B050' : 'FFFF0000',
+    printArea: `$A$1:$F$${lastRow}`,
+    orientation: 'portrait',
+    paperSize: 9,
+    margins: { left: 0.45, right: 0.2, top: 0.4, bottom: 0.12, header: 0.3, footer: 0.3 },
+  }
 }
 
 export function buildFinanceWorkbook(args: {
@@ -335,13 +861,12 @@ export function buildFinanceWorkbook(args: {
   const monthList =
     months.length > 0 ? months : [...new Set(summaries.map((s) => s.period_month))].sort()
   const singleMonth = monthList.length === 1
-
   const monthPart = (month: string) => (singleMonth ? '' : shortMonthLabel(month))
   const sheetName = (base: string, month?: string) => {
-    const parts = [base, month && monthPart(month) ? monthPart(month) : '']
-      .filter(Boolean)
-      .join(' ')
-    return sanitizeSheetName(parts, used)
+    const parts = [base, month && monthPart(month) ? monthPart(month) : ''].filter(
+      Boolean,
+    )
+    return uniqueSheetName(parts.join(' '), used)
   }
 
   const branchByMonth = new Map<string, MonthlySummary[]>()
@@ -359,7 +884,7 @@ export function buildFinanceWorkbook(args: {
     for (const month of monthList) {
       const consolidated = consolidatedRows.find((row) => row.period_month === month)
       if (consolidated) {
-        const sheet = buildWorkbookSheet(consolidated, {
+        const sheet = buildStatementSheet(consolidated, {
           scopeName: consolidated.scope_name,
           branchAreaName: consolidated.scope_name,
           year: month.slice(0, 4),
@@ -373,7 +898,6 @@ export function buildFinanceWorkbook(args: {
     }
   }
 
-  // Every branch in scope gets its own branch-template sheet, per month.
   const branchRows = summaries.filter((row) => row.scope_type === 'branch')
   const branchIds = [...new Set(branchRows.map((row) => row.scope_id))]
   if (scopeType === 'branch' && branchIds.length === 1) {
@@ -383,13 +907,13 @@ export function buildFinanceWorkbook(args: {
         (entry) => entry.scope_id === branchId && entry.period_month === month,
       )
       if (!row) continue
-      const sheet = buildWorkbookSheet(row, {
+      const sheet = buildStatementSheet(row, {
         scopeName: row.scope_name,
-        branchAreaName: '',
+        branchAreaName: row.zone_name ?? '',
         year: month.slice(0, 4),
       })
       sheet.name = singleMonth
-        ? sanitizeSheetName('BRANCH', used)
+        ? uniqueSheetName('BRANCH', used)
         : sheetName(shortMonthLabel(month))
       sheets.push(sheet)
     }
@@ -397,9 +921,9 @@ export function buildFinanceWorkbook(args: {
     for (const month of monthList) {
       const rows = branchByMonth.get(month) ?? []
       for (const row of rows.sort((a, b) => a.scope_name.localeCompare(b.scope_name))) {
-        const sheet = buildWorkbookSheet(row, {
+        const sheet = buildStatementSheet(row, {
           scopeName: row.scope_name,
-          branchAreaName: args.branchNames?.get(row.scope_id) ?? '',
+          branchAreaName: args.branchNames?.get(row.scope_id) ?? row.zone_name ?? '',
           year: month.slice(0, 4),
         })
         sheet.name = sheetName(row.scope_name, month)
@@ -409,206 +933,925 @@ export function buildFinanceWorkbook(args: {
   }
 
   if (sheets.length === 0) {
-    const empty = buildWorkbookSheet(
+    const fallbackSummary: MonthlySummary =
       summaries[0] ??
-        ({
-          scope_type: scopeType === 'branch' ? 'branch' : scopeType,
-          scope_id: '',
-          scope_name: 'No data',
-          period_month: months[0] ?? new Date().toISOString().slice(0, 7),
-          is_consolidated: false,
-          formula_version: 'weca-2026-01',
-          lines: [],
-          tithes_offerings: { bank: 0, cash: 0, total: 0 },
-          weekly_inflows: [],
-          bank_accounts: [],
-          mf: null,
-          mf_low: 0,
-          mf_high: 0,
-          area_retained: 0,
-          savings_retained: 0,
-          intervention_due: 0,
-          faith_city: 0,
-          total_due: 0,
-          totals: {
-            opening_bank: 0,
-            opening_cash: 0,
-            bank_inflow: 0,
-            cash_inflow: 0,
-            total_inflow: 0,
-            bank_expenditure: 0,
-            cash_expenditure: 0,
-            total_expenditure: 0,
-            bank_remittance: 0,
-            cash_remittance: 0,
-            total_remittance: 0,
-            bank_outflow: 0,
-            cash_outflow: 0,
-            total_outflow: 0,
-            closing_bank: 0,
-            closing_cash: 0,
-            closing_total: 0,
-          },
-          attendance: {
-            total: 0,
-            expected_weeks: 0,
-            weeks_present: 0,
-            incomplete: false,
-            missing_dates: [],
-            missing_weeks: [],
-          },
-          remittance: {
-            expected_weeks: 0,
-            captured_weeks: 0,
-            confirmed_weeks: 0,
-            missing_weeks: [],
-            pending_approval_weeks: [],
-            no_entry_weeks: [],
-            incomplete: false,
-            weeks: [],
-          },
-          branch_settings: { pays_intervention: false },
-          flags: [],
-        } as MonthlySummary),
-      { scopeName: 'No data', year: months[0]?.slice(0, 4) ?? '' },
-    )
-    empty.name = sanitizeSheetName(scopeType === 'area' ? 'AREA' : 'BRANCH', used)
+      ({
+        scope_type: scopeType === 'branch' ? 'branch' : scopeType,
+        scope_id: '',
+        scope_name: 'No data',
+        period_month: months[0] ?? new Date().toISOString().slice(0, 7),
+        is_consolidated: false,
+        formula_version: 'weca-2026-01',
+        lines: [],
+        tithes_offerings: { bank: 0, cash: 0, total: 0 },
+        weekly_inflows: [],
+        bank_accounts: [],
+        mf: null,
+        mf_low: 0,
+        mf_high: 0,
+        area_retained: 0,
+        savings_retained: 0,
+        intervention_due: 0,
+        faith_city: 0,
+        total_due: 0,
+        totals: {
+          opening_bank: 0,
+          opening_cash: 0,
+          bank_inflow: 0,
+          cash_inflow: 0,
+          total_inflow: 0,
+          bank_expenditure: 0,
+          cash_expenditure: 0,
+          total_expenditure: 0,
+          bank_remittance: 0,
+          cash_remittance: 0,
+          total_remittance: 0,
+          bank_outflow: 0,
+          cash_outflow: 0,
+          total_outflow: 0,
+          closing_bank: 0,
+          closing_cash: 0,
+          closing_total: 0,
+        },
+        attendance: {
+          total: 0,
+          expected_weeks: 0,
+          weeks_present: 0,
+          incomplete: false,
+          missing_dates: [],
+          missing_weeks: [],
+        },
+        remittance: {
+          expected_weeks: 0,
+          captured_weeks: 0,
+          confirmed_weeks: 0,
+          missing_weeks: [],
+          pending_approval_weeks: [],
+          no_entry_weeks: [],
+          incomplete: false,
+          weeks: [],
+        },
+        branch_settings: { pays_intervention: false },
+        flags: [],
+      } as MonthlySummary)
+    const empty = buildStatementSheet(fallbackSummary, {
+      scopeName: 'No data',
+      branchAreaName: '',
+      year: months[0]?.slice(0, 4) ?? '',
+    })
+    empty.name = uniqueSheetName(scopeType === 'area' ? 'AREA' : 'BRANCH', used)
     sheets.push(empty)
   }
   return buildXlsx(sheets)
 }
 
-const MONTH_NAMES = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-]
+function summaryTextStyle(
+  size = 12,
+  bold = false,
+  border?: XlsxStyle['border'],
+  horizontal?: NonNullable<XlsxStyle['alignment']>['horizontal'],
+  vertical: NonNullable<XlsxStyle['alignment']>['vertical'] = 'center',
+  numFmt?: string,
+  wrapText = false,
+): XlsxStyle {
+  return {
+    font: { name: 'Arial', size, bold, color: 'FF000000' },
+    border,
+    alignment: { horizontal, vertical, wrapText: wrapText || undefined },
+    numFmt,
+  }
+}
 
-/**
- * Consolidated monthly financial summary workbook matching the linked Google
- * Sheet: one sheet per month with zones/branches, attendance, Tithes & Offering,
- * 10%/20% MF bands, intervention, area projects, savings and Faith City.
- */
 export function buildMonthlySummaryWorkbook(
   summaries: MonthlySummary[],
   months: string[],
+  options: {
+    rules: WecaFormulaRules
+    scopeType?: 'branch' | 'zone' | 'area'
+    scopeName?: string
+  },
 ): Buffer {
+  const { rules } = options
   const sheets: XlsxSheet[] = []
   const used = new Set<string>()
   const monthList =
     months.length > 0
       ? months
       : [...new Set(summaries.map((row) => row.period_month))].sort()
+  const lowMin = Number(rules.mf_low_min)
+  const highMin = Number(rules.mf_high_min)
+  const lowRate = Number(rules.mf_low_rate)
+  const highRate = Number(rules.mf_high_rate)
+  const areaRate = Number(rules.area_rate)
+  const savingsRate = Number(rules.savings_rate)
+  const interventionRate = Number(rules.intervention_rate ?? 0)
+  const lowUpper = round2(highMin - 0.01)
+
   for (const month of monthList) {
     const [year, monthNo] = month.split('-').map(Number)
-    const rows = summaries
+    const allRows = summaries
       .filter((row) => row.scope_type === 'branch' && row.period_month === month)
       .sort(
         (a, b) =>
-          String(a.zone_name ?? '').localeCompare(String(b.zone_name ?? '')) ||
+          String(a.zone_name ?? 'zz').localeCompare(String(b.zone_name ?? 'zz')) ||
           a.scope_name.localeCompare(b.scope_name),
       )
+    const filteredRows = allRows.filter(
+      (row) =>
+        row.attendance.total !== 0 ||
+        row.tithes_offerings.total !== 0 ||
+        row.mf_low !== 0 ||
+        row.mf_high !== 0 ||
+        row.intervention_due !== 0 ||
+        row.area_retained !== 0 ||
+        row.savings_retained !== 0 ||
+        row.faith_city !== 0 ||
+        row.totals.total_inflow !== 0 ||
+        row.totals.total_outflow !== 0,
+    )
+    const rows = filteredRows.length > 0 ? filteredRows : allRows
+    const consolidated = summaries.find(
+      (row) =>
+        row.is_consolidated &&
+        row.period_month === month &&
+        row.scope_type === (options.scopeType === 'area' ? 'area' : 'zone'),
+    )
+    const areaName =
+      options.scopeName ??
+      consolidated?.scope_name ??
+      (options.scopeType === 'area' || options.scopeType === 'zone'
+        ? (rows[0]?.zone_name ?? rows[0]?.scope_name ?? 'ALL AREAS')
+        : (rows[0]?.zone_name ?? rows[0]?.scope_name ?? 'ALL AREAS'))
+
     const matrix: XlsxCellValue[][] = []
-    matrix.push(['APOSTOLIC FAITH CHURCH – WECA HEADQUARTERS'])
-    matrix.push(['MONTHLY SUMMARY'])
-    matrix.push([
-      'AREA',
-      rows[0]?.zone_name ? 'ALL AREAS' : 'ALL AREAS',
-      'MONTH',
-      MONTH_NAMES[(monthNo ?? 1) - 1] ?? month,
-      'YEAR',
-      String(year ?? ''),
+    const merges: string[] = ['A1:K1', 'A2:K2']
+    const pushRow = (row: XlsxCellValue[]) => {
+      matrix.push(row)
+      return matrix.length
+    }
+    const pushBlank = (cells = 11) =>
+      pushRow(Array.from({ length: cells }, () => blankCell()))
+
+    // Rows 1-2: merged titles.
+    pushRow([
+      valueCell(
+        'APOSTOLIC FAITH CHURCH – WECA HEADQUARTERS',
+        summaryTextStyle(14, true, undefined, 'center', 'center'),
+      ),
+      ...Array.from({ length: 10 }, () => blankCell()),
     ])
-    matrix.push([
-      'ZONES',
-      '#',
-      'BRANCHES',
-      'TOTAL MONTHLY ATTENDANCE',
-      'TOTAL MONTHLY TITHE & OFFERING INCOME',
-      '10% MF (N25,000 – N74,999.99)',
-      '20% MF (N75,000 AND ABOVE)',
-      '10% INTERVENTION FUND',
-      '5% AREA PROJECTS',
-      '5% SAVINGS FUND',
-      'FAITH CITY PROJECT',
+    pushRow([
+      valueCell(
+        'MONTHLY SUMMARY',
+        summaryTextStyle(12, true, undefined, 'center', 'center'),
+      ),
+      ...Array.from({ length: 10 }, () => blankCell()),
     ])
-    matrix.push(['', '', '', '', '₦', '₦', '₦', '₦', '₦', '₦', '₦'])
+    // Row 3 blank (6pt), row 4 area/month/year, row 5 blank (3pt).
+    pushBlank()
+    pushRow([
+      valueCell(
+        `AREA____${String(areaName).toUpperCase()}_____`,
+        summaryTextStyle(14, true, undefined, undefined, 'center'),
+      ),
+      blankCell(),
+      blankCell(),
+      blankCell(),
+      valueCell(
+        `MONTH____${monthName(month).toUpperCase()}______`,
+        summaryTextStyle(14, true, undefined, undefined, 'center'),
+      ),
+      blankCell(),
+      blankCell(),
+      valueCell(
+        `YEAR___${year}_______`,
+        summaryTextStyle(14, true, undefined, undefined, 'center'),
+      ),
+      blankCell(),
+      blankCell(),
+      blankCell(),
+    ])
+    pushBlank()
+
+    // Header row 6.
+    const headerBorder = (left: 'medium' | 'thin', right: 'medium' | 'thin' | 'none') =>
+      sideBorder({ left, right, top: 'medium', bottom: 'medium' })
+    pushRow([
+      valueCell(
+        'ZONES',
+        summaryTextStyle(
+          12,
+          true,
+          headerBorder('medium', 'thin'),
+          'center',
+          'center',
+          undefined,
+          true,
+        ),
+      ),
+      valueCell(
+        '',
+        summaryTextStyle(
+          12,
+          true,
+          headerBorder('thin', 'none'),
+          'center',
+          'center',
+          undefined,
+          true,
+        ),
+      ),
+      valueCell(
+        'BRANCHES',
+        summaryTextStyle(
+          12,
+          true,
+          headerBorder('thin', 'thin'),
+          'center',
+          'center',
+          undefined,
+          true,
+        ),
+      ),
+      valueCell(
+        'TOTAL MONTHLY ATTENDANCE',
+        summaryTextStyle(
+          11,
+          true,
+          headerBorder('thin', 'thin'),
+          'center',
+          'center',
+          undefined,
+          true,
+        ),
+      ),
+      valueCell(
+        'TOTAL MONTHLY TITHE & OFFERING INCOME',
+        summaryTextStyle(
+          11,
+          true,
+          headerBorder('thin', 'thin'),
+          'center',
+          'center',
+          undefined,
+          true,
+        ),
+      ),
+      valueCell(
+        `${percentLabel(lowRate)} MF\n(${formatBandMoney(lowMin)} – ${formatBandMoney(lowUpper)})`,
+        summaryTextStyle(
+          11,
+          true,
+          headerBorder('thin', 'thin'),
+          'center',
+          'center',
+          undefined,
+          true,
+        ),
+      ),
+      valueCell(
+        `${percentLabel(highRate)} MF\n(${formatBandMoney(highMin)} AND ABOVE)`,
+        summaryTextStyle(
+          11,
+          true,
+          headerBorder('thin', 'thin'),
+          'center',
+          'center',
+          undefined,
+          true,
+        ),
+      ),
+      valueCell(
+        `${percentLabel(interventionRate)} INTERVENTION FUND`,
+        summaryTextStyle(
+          11,
+          true,
+          headerBorder('thin', 'thin'),
+          'center',
+          'center',
+          undefined,
+          true,
+        ),
+      ),
+      valueCell(
+        `${percentLabel(areaRate)} AREA PROJECTS`,
+        summaryTextStyle(
+          11,
+          true,
+          headerBorder('thin', 'none'),
+          'center',
+          'center',
+          undefined,
+          true,
+        ),
+      ),
+      valueCell(
+        `${percentLabel(savingsRate)} SAVINGS FUND`,
+        summaryTextStyle(
+          11,
+          true,
+          headerBorder('thin', 'none'),
+          'center',
+          'center',
+          undefined,
+          true,
+        ),
+      ),
+      valueCell(
+        'FAITH CITY PROJECT',
+        summaryTextStyle(
+          11,
+          true,
+          headerBorder('thin', 'medium'),
+          'center',
+          'center',
+          undefined,
+          true,
+        ),
+      ),
+    ])
+    // Row 7: naira sign row.
+    const nairaBorder = (left: 'medium' | 'thin', right: 'medium' | 'thin' | 'none') =>
+      sideBorder({ left, right, top: 'medium', bottom: 'none' })
+    pushRow([
+      blankCell(
+        summaryTextStyle(12, false, nairaBorder('medium', 'thin'), undefined, 'center'),
+      ),
+      blankCell(
+        summaryTextStyle(12, false, nairaBorder('thin', 'none'), undefined, 'center'),
+      ),
+      blankCell(
+        summaryTextStyle(12, false, nairaBorder('thin', 'thin'), undefined, 'center'),
+      ),
+      blankCell(
+        summaryTextStyle(12, false, nairaBorder('thin', 'thin'), undefined, 'center'),
+      ),
+      valueCell(
+        '₦',
+        summaryTextStyle(12, true, nairaBorder('thin', 'thin'), 'center', 'center'),
+      ),
+      valueCell(
+        '₦ ',
+        summaryTextStyle(12, true, nairaBorder('thin', 'thin'), 'center', 'center'),
+      ),
+      valueCell(
+        '₦ ',
+        summaryTextStyle(12, true, nairaBorder('thin', 'thin'), 'center', 'center'),
+      ),
+      valueCell(
+        '₦ ',
+        summaryTextStyle(12, true, nairaBorder('thin', 'thin'), 'center', 'center'),
+      ),
+      valueCell(
+        '₦ ',
+        summaryTextStyle(12, true, nairaBorder('thin', 'none'), 'center', 'center'),
+      ),
+      valueCell(
+        '₦ ',
+        summaryTextStyle(12, true, nairaBorder('thin', 'none'), 'center', 'center'),
+      ),
+      valueCell(
+        '₦',
+        summaryTextStyle(
+          12,
+          true,
+          nairaBorder('thin', 'medium'),
+          'center',
+          'center',
+          SUMMARY_MONEY_FMT,
+        ),
+      ),
+    ])
+
+    const firstDataRow = matrix.length + 1
     let currentZone = ''
+    let zoneStartRow = 0
+    let zoneLastRow = 0
     let zoneIndex = 0
-    const totals = new Array<number>(8).fill(0)
-    for (const row of rows) {
+    const totals = {
+      attendance: 0,
+      tithes: 0,
+      mfLow: 0,
+      mfHigh: 0,
+      intervention: 0,
+      area: 0,
+      savings: 0,
+      faith: 0,
+    }
+    const closeZone = () => {
+      if (zoneStartRow > 0 && zoneLastRow > zoneStartRow) {
+        merges.push(`A${zoneStartRow}:A${zoneLastRow}`)
+      }
+    }
+
+    rows.forEach((row, index) => {
       const zone = String(row.zone_name ?? '—')
       if (zone !== currentZone) {
+        closeZone()
         currentZone = zone
         zoneIndex = 0
+        zoneStartRow = matrix.length + 1
       }
       zoneIndex += 1
-      const values = [
-        money(row.attendance.total),
-        money(row.tithes_offerings.total),
-        money(row.mf_low),
-        money(row.mf_high),
-        money(row.intervention_due),
-        money(row.area_retained),
-        money(row.savings_retained),
-        money(row.faith_city),
-      ]
-      values.forEach((value, index) => {
-        totals[index] = money(totals[index]! + value)
-      })
-      matrix.push([zoneIndex === 1 ? zone : '', zoneIndex, row.scope_name, ...values])
-    }
-    matrix.push(['TOTAL', rows.length, '', ...totals.map((value) => money(value))])
-    matrix.push([])
-    matrix.push(['SUMMARY'])
-    matrix.push([
-      'MF- N25,000-N74,999.99 @ 10% CONTRIBUTION',
-      '',
-      '',
-      '',
-      money(totals[2]!),
+      const nextRow = rows[index + 1]
+      const nextZone = nextRow ? String(nextRow.zone_name ?? '—') : null
+      const isZoneLast = nextZone !== zone
+      zoneLastRow = matrix.length + 1
+      const isZoneFirst = zoneIndex === 1
+      const rowNumber = matrix.length + 1
+      const topBorder: 'medium' | 'thin' = isZoneFirst ? 'medium' : 'thin'
+      const bottomBorder: 'medium' | 'thin' = isZoneLast ? 'medium' : 'thin'
+      const rowBorder = (left: 'medium' | 'thin', right: 'medium' | 'thin' | 'none') =>
+        sideBorder({ left, right, top: topBorder, bottom: bottomBorder })
+      const attendance = round2(row.attendance.total)
+      const tithes = round2(row.tithes_offerings.total)
+      const mfLowValue = round2(row.mf_low)
+      const mfHighValue = round2(row.mf_high)
+      const intervention = round2(row.intervention_due)
+      const areaValue = round2(row.area_retained)
+      const savingsValue = round2(row.savings_retained)
+      const faith = round2(row.faith_city)
+      totals.attendance = round2(totals.attendance + attendance)
+      totals.tithes = round2(totals.tithes + tithes)
+      totals.mfLow = round2(totals.mfLow + mfLowValue)
+      totals.mfHigh = round2(totals.mfHigh + mfHighValue)
+      totals.intervention = round2(totals.intervention + intervention)
+      totals.area = round2(totals.area + areaValue)
+      totals.savings = round2(totals.savings + savingsValue)
+      totals.faith = round2(totals.faith + faith)
+      const lowFormula = `=IF(AND(E${rowNumber}>=${numberLiteral(lowMin)},E${rowNumber}<=${numberLiteral(lowUpper)}),E${rowNumber}*${numberLiteral(lowRate)},"")`
+      const highFormula = `=IF(E${rowNumber}>=${numberLiteral(highMin)},E${rowNumber}*${numberLiteral(highRate)},"")`
+      const interventionFormula = `=IF(E${rowNumber}>0,E${rowNumber}*${numberLiteral(interventionRate)},"")`
+      const areaFormula = `=IF(E${rowNumber}>0,E${rowNumber}*${numberLiteral(areaRate)},"")`
+      const savingsFormula = `=IF(E${rowNumber}>0,E${rowNumber}*${numberLiteral(savingsRate)},"")`
+      const paysIntervention = row.branch_settings.pays_intervention === true
+      pushRow([
+        valueCell(
+          isZoneFirst ? zone : '',
+          summaryTextStyle(13, true, rowBorder('medium', 'thin'), undefined, 'center'),
+        ),
+        valueCell(
+          zoneIndex,
+          summaryTextStyle(13, false, rowBorder('thin', 'thin'), 'center', 'center'),
+        ),
+        valueCell(
+          row.scope_name,
+          summaryTextStyle(12, false, rowBorder('thin', 'thin'), 'left', 'center'),
+        ),
+        valueCell(
+          attendance,
+          summaryTextStyle(
+            12,
+            false,
+            rowBorder('thin', 'thin'),
+            'right',
+            'center',
+            SUMMARY_ATT_FMT,
+          ),
+        ),
+        valueCell(
+          tithes,
+          summaryTextStyle(
+            12,
+            false,
+            rowBorder('thin', 'thin'),
+            'right',
+            'center',
+            SUMMARY_MONEY_FMT,
+          ),
+        ),
+        formulaCell(
+          lowFormula,
+          mfLowValue > 0 ? mfLowValue : '',
+          summaryTextStyle(
+            12,
+            false,
+            rowBorder('thin', 'thin'),
+            'right',
+            'center',
+            SUMMARY_MONEY_FMT,
+          ),
+        ),
+        formulaCell(
+          highFormula,
+          mfHighValue > 0 ? mfHighValue : '',
+          summaryTextStyle(
+            12,
+            false,
+            rowBorder('thin', 'thin'),
+            'right',
+            'center',
+            SUMMARY_MONEY_FMT,
+          ),
+        ),
+        paysIntervention
+          ? formulaCell(
+              interventionFormula,
+              intervention > 0 ? intervention : '',
+              summaryTextStyle(
+                12,
+                false,
+                rowBorder('thin', 'thin'),
+                'right',
+                'center',
+                SUMMARY_MONEY_FMT,
+              ),
+            )
+          : blankCell(
+              summaryTextStyle(
+                12,
+                false,
+                rowBorder('thin', 'thin'),
+                'right',
+                'center',
+                SUMMARY_MONEY_FMT,
+              ),
+            ),
+        formulaCell(
+          areaFormula,
+          areaValue > 0 ? areaValue : '',
+          summaryTextStyle(
+            12,
+            false,
+            rowBorder('thin', 'none'),
+            'right',
+            'center',
+            SUMMARY_MONEY_FMT,
+          ),
+        ),
+        formulaCell(
+          savingsFormula,
+          savingsValue > 0 ? savingsValue : '',
+          summaryTextStyle(
+            12,
+            false,
+            rowBorder('thin', 'none'),
+            'right',
+            'center',
+            SUMMARY_MONEY_FMT,
+          ),
+        ),
+        faith > 0
+          ? valueCell(
+              faith,
+              summaryTextStyle(
+                12,
+                false,
+                rowBorder('thin', 'medium'),
+                'right',
+                'center',
+                SUMMARY_MONEY_FMT,
+              ),
+            )
+          : blankCell(
+              summaryTextStyle(
+                12,
+                false,
+                rowBorder('thin', 'medium'),
+                'right',
+                'center',
+                SUMMARY_MONEY_FMT,
+              ),
+            ),
+      ])
+    })
+    closeZone()
+    const lastDataRow = matrix.length
+    const hasRows = lastDataRow >= firstDataRow
+    const sumFormula = (col: string) =>
+      hasRows ? `=SUM(${col}${firstDataRow}:${col}${lastDataRow})` : undefined
+    const totalBorder = (left: 'medium' | 'thin', right: 'medium' | 'thin' | 'none') =>
+      sideBorder({ left, right, top: 'medium', bottom: 'medium' })
+    const totalRow = matrix.length + 1
+    const totalStyle = (
+      font = 13,
+      bold = true,
+      border?: XlsxStyle['border'],
+      horizontal?: NonNullable<XlsxStyle['alignment']>['horizontal'],
+      numFmt?: string,
+    ) => summaryTextStyle(font, bold, border, horizontal, 'center', numFmt)
+    pushRow([
+      valueCell('TOTAL', totalStyle(13, true, totalBorder('medium', 'thin'))),
+      blankCell(totalStyle(13, true, totalBorder('thin', 'thin'))),
+      blankCell(totalStyle(13, true, totalBorder('thin', 'thin'))),
+      sumFormula('D')
+        ? formulaCell(
+            sumFormula('D')!,
+            totals.attendance,
+            totalStyle(13, true, totalBorder('thin', 'thin'), 'center', SUMMARY_ATT_FMT),
+          )
+        : valueCell(
+            totals.attendance,
+            totalStyle(13, true, totalBorder('thin', 'thin'), 'center', SUMMARY_ATT_FMT),
+          ),
+      sumFormula('E')
+        ? formulaCell(
+            sumFormula('E')!,
+            totals.tithes,
+            totalStyle(
+              13,
+              true,
+              totalBorder('thin', 'thin'),
+              undefined,
+              SUMMARY_MONEY_FMT,
+            ),
+          )
+        : valueCell(
+            totals.tithes,
+            totalStyle(
+              13,
+              true,
+              totalBorder('thin', 'thin'),
+              undefined,
+              SUMMARY_MONEY_FMT,
+            ),
+          ),
+      sumFormula('F')
+        ? formulaCell(
+            sumFormula('F')!,
+            totals.mfLow,
+            totalStyle(
+              13,
+              true,
+              totalBorder('thin', 'thin'),
+              undefined,
+              SUMMARY_MONEY_FMT,
+            ),
+          )
+        : valueCell(
+            totals.mfLow,
+            totalStyle(
+              13,
+              true,
+              totalBorder('thin', 'thin'),
+              undefined,
+              SUMMARY_MONEY_FMT,
+            ),
+          ),
+      sumFormula('G')
+        ? formulaCell(
+            sumFormula('G')!,
+            totals.mfHigh,
+            totalStyle(
+              13,
+              true,
+              totalBorder('thin', 'thin'),
+              undefined,
+              SUMMARY_MONEY_FMT,
+            ),
+          )
+        : valueCell(
+            totals.mfHigh,
+            totalStyle(
+              13,
+              true,
+              totalBorder('thin', 'thin'),
+              undefined,
+              SUMMARY_MONEY_FMT,
+            ),
+          ),
+      sumFormula('H')
+        ? formulaCell(
+            sumFormula('H')!,
+            totals.intervention,
+            totalStyle(
+              13,
+              true,
+              totalBorder('thin', 'thin'),
+              undefined,
+              SUMMARY_MONEY_FMT,
+            ),
+          )
+        : valueCell(
+            totals.intervention,
+            totalStyle(
+              13,
+              true,
+              totalBorder('thin', 'thin'),
+              undefined,
+              SUMMARY_MONEY_FMT,
+            ),
+          ),
+      sumFormula('I')
+        ? formulaCell(
+            sumFormula('I')!,
+            totals.area,
+            totalStyle(
+              13,
+              true,
+              totalBorder('thin', 'thin'),
+              undefined,
+              SUMMARY_MONEY_FMT,
+            ),
+          )
+        : valueCell(
+            totals.area,
+            totalStyle(
+              13,
+              true,
+              totalBorder('thin', 'thin'),
+              undefined,
+              SUMMARY_MONEY_FMT,
+            ),
+          ),
+      sumFormula('J')
+        ? formulaCell(
+            sumFormula('J')!,
+            totals.savings,
+            totalStyle(
+              13,
+              true,
+              totalBorder('thin', 'thin'),
+              undefined,
+              SUMMARY_MONEY_FMT,
+            ),
+          )
+        : valueCell(
+            totals.savings,
+            totalStyle(
+              13,
+              true,
+              totalBorder('thin', 'thin'),
+              undefined,
+              SUMMARY_MONEY_FMT,
+            ),
+          ),
+      sumFormula('K')
+        ? formulaCell(
+            sumFormula('K')!,
+            totals.faith,
+            totalStyle(
+              13,
+              true,
+              totalBorder('thin', 'medium'),
+              undefined,
+              SUMMARY_MONEY_FMT,
+            ),
+          )
+        : valueCell(
+            totals.faith,
+            totalStyle(
+              13,
+              true,
+              totalBorder('thin', 'medium'),
+              undefined,
+              SUMMARY_MONEY_FMT,
+            ),
+          ),
     ])
-    matrix.push([
-      'MF- N75,000 and Above @ 20% CONTRIBUTION',
-      '',
-      '',
-      '',
-      money(totals[3]!),
+    void totalRow
+    pushBlank()
+    pushBlank()
+    pushBlank()
+
+    // Summary block.
+    const summaryRow = matrix.length + 1
+    const summaryLabelBorder = (_bold = false) =>
+      sideBorder({ left: 'thin', right: 'none', top: 'thin', bottom: 'thin' })
+    const summaryValueBorder = () =>
+      sideBorder({ left: 'thin', right: 'thin', top: 'thin', bottom: 'thin' })
+    const summaryLabelStyle = (bold = false) =>
+      summaryTextStyle(12, bold, summaryLabelBorder(bold), 'left', 'center')
+    const summaryValueStyle = (bold = true) =>
+      summaryTextStyle(12, bold, summaryValueBorder(), undefined, 'center', '#,##0.00')
+    pushRow([
+      valueCell(
+        'SUMMARY',
+        summaryTextStyle(12, true, summaryLabelBorder(), 'left', 'center'),
+      ),
+      blankCell(),
+      blankCell(),
+      blankCell(),
+      valueCell(
+        '₦',
+        summaryTextStyle(12, true, summaryValueBorder(), 'center', 'center'),
+      ),
+      ...Array.from({ length: 6 }, () => blankCell()),
     ])
-    matrix.push(['INTERVENTION – 10% CONTRIBUTION', '', '', '', money(totals[4]!)])
-    const baseName = MONTH_NAMES[(monthNo ?? 1) - 1] ?? `${monthNo ?? 1}`
-    let sheetName = baseName.slice(0, 31)
-    let suffix = 2
-    while (used.has(sheetName.toLowerCase())) {
-      const next = `${baseName} ${suffix}`.slice(0, 31)
-      sheetName = next
-      suffix += 1
+    const summaryRows: Array<{
+      label: string
+      col: string
+      value: number
+      bold?: boolean
+    }> = [
+      {
+        label: `MF- ${formatBandMoney(lowMin)}-${formatBandMoney(lowUpper)} @ ${percentLabel(lowRate)} CONTRIBUTION`,
+        col: 'F',
+        value: totals.mfLow,
+      },
+      {
+        label: `MF- ${formatBandMoney(highMin)} and Above @ ${percentLabel(highRate)} CONTRIBUTION`,
+        col: 'G',
+        value: totals.mfHigh,
+      },
+      {
+        label: `INTERVENTION – ${percentLabel(interventionRate)} CONTRIBUTION`,
+        col: 'H',
+        value: totals.intervention,
+      },
+      { label: 'FAITH CITY PROJECT', col: 'K', value: totals.faith },
+    ]
+    for (const entry of summaryRows) {
+      pushRow([
+        valueCell(entry.label, summaryLabelStyle()),
+        blankCell(),
+        blankCell(),
+        blankCell(),
+        formulaCell(`=${entry.col}${totalRow}`, entry.value, summaryValueStyle()),
+        ...Array.from({ length: 6 }, () => blankCell()),
+      ])
     }
-    used.add(sheetName.toLowerCase())
+    const summaryTotalValue = round2(
+      summaryRows.reduce((total, entry) => total + entry.value, 0),
+    )
+    pushRow([
+      valueCell('TOTAL REMITTANCE DUE', summaryLabelStyle(true)),
+      blankCell(),
+      blankCell(),
+      blankCell(),
+      formulaCell(
+        `=SUM(E${summaryRow + 1}:E${summaryRow + summaryRows.length})`,
+        summaryTotalValue,
+        summaryValueStyle(true),
+      ),
+      ...Array.from({ length: 6 }, () => blankCell()),
+    ])
+    pushBlank()
+    pushBlank()
+    const signatureStyle = (bold: boolean) =>
+      summaryTextStyle(12, bold, undefined, 'center', undefined)
+    pushRow([
+      valueCell('Overseer – Name: Nosa Uwoghiren', signatureStyle(true)),
+      ...Array.from({ length: 4 }, () => blankCell()),
+      valueCell('Acting Treasurer – Name: Samuel Amusan', signatureStyle(true)),
+      ...Array.from({ length: 5 }, () => blankCell()),
+    ])
+    pushRow([
+      valueCell(' ', signatureStyle(true)),
+      ...Array.from({ length: 10 }, () => blankCell()),
+    ])
+    pushRow([
+      valueCell(
+        '–\u00a0\u00a0\u00a0\u00a0 Signature……………………………….….…….',
+        summaryTextStyle(12, false, undefined, 'left', 'center'),
+      ),
+      ...Array.from({ length: 4 }, () => blankCell()),
+      valueCell(
+        '      – Signature……………………..…..……………….',
+        summaryTextStyle(12, true, undefined, 'left', 'center'),
+      ),
+      ...Array.from({ length: 5 }, () => blankCell()),
+    ])
+    pushBlank()
+    pushRow([
+      valueCell(
+        '–\u00a0\u00a0\u00a0\u00a0 Date……………………………………..………..',
+        summaryTextStyle(12, false, undefined, 'left', 'center'),
+      ),
+      ...Array.from({ length: 4 }, () => blankCell()),
+      valueCell(
+        '      – Date…………………………………….…………..',
+        summaryTextStyle(12, true, undefined, 'left', 'center'),
+      ),
+      ...Array.from({ length: 5 }, () => blankCell()),
+    ])
+
+    const rowHeights: Record<number, number> = { 1: 18.75, 2: 14.25, 3: 6, 5: 3 }
+    const sheetName = uniqueSheetName(
+      MONTH_NAMES[(monthNo ?? 1) - 1] ?? String(monthNo ?? 1),
+      used,
+    )
     sheets.push({
       name: sheetName,
       matrix,
       widths: {
-        1: 18,
-        2: 6,
-        3: 26,
-        4: 16,
-        5: 22,
-        6: 24,
-        7: 24,
-        8: 20,
-        9: 16,
-        10: 16,
-        11: 18,
+        1: 12.25,
+        2: 6.13,
+        3: 16.63,
+        4: 16.38,
+        5: 28.5,
+        6: 20.38,
+        7: 16.5,
+        8: 21.38,
+        9: 14.63,
+        10: 13,
+        11: 16.63,
+      },
+      merges,
+      rowHeights,
+      defaultRowHeight: 15.75,
+      freezePane: 'D1',
+      showGridLines: false,
+      orientation: 'landscape',
+      paperSize: 9,
+      centerHorizontally: true,
+      margins: {
+        left: 0.2362204724,
+        right: 0.2362204724,
+        top: 0.4615623705,
+        bottom: 0.5077186075,
+        header: 0,
+        footer: 0,
       },
     })
   }
