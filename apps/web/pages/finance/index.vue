@@ -20,6 +20,10 @@ type Tab =
   | 'budgets'
   | 'chart'
   | 'allowances'
+  | 'weekly-budget'
+  | 'cash-certificates'
+  | 'bank-reconciliation'
+  | 'requisitions'
 const VALID_TABS: Tab[] = [
   'dashboard',
   'weekly',
@@ -29,6 +33,10 @@ const VALID_TABS: Tab[] = [
   'budgets',
   'chart',
   'allowances',
+  'weekly-budget',
+  'cash-certificates',
+  'bank-reconciliation',
+  'requisitions',
 ]
 const LEGACY_TABS: Record<string, Tab> = {
   records: 'statements',
@@ -78,6 +86,10 @@ function selectFinanceTab(next: string): void {
     <FinanceRealBudgets v-else-if="tab === 'budgets'" />
     <FinanceRealAllowances v-else-if="tab === 'allowances' && canReadAllowances" />
     <FinanceRealChart v-else-if="tab === 'chart'" />
+    <FinanceRealWeeklyBudget v-else-if="tab === 'weekly-budget'" />
+    <FinanceRealCashCertificate v-else-if="tab === 'cash-certificates'" />
+    <FinanceRealBankReconciliation v-else-if="tab === 'bank-reconciliation'" />
+    <FinanceRealRequisitions v-else-if="tab === 'requisitions'" />
     <UAlert
       v-else-if="tab === 'allowances'"
       color="error"
