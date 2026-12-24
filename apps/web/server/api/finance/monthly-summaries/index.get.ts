@@ -1,5 +1,9 @@
 import { getPortalScope, requireCan } from '../../../utils/portal'
-import { loadMonthlySummaries, parseSummaryMonths } from '../../../utils/finance-summary'
+import {
+  canManageIntervention,
+  loadMonthlySummaries,
+  parseSummaryMonths,
+} from '../../../utils/finance-summary'
 
 /**
  * GET /api/finance/monthly-summaries — automatic monthly financial summaries
@@ -40,6 +44,7 @@ export default defineEventHandler(async (event) => {
     meta: {
       months: result.months,
       formula_version: result.formulaVersion,
+      can_manage_intervention: canManageIntervention(scope),
       branches: result.branches.map((branch) => ({
         id: branch.id,
         name: branch.name,

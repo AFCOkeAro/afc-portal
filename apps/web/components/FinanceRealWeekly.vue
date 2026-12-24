@@ -156,9 +156,13 @@ const inflowAccountOptions = computed(() =>
         !account.name.toLowerCase().includes('cash lodgement'),
     )
     .map((account: ChartAccountRow) => {
-      const code = [account.sage_code, account.qb_code].filter(Boolean).join(' / ')
+      const code = account.sage_code || account.qb_code || ''
+      const name =
+        account.sage_code === '700101-BR' && String(account.qb_code ?? '') === '2011043'
+          ? 'Igbesa Contribution / Faith City Project'
+          : account.name
       return {
-        label: `${code ? `${code} · ` : ''}${account.name}`,
+        label: `${code ? `${code} · ` : ''}${name}`,
         value: account.id,
       }
     }),

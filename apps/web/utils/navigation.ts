@@ -266,6 +266,14 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
+    label: 'Submission chart',
+    to: '/finance?tab=submission',
+    icon: 'i-lucide-grid-3x3',
+    requires: ['branch_financial_records', 'read'],
+    group: 'finance',
+    inSidebar: true,
+  },
+  {
     label: 'Expenses & cash controls',
     to: '/finance?tab=expenses',
     icon: 'i-lucide-receipt',
