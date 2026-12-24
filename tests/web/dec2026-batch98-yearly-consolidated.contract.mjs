@@ -39,9 +39,15 @@ describe('batch 98 — consolidated yearly statement, one sheet per branch', () 
     has('apps/web/server/utils/finance-xlsx.ts', 'YEAR-END TOTAL BALANCE')
     has('apps/web/server/utils/finance-xlsx.ts', 'options.overseerName')
     has('apps/web/server/utils/finance-xlsx.ts', 'options.treasurerName')
-    has('apps/web/server/utils/finance-xlsx.ts', 'Area: ${areaName}')
-    has('apps/web/server/utils/finance-xlsx.ts', 'Branch: ${branch.name}')
-    has('apps/web/server/utils/finance-xlsx.ts', 'Year: ${year}')
+    has(
+      'apps/web/server/utils/finance-xlsx.ts',
+      'AREA: ${String(areaName).toUpperCase()}',
+    )
+    has(
+      'apps/web/server/utils/finance-xlsx.ts',
+      'BRANCH: ${String(branch.name).toUpperCase()}',
+    )
+    has('apps/web/server/utils/finance-xlsx.ts', 'YEAR: ${year}')
   })
 
   it('exports yearly workbook from the monthly summaries screen with scope filters', () => {

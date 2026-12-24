@@ -1042,6 +1042,7 @@ export function buildMonthlySummaryWorkbook(
     overseerActing?: boolean
     treasurerName?: string
     treasurerActing?: boolean
+    downloadDate?: string
   },
 ): Buffer {
   const { rules } = options
@@ -1127,20 +1128,20 @@ export function buildMonthlySummaryWorkbook(
     pushBlank()
     pushRow([
       valueCell(
-        `Area: ${displayArea}`,
+        `AREA: ${String(displayArea).toUpperCase()}`,
         summaryTextStyle(14, true, undefined, undefined, 'center'),
       ),
       blankCell(),
       blankCell(),
       blankCell(),
       valueCell(
-        `Month: ${monthName(month)}`,
+        `MONTH: ${monthName(month).toUpperCase()}`,
         summaryTextStyle(14, true, undefined, undefined, 'center'),
       ),
       blankCell(),
       blankCell(),
       valueCell(
-        `Year: ${year}`,
+        `YEAR: ${year}`,
         summaryTextStyle(14, true, undefined, undefined, 'center'),
       ),
       blankCell(),
@@ -1404,7 +1405,15 @@ export function buildMonthlySummaryWorkbook(
       pushRow([
         valueCell(
           isZoneFirst ? zone : '',
-          summaryTextStyle(13, true, rowBorder('medium', 'thin'), undefined, 'center'),
+          summaryTextStyle(
+            13,
+            true,
+            rowBorder('medium', 'thin'),
+            undefined,
+            'center',
+            undefined,
+            true,
+          ),
         ),
         valueCell(
           zoneIndex,
@@ -1727,7 +1736,7 @@ export function buildMonthlySummaryWorkbook(
     const summaryLabelStyle = (bold = false) =>
       summaryTextStyle(12, bold, summaryBoxBorder(), 'left', 'center')
     const summaryValueStyle = (bold = true) =>
-      summaryTextStyle(12, bold, summaryBoxBorder(), 'center', 'center', '#,##0.00')
+      summaryTextStyle(12, bold, summaryBoxBorder(), 'right', 'center', '#,##0.00')
     const summaryEdgeBlank = () =>
       blankCell(summaryTextStyle(12, false, summaryBoxBorder()))
     const pushSummaryLine = (cells: XlsxCellValue[]) => {
@@ -1799,12 +1808,22 @@ export function buildMonthlySummaryWorkbook(
     pushBlank()
     const signatureStyle = (bold: boolean) =>
       summaryTextStyle(12, bold, undefined, 'center', undefined)
+    const signatureNameStyle = (bold: boolean) =>
+      summaryTextStyle(12, bold, undefined, 'left', undefined)
+    const signatureDate =
+      options.downloadDate?.trim() ||
+      new Intl.DateTimeFormat('en-NG', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+        timeZone: 'Africa/Lagos',
+      }).format(new Date())
     const overseerLabel = `${options.overseerActing ? 'Acting ' : ''}Overseer – Name: ${options.overseerName?.trim() || '—'}`
     const treasurerLabel = `${options.treasurerActing ? 'Acting ' : ''}Treasurer – Name: ${options.treasurerName?.trim() || '—'}`
     pushRow([
-      valueCell(overseerLabel, signatureStyle(true)),
+      valueCell(overseerLabel, signatureNameStyle(true)),
       ...Array.from({ length: 4 }, () => blankCell()),
-      valueCell(treasurerLabel, signatureStyle(true)),
+      valueCell(treasurerLabel, signatureNameStyle(true)),
       ...Array.from({ length: 5 }, () => blankCell()),
     ])
     pushRow([
@@ -1826,12 +1845,12 @@ export function buildMonthlySummaryWorkbook(
     pushBlank()
     pushRow([
       valueCell(
-        '–\u00a0\u00a0\u00a0\u00a0 Date……………………………………..………..',
+        `–\u00a0\u00a0\u00a0\u00a0 Date……………………………………..……….. ${signatureDate}`,
         summaryTextStyle(12, false, undefined, 'left', 'center'),
       ),
       ...Array.from({ length: 4 }, () => blankCell()),
       valueCell(
-        '      – Date…………………………………….…………..',
+        `      – Date…………………………………….………….. ${signatureDate}`,
         summaryTextStyle(12, true, undefined, 'left', 'center'),
       ),
       ...Array.from({ length: 5 }, () => blankCell()),
@@ -1944,15 +1963,15 @@ export function buildYearlyStatementWorkbook(args: {
       ...Array.from({ length: 13 }, () => blankCell()),
     ])
     pushRow([
-      valueCell(`Area: ${areaName}`, infoStyle),
+      valueCell(`AREA: ${String(areaName).toUpperCase()}`, infoStyle),
       blankCell(),
       blankCell(),
-      valueCell(`Branch: ${branch.name}`, infoStyle),
+      valueCell(`BRANCH: ${String(branch.name).toUpperCase()}`, infoStyle),
       blankCell(),
       blankCell(),
       blankCell(),
       blankCell(),
-      valueCell(`Year: ${year}`, infoStyle),
+      valueCell(`YEAR: ${year}`, infoStyle),
       ...Array.from({ length: 5 }, () => blankCell()),
     ])
     pushBlank()
