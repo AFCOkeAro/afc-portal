@@ -19,6 +19,17 @@ definePageMeta({ layout: 'public' })
 
 const api = useApi()
 const route = useRoute()
+const auth = useAuth()
+const canDeleteAttendance = computed(() => {
+  const user = auth.user.value
+  if (!user) return false
+  const roles = [user.staffRole, ...(user.staffRoles ?? [])].map(String)
+  return roles.includes('super_admin')
+})
+const showDeleteSheet = ref(false)
+const deleteSheetTarget = ref<HistoryRow | null>(null)
+const deletingSheet = ref(false)
+const deleteSheetError = ref('')
 
 /**
  * Weekly attendance sheet (board Dec 2026): one simple form per branch
@@ -976,6 +987,31 @@ function openHistoryRow(row: HistoryRow): void {
   })()
 }
 
+function askDeleteHistoryRow(row: HistoryRow): void {
+  deleteSheetTarget.value = row
+  deleteSheetError.value = ''
+  showDeleteSheet.value = true
+}
+async function confirmDeleteHistoryRow(): Promise<void> {
+  const target = deleteSheetTarget.value
+  if (!target) return
+  deletingSheet.value = true
+  deleteSheetError.value = ''
+  try {
+    await api.remove(`/api/attendance/sheets/${target.id}`)
+    showDeleteSheet.value = false
+    const wasLoaded = loadedSheetId.value === target.id
+    deleteSheetTarget.value = null
+    await loadHistory()
+    if (wasLoaded) await loadSheet()
+  } catch (cause) {
+    deleteSheetError.value =
+      cause instanceof Error ? cause.message : 'Could not delete the attendance sheet.'
+  } finally {
+    deletingSheet.value = false
+  }
+}
+
 async function loadSheet(): Promise<void> {
   services.value = defaultServices(kind.value)
   newcomers.value = []
@@ -1754,14 +1790,26 @@ watch(kind, async (next: SheetKind) => {
                   {{ historyDetail(row) }}
                 </td>
                 <td class="px-2 py-2">
-                  <UButton
-                    size="xs"
-                    color="neutral"
-                    variant="outline"
-                    label="Open"
-                    :aria-label="`Open ${kindLabel(row.kind)} for ${formatSheetDate(row.service_date)}`"
-                    @click="openHistoryRow(row)"
-                  />
+                  <div class="flex flex-wrap items-center gap-1">
+                    <UButton
+                      size="xs"
+                      color="neutral"
+                      variant="outline"
+                      label="Open"
+                      :aria-label="`Open ${kindLabel(row.kind)} for ${formatSheetDate(row.service_date)}`"
+                      @click="openHistoryRow(row)"
+                    />
+                    <UButton
+                      v-if="canDeleteAttendance"
+                      size="xs"
+                      color="error"
+                      variant="outline"
+                      icon="i-lucide-trash-2"
+                      label="Delete"
+                      :aria-label="`Delete ${kindLabel(row.kind)} for ${formatSheetDate(row.service_date)}`"
+                      @click="askDeleteHistoryRow(row)"
+                    />
+                  </div>
                 </td>
               </tr>
             </tbody>
@@ -2642,5 +2690,45 @@ watch(kind, async (next: SheetKind) => {
         </div>
       </div>
     </template>
+
+    <UModal v-model:open="showDeleteSheet" title="Delete attendance sheet">
+      <template #body>
+        <div class="grid gap-4">
+          <p class="text-sm text-gray-700 dark:text-gray-300">
+            This permanently deletes the saved
+            <strong>{{
+              deleteSheetTarget ? kindLabel(deleteSheetTarget.kind) : ''
+            }}</strong>
+            attendance record for
+            <strong>{{
+              deleteSheetTarget ? formatSheetDate(deleteSheetTarget.service_date) : ''
+            }}</strong
+            >, including its service counts and check-in records. This cannot be undone.
+          </p>
+          <UAlert
+            v-if="deleteSheetError"
+            color="error"
+            variant="subtle"
+            :description="deleteSheetError"
+          />
+          <div class="flex justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="outline"
+              label="Cancel"
+              :disabled="deletingSheet"
+              @click="showDeleteSheet = false"
+            />
+            <UButton
+              color="error"
+              icon="i-lucide-trash-2"
+              label="Delete permanently"
+              :loading="deletingSheet"
+              @click="confirmDeleteHistoryRow"
+            />
+          </div>
+        </div>
+      </template>
+    </UModal>
   </div>
 </template>
