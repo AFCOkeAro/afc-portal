@@ -137,7 +137,7 @@ export default defineEventHandler(async (event) => {
     ? await listItems<Record<string, unknown>>(event, scope, 'finance_budget_lines', {
         filter: { budget: { _in: budgetIds } },
         fields: ['id', 'budget', 'account', 'amount', 'monthly_phasing'],
-        sort: 'created_at',
+        sort: 'id',
         limit: -1,
       })
     : { data: [] as Array<Record<string, unknown>> }

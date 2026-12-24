@@ -17,11 +17,11 @@ export default defineEventHandler(async (event) => {
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data
   assertBudgetScopeTarget(scope, 'branch', form.branch, [])
-  const existing = await listItems<{ id: string }>(
+  const existing = await listItems<{ branch: string }>(
     event,
     scope,
     'finance_branch_settings',
-    { filter: { branch: { _eq: form.branch } }, fields: ['id'], limit: 1 },
+    { filter: { branch: { _eq: form.branch } }, fields: ['branch'], limit: 1 },
   )
   const row = existing.data[0]
   const payload = {
@@ -34,7 +34,7 @@ export default defineEventHandler(async (event) => {
         event,
         scope,
         'finance_branch_settings',
-        String(row.id),
+        form.branch,
         payload,
       )
     : await createItem<Record<string, unknown>>(event, scope, 'finance_branch_settings', {
