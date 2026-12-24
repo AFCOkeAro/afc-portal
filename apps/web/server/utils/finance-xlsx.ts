@@ -2004,7 +2004,8 @@ export function buildYearlyStatementWorkbook(args: {
         summaryTextStyle(11, false, sideBorder({ left: 'medium', right: 'thin' })),
       ),
       ...Array.from({ length: 12 }, () =>
-        blankCell(
+        valueCell(
+          '₦',
           summaryTextStyle(
             11,
             true,
