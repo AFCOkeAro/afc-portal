@@ -53,6 +53,28 @@ export interface RemittanceCompleteness {
   weeks: RemittanceWeekStatus[]
 }
 
+export interface WeeklyInflowRow {
+  week_no: number
+  week_date: string
+  bank: number
+  cash: number
+  tithes_total: number
+  other_bank: number
+  other_cash: number
+  other_total: number
+  total: number
+  status: string
+  approval_status: string
+  no_entry: boolean
+}
+
+export interface BankAccountSummary {
+  id?: string
+  bank_name: string
+  account_name: string
+  account_number: string | null
+}
+
 export interface MonthlySummaryTotals {
   opening_bank: number
   opening_cash: number
@@ -80,9 +102,14 @@ export interface MonthlySummary {
   period_month: string
   is_consolidated: boolean
   formula_version: string
+  zone_name?: string | null
   lines: SummaryLine[]
   tithes_offerings: { bank: number; cash: number; total: number }
+  weekly_inflows: WeeklyInflowRow[]
+  bank_accounts: BankAccountSummary[]
   mf: number | null
+  mf_low: number
+  mf_high: number
   area_retained: number
   savings_retained: number
   intervention_due: number
@@ -113,6 +140,7 @@ interface RawBranch {
   code?: string | null
   zone: string | null
   area: string | null
+  zone_name?: string | null
 }
 
 interface RangeFinanceRows {
@@ -571,6 +599,7 @@ function buildBranchMonthSummary(args: {
   openingBank: number
   openingCash: number
   fullLines: boolean
+  bankAccounts?: BankAccountSummary[]
 }): BranchMonthComputation {
   const {
     branch,
@@ -586,6 +615,7 @@ function buildBranchMonthSummary(args: {
     openingBank,
     openingCash,
     fullLines,
+    bankAccounts = [],
   } = args
   const accountById = new Map(accounts.map((account) => [account.id, account]))
   const lines = new Map<string, SummaryLine>()
@@ -678,17 +708,41 @@ function buildBranchMonthSummary(args: {
   }
 
   const rules = formula.rules
-  let faithCity = 0
+  // Faith City Project is the Igbesa Contribution income account (700101-BR /
+  // 2011043); legacy weekly "faith_city" payments are recorded there as income.
+  const igbesaAccount = findAccountByName(
+    accounts,
+    'branch',
+    (name) => name.includes('igbesa') || name.includes('faith city'),
+    'income',
+  )
+  let legacyFaithCity = 0
   for (const row of weeklyRows) {
     const payments = Array.isArray(row.payments)
       ? (row.payments as Array<Record<string, unknown>>)
       : []
     for (const payment of payments) {
       if (String(payment.type ?? '') === 'faith_city') {
-        faithCity = roundMoney(faithCity + Math.max(0, moneyNumber(payment.amount)))
+        legacyFaithCity = roundMoney(
+          legacyFaithCity + Math.max(0, moneyNumber(payment.amount)),
+        )
       }
     }
   }
+  if (legacyFaithCity > 0) {
+    pushAccountLine(
+      lines,
+      igbesaAccount,
+      'Igbesa Contribution / Faith City Project',
+      'income',
+      legacyFaithCity,
+      0,
+    )
+  }
+  const faithCityLine = igbesaAccount
+    ? lines.get(lineMapKey(igbesaAccount))
+    : [...lines.values()].find((line) => line.name.toLowerCase().includes('igbesa'))
+  const faithCity = roundMoney(faithCityLine?.total ?? 0)
   const interventionRate = Number(rules.intervention_rate ?? 0)
   const interventionDue = paysIntervention
     ? roundMoney(tithesTotal * interventionRate)
@@ -696,11 +750,13 @@ function buildBranchMonthSummary(args: {
   const computation = computeWecaMonthly(
     tithesTotal,
     interventionDue,
-    faithCity,
+    0,
     rules,
     formula.version,
   )
   const mf = computation.mf ?? 0
+  const mfLow = mf > 0 && tithesTotal < rules.mf_high_min ? mf : 0
+  const mfHigh = mf > 0 && tithesTotal >= rules.mf_high_min ? mf : 0
 
   if (mf > 0) {
     const highBand = tithesTotal >= rules.mf_high_min
@@ -747,9 +803,6 @@ function buildBranchMonthSummary(args: {
       interventionDue,
       0,
     )
-  }
-  if (faithCity > 0) {
-    pushAccountLine(lines, undefined, 'Faith City Project', 'remittance', faithCity, 0)
   }
 
   const ordered = [...lines.values()].sort(
@@ -804,6 +857,84 @@ function buildBranchMonthSummary(args: {
   const closingBank = roundMoney(openingBank + bankInflow - bankOutflow)
   const closingCash = roundMoney(openingCash + cashInflow - cashOutflow)
 
+  const weeklyInflMap = new Map<
+    number,
+    {
+      bank: number
+      cash: number
+      otherBank: number
+      otherCash: number
+      row?: Record<string, unknown>
+    }
+  >()
+  for (const row of weeklyRows) {
+    const weekNo = Number(row.week_no ?? 0)
+    if (!Number.isInteger(weekNo) || weekNo < 1) continue
+    const entry = weeklyInflMap.get(weekNo) ?? {
+      bank: 0,
+      cash: 0,
+      otherBank: 0,
+      otherCash: 0,
+    }
+    entry.row = row
+    if (row.no_entry !== true) {
+      const hasBank =
+        row.bank_amount !== undefined &&
+        row.bank_amount !== null &&
+        String(row.bank_amount) !== ''
+      const hasCash =
+        row.cash_amount !== undefined &&
+        row.cash_amount !== null &&
+        String(row.cash_amount) !== ''
+      const fallback = moneyNumber(row.tithes_offerings ?? 0)
+      entry.bank = roundMoney(
+        entry.bank + (hasBank ? moneyNumber(row.bank_amount) : hasCash ? 0 : fallback),
+      )
+      entry.cash = roundMoney(entry.cash + (hasCash ? moneyNumber(row.cash_amount) : 0))
+    }
+    weeklyInflMap.set(weekNo, entry)
+  }
+  for (const row of inflows) {
+    const weekNo = Number(row.week_no ?? 0)
+    if (!Number.isInteger(weekNo) || weekNo < 1) continue
+    const entry = weeklyInflMap.get(weekNo) ?? {
+      bank: 0,
+      cash: 0,
+      otherBank: 0,
+      otherCash: 0,
+    }
+    entry.otherBank = roundMoney(entry.otherBank + moneyNumber(row.bank_amount))
+    entry.otherCash = roundMoney(entry.otherCash + moneyNumber(row.cash_amount))
+    weeklyInflMap.set(weekNo, entry)
+  }
+  const maxWeek = Math.max(5, ...weeklyInflMap.keys())
+  const weeklyInflows: WeeklyInflowRow[] = []
+  for (let weekNo = 1; weekNo <= maxWeek; weekNo += 1) {
+    const entry = weeklyInflMap.get(weekNo)
+    const row = entry?.row
+    weeklyInflows.push({
+      week_no: weekNo,
+      week_date: dateKey(row?.week_date) || weekSundayForMonth(month, weekNo),
+      bank: roundMoney(entry?.bank ?? 0),
+      cash: roundMoney(entry?.cash ?? 0),
+      tithes_total: roundMoney((entry?.bank ?? 0) + (entry?.cash ?? 0)),
+      other_bank: roundMoney(entry?.otherBank ?? 0),
+      other_cash: roundMoney(entry?.otherCash ?? 0),
+      other_total: roundMoney((entry?.otherBank ?? 0) + (entry?.otherCash ?? 0)),
+      total: roundMoney(
+        (entry?.bank ?? 0) +
+          (entry?.cash ?? 0) +
+          (entry?.otherBank ?? 0) +
+          (entry?.otherCash ?? 0),
+      ),
+      status: row ? String(row.status ?? 'draft') : 'missing',
+      approval_status: row
+        ? String(row.approval_status ?? 'not_required')
+        : 'not_required',
+      no_entry: row?.no_entry === true,
+    })
+  }
+
   const attendance = attendanceCompleteness(month, presentAttendanceDates)
   const remittance = remittanceCompleteness(weeklyRows, month)
   const flags: string[] = []
@@ -815,6 +946,7 @@ function buildBranchMonthSummary(args: {
     scope_type: 'branch',
     scope_id: branch.id,
     scope_name: branch.name,
+    zone_name: branch.zone_name ?? null,
     period_month: month,
     is_consolidated: false,
     formula_version: formula.version,
@@ -824,7 +956,11 @@ function buildBranchMonthSummary(args: {
       cash: tithesCash,
       total: tithesTotal,
     },
+    weekly_inflows: weeklyInflows,
+    bank_accounts: bankAccounts,
     mf: computation.mf,
+    mf_low: mfLow,
+    mf_high: mfHigh,
     area_retained: computation.area_retained,
     savings_retained: computation.savings_retained,
     intervention_due: interventionDue,
@@ -934,9 +1070,13 @@ export async function loadMonthlySummaries(
   const zoneNames = new Map(zonesRes.data.map((row) => [row.id, row.name]))
   const areaNames = new Map(areasRes.data.map((row) => [row.id, row.name]))
 
-  let visibleBranches = branchesRes.data.filter(
-    (branch) => scope.isArea || scope.branchIds.includes(branch.id),
-  )
+  let visibleBranches = branchesRes.data
+    .map((branch) => ({
+      ...branch,
+      zone_name:
+        typeof branch.zone === 'string' ? (zoneNames.get(branch.zone) ?? null) : null,
+    }))
+    .filter((branch) => scope.isArea || scope.branchIds.includes(branch.id))
   const requestedType = options.scopeType
   const requestedId = options.scopeId
   if (requestedType === 'zone' && requestedId) {
@@ -986,7 +1126,7 @@ export async function loadMonthlySummaries(
     return { summaries: [], branches: [], formulaVersion: formula.version, months }
   }
 
-  const [rawRows, settingsRes, attendanceRes] = await Promise.all([
+  const [rawRows, settingsRes, attendanceRes, bankAccountsRes] = await Promise.all([
     loadRawFinanceRows(event, scope, branchIds),
     listItems<Record<string, unknown>>(event, scope, 'finance_branch_settings', {
       filter: { branch: { _in: branchIds } },
@@ -1007,7 +1147,37 @@ export async function loadMonthlySummaries(
           limit: -1,
         }).catch(() => ({ data: [] as Array<Record<string, unknown>> }))
       : { data: [] as Array<Record<string, unknown>> },
+    listItems<Record<string, unknown>>(event, scope, 'finance_bank_accounts', {
+      filter: { active: { _eq: true } },
+      fields: [
+        'id',
+        'scope_type',
+        'scope_id',
+        'bank_name',
+        'account_name',
+        'account_number',
+        'sort_order',
+      ],
+      sort: 'sort_order,bank_name',
+      limit: -1,
+    }).catch(() => ({ data: [] as Array<Record<string, unknown>> })),
   ])
+  const bankAccountsByScope = new Map<string, BankAccountSummary[]>()
+  for (const row of bankAccountsRes.data ?? []) {
+    const key = `${String(row.scope_type)}|${String(row.scope_id)}`
+    const list = bankAccountsByScope.get(key) ?? []
+    list.push({
+      id: String(row.id),
+      bank_name: String(row.bank_name ?? ''),
+      account_name: String(row.account_name ?? ''),
+      account_number: row.account_number ? String(row.account_number) : null,
+    })
+    bankAccountsByScope.set(key, list)
+  }
+  const bankAccountsFor = (
+    scopeType: 'branch' | 'zone' | 'area',
+    scopeId: string,
+  ): BankAccountSummary[] => bankAccountsByScope.get(`${scopeType}|${scopeId}`) ?? []
   const paysInterventionByBranch = new Map<string, boolean>()
   for (const row of settingsRes.data) {
     paysInterventionByBranch.set(String(row.branch), row.pays_intervention === true)
@@ -1076,6 +1246,7 @@ export async function loadMonthlySummaries(
         openingBank,
         openingCash,
         fullLines: options.fullLines === true,
+        bankAccounts: bankAccountsFor('branch', branch.id),
       })
       computed.summary.attendance.total = attendance.total
       openingBank = computed.summary.totals.closing_bank
@@ -1125,6 +1296,7 @@ export async function loadMonthlySummaries(
         formulaVersion: formula.version,
         allLinesByBranchMonth,
         fullLines: options.fullLines === true,
+        bankAccounts: bankAccountsFor('zone', zoneId),
       })
       summaries.push(consolidated)
       for (const branch of zoneBranches) {
@@ -1173,6 +1345,7 @@ export async function loadMonthlySummaries(
       openingBank: openingAreaBank,
       openingCash: openingAreaCash,
       fullLines: options.fullLines === true,
+      bankAccounts: bankAccountsFor('area', areaId),
     })
     openingAreaBank = areaSummary.totals.closing_bank
     openingAreaCash = areaSummary.totals.closing_cash
@@ -1204,6 +1377,7 @@ function consolidateBranchSummaries(args: {
   formulaVersion: string
   allLinesByBranchMonth: Map<string, SummaryLine[]>
   fullLines: boolean
+  bankAccounts?: BankAccountSummary[]
 }): MonthlySummary {
   const {
     scopeType,
@@ -1214,6 +1388,7 @@ function consolidateBranchSummaries(args: {
     formulaVersion,
     allLinesByBranchMonth,
     fullLines,
+    bankAccounts = [],
   } = args
   const map = new Map<string, SummaryLine>()
   for (const summary of branches) {
@@ -1321,9 +1496,35 @@ function consolidateBranchSummaries(args: {
       cash: roundMoney(branches.reduce((t, s) => t + s.tithes_offerings.cash, 0)),
       total: roundMoney(branches.reduce((t, s) => t + s.tithes_offerings.total, 0)),
     },
+    weekly_inflows: Array.from({ length: 5 }, (_, index) => index + 1).map((weekNo) => {
+      const rows = branches
+        .map((summary) => summary.weekly_inflows.find((row) => row.week_no === weekNo))
+        .filter((row): row is WeeklyInflowRow => Boolean(row))
+      const bank = roundMoney(rows.reduce((t, r) => t + r.bank, 0))
+      const cash = roundMoney(rows.reduce((t, r) => t + r.cash, 0))
+      const otherBank = roundMoney(rows.reduce((t, r) => t + r.other_bank, 0))
+      const otherCash = roundMoney(rows.reduce((t, r) => t + r.other_cash, 0))
+      return {
+        week_no: weekNo,
+        week_date: rows[0]?.week_date ?? weekSundayForMonth(month, weekNo),
+        bank,
+        cash,
+        tithes_total: roundMoney(bank + cash),
+        other_bank: otherBank,
+        other_cash: otherCash,
+        other_total: roundMoney(otherBank + otherCash),
+        total: roundMoney(bank + cash + otherBank + otherCash),
+        status: rows.length > 0 ? 'consolidated' : 'missing',
+        approval_status: 'not_required',
+        no_entry: false,
+      }
+    }),
+    bank_accounts: bankAccounts,
     mf: branches.some((s) => s.mf !== null)
       ? roundMoney(branches.reduce((t, s) => t + (s.mf ?? 0), 0))
       : null,
+    mf_low: roundMoney(branches.reduce((t, s) => t + s.mf_low, 0)),
+    mf_high: roundMoney(branches.reduce((t, s) => t + s.mf_high, 0)),
     area_retained: roundMoney(branches.reduce((t, s) => t + s.area_retained, 0)),
     savings_retained: roundMoney(branches.reduce((t, s) => t + s.savings_retained, 0)),
     intervention_due: roundMoney(branches.reduce((t, s) => t + s.intervention_due, 0)),
@@ -1380,6 +1581,7 @@ function buildAreaMonthSummary(args: {
   openingBank: number
   openingCash: number
   fullLines: boolean
+  bankAccounts?: BankAccountSummary[]
 }): MonthlySummary {
   const {
     areaId,
@@ -1392,6 +1594,7 @@ function buildAreaMonthSummary(args: {
     openingBank,
     openingCash,
     fullLines,
+    bankAccounts = [],
   } = args
   const accountById = new Map(accounts.map((account) => [account.id, account]))
   const lines = new Map<string, SummaryLine>()
@@ -1571,7 +1774,11 @@ function buildAreaMonthSummary(args: {
     formula_version: formula.version,
     lines: fullLines ? allLines : ordered.filter((line) => line.total !== 0),
     tithes_offerings: { bank: 0, cash: 0, total: 0 },
+    weekly_inflows: [],
+    bank_accounts: bankAccounts,
     mf: null,
+    mf_low: 0,
+    mf_high: 0,
     area_retained: 0,
     savings_retained: 0,
     intervention_due: roundMoney(branchIntervention),
@@ -1778,4 +1985,13 @@ export async function computeAvailableFunds(
 
 export function currentFormulaVersion(): string {
   return CURRENT_WECA_FORMULA_VERSION
+}
+
+export function canManageIntervention(scope: PortalScope): boolean {
+  return (
+    scope.isArea ||
+    scope.roles.includes('area_admin') ||
+    scope.roles.includes('super_admin') ||
+    Boolean(scope.positionalAccess?.treasurerRoles?.includes('area_treasurer'))
+  )
 }

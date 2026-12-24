@@ -124,8 +124,7 @@ const grouped = computed(() =>
           <table class="min-w-full text-left text-sm">
             <thead>
               <tr class="text-xs uppercase tracking-wide text-gray-500">
-                <th class="px-2 py-2 font-medium">SAGE code</th>
-                <th class="px-2 py-2 font-medium">Q/B code</th>
+                <th class="px-2 py-2 font-medium">Code</th>
                 <th class="px-2 py-2 font-medium">Account name</th>
                 <th class="px-2 py-2 font-medium">Scope</th>
                 <th class="px-2 py-2 font-medium">Status</th>
@@ -133,9 +132,17 @@ const grouped = computed(() =>
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
               <tr v-for="row in group.rows" :key="row.id">
-                <td class="px-2 py-2 font-mono text-xs">{{ row.sage_code || '—' }}</td>
-                <td class="px-2 py-2 font-mono text-xs">{{ row.qb_code || '—' }}</td>
-                <td class="px-2 py-2">{{ row.name }}</td>
+                <td class="px-2 py-2 font-mono text-xs">
+                  {{ row.sage_code || row.qb_code || '—' }}
+                </td>
+                <td class="px-2 py-2">
+                  <span class="font-medium">{{ row.name }}</span
+                  ><span
+                    v-if="row.sage_code && row.qb_code"
+                    class="block text-xs text-gray-500"
+                    >{{ row.qb_code }}</span
+                  >
+                </td>
                 <td class="px-2 py-2 capitalize">{{ row.scope_level }}</td>
                 <td class="px-2 py-2">
                   <UBadge :color="row.active ? 'success' : 'neutral'" variant="subtle">

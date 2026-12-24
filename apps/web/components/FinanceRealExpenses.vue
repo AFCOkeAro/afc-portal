@@ -148,11 +148,14 @@ const expenseAccounts = computed<AccountRow[]>(() =>
   ),
 )
 const expenseAccountItems = computed(() =>
-  expenseAccounts.value.map((account: AccountRow) => ({
-    label: `${[account.sage_code, account.qb_code].filter(Boolean).join(' / ')} · ${account.name}`,
-    value: account.id,
-    scope_level: account.scope_level,
-  })),
+  expenseAccounts.value.map((account: AccountRow) => {
+    const code = account.sage_code || account.qb_code || ''
+    return {
+      label: `${code ? `${code} · ` : ''}${account.name}`,
+      value: account.id,
+      scope_level: account.scope_level,
+    }
+  }),
 )
 
 const expenseRows = computed<ExpenseRow[]>(() => {
@@ -378,8 +381,41 @@ const transferForm = reactive({
 const transferScopeOptions = computed(() =>
   transferForm.scope_type === 'branch' ? branchOptions.value : areaOptions.value,
 )
+const availableFunds = ref<{ bank: number; cash: number; as_of: string } | null>(null)
+const availableFundsLoading = ref(false)
+async function loadAvailableFunds(): Promise<void> {
+  if (!transferForm.scope_id || !transferForm.transfer_date) {
+    availableFunds.value = null
+    return
+  }
+  availableFundsLoading.value = true
+  try {
+    const res = await api.get<{ data: { bank: number; cash: number; as_of: string } }>(
+      '/api/finance/available-funds',
+      {
+        query: {
+          scope_type: transferForm.scope_type,
+          scope_id: transferForm.scope_id,
+          date: transferForm.transfer_date,
+        },
+      },
+    )
+    availableFunds.value = res.data ?? null
+  } catch {
+    availableFunds.value = null
+  } finally {
+    availableFundsLoading.value = false
+  }
+}
+watch(
+  () => [transferForm.scope_type, transferForm.scope_id, transferForm.transfer_date],
+  () => {
+    if (showTransferForm.value) void loadAvailableFunds()
+  },
+)
 function onTransferScopeChange(): void {
   transferForm.scope_id = transferScopeOptions.value[0]?.value ?? ''
+  void loadAvailableFunds()
 }
 function openCreateTransfer(): void {
   transferError.value = ''
@@ -396,6 +432,7 @@ function openCreateTransfer(): void {
     note: '',
   })
   showTransferForm.value = true
+  void loadAvailableFunds()
 }
 async function saveTransfer(): Promise<void> {
   transferError.value = ''
@@ -843,6 +880,35 @@ function sectionLabel(section: string | null): string {
           variant="subtle"
           :description="transferError"
         />
+        <div
+          v-if="availableFunds || availableFundsLoading"
+          class="mb-3 grid gap-2 rounded-lg border border-gray-200 p-3 text-sm sm:grid-cols-2 dark:border-gray-800"
+        >
+          <div>
+            <p class="text-xs uppercase tracking-wide text-gray-500">
+              Available bank before transfer
+            </p>
+            <p class="font-semibold">
+              {{
+                availableFundsLoading
+                  ? 'Checking…'
+                  : formatNaira(availableFunds?.bank ?? 0)
+              }}
+            </p>
+          </div>
+          <div>
+            <p class="text-xs uppercase tracking-wide text-gray-500">
+              Available cash before transfer
+            </p>
+            <p class="font-semibold">
+              {{
+                availableFundsLoading
+                  ? 'Checking…'
+                  : formatNaira(availableFunds?.cash ?? 0)
+              }}
+            </p>
+          </div>
+        </div>
         <div class="grid gap-3 sm:grid-cols-2">
           <UFormField label="Level" required>
             <USelect

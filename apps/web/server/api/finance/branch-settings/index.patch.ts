@@ -8,11 +8,20 @@ import {
   updateItem,
 } from '../../../utils/portal'
 import { assertBudgetScopeTarget } from '../../../utils/finance-real'
+import { canManageIntervention } from '../../../utils/finance-summary'
 
 /** PATCH /api/finance/branch-settings — toggle a branch's intervention fund. */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   requireCan(scope, 'branch_financial_records', 'update')
+  if (!canManageIntervention(scope)) {
+    throw createError({
+      statusCode: 403,
+      statusMessage:
+        'Only an area admin or area treasurer can change the intervention branch setting',
+      data: { code: 'intervention_area_only' },
+    })
+  }
   const parsed = financeBranchSettingSchema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data

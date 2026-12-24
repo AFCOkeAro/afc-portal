@@ -12,10 +12,18 @@ const permissions = usePermissions()
 
 const route = useRoute()
 type Tab =
-  'dashboard' | 'weekly' | 'expenses' | 'statements' | 'budgets' | 'chart' | 'allowances'
+  | 'dashboard'
+  | 'weekly'
+  | 'submission'
+  | 'expenses'
+  | 'statements'
+  | 'budgets'
+  | 'chart'
+  | 'allowances'
 const VALID_TABS: Tab[] = [
   'dashboard',
   'weekly',
+  'submission',
   'expenses',
   'statements',
   'budgets',
@@ -47,6 +55,7 @@ const canReadAllowances = computed(() =>
 const tabs = computed<Array<{ id: Tab; label: string; icon: string }>>(() => [
   { id: 'dashboard', label: 'Dashboard', icon: 'i-lucide-layout-dashboard' },
   { id: 'weekly', label: 'Weekly remittances', icon: 'i-lucide-calendar-days' },
+  { id: 'submission', label: 'Submission chart', icon: 'i-lucide-grid-3x3' },
   { id: 'expenses', label: 'Expenses & cash controls', icon: 'i-lucide-receipt' },
   { id: 'statements', label: 'Monthly financial summary', icon: 'i-lucide-file-text' },
   { id: 'budgets', label: 'Budgets', icon: 'i-lucide-target' },
@@ -88,6 +97,7 @@ const tabs = computed<Array<{ id: Tab; label: string; icon: string }>>(() => [
 
     <FinanceRealDashboard v-if="tab === 'dashboard'" />
     <FinanceRealWeekly v-else-if="tab === 'weekly'" />
+    <FinanceRealSubmissionChart v-else-if="tab === 'submission'" />
     <FinanceRealExpenses v-else-if="tab === 'expenses'" />
     <FinanceRealStatements v-else-if="tab === 'statements'" />
     <FinanceRealBudgets v-else-if="tab === 'budgets'" />

@@ -230,7 +230,22 @@ function buildWorkbookSheet(
   matrix.push([])
   matrix.push(['', '', 'COMPLETE THE SECTION MONTHLY'])
   matrix.push(['', '', 'BANK ACCOUNTS '])
-  matrix.push(['', '', 'NAME OF BANK ', '', '', 'AMOUNT'])
+  matrix.push(['', 'BANK', 'ACCOUNT NAME / NUMBER', 'AMOUNT', '', ''])
+  const configuredAccounts = summary.bank_accounts ?? []
+  if (configuredAccounts.length > 0) {
+    for (const account of configuredAccounts) {
+      matrix.push([
+        '',
+        account.bank_name,
+        `${account.account_name}${account.account_number ? ` · ${account.account_number}` : ''}`,
+        '',
+        '',
+        '',
+      ])
+    }
+  } else {
+    matrix.push(['', '', 'No bank account configured for this scope', '', '', ''])
+  }
   matrix.push([
     '',
     '',
@@ -405,7 +420,11 @@ export function buildFinanceWorkbook(args: {
           formula_version: 'weca-2026-01',
           lines: [],
           tithes_offerings: { bank: 0, cash: 0, total: 0 },
+          weekly_inflows: [],
+          bank_accounts: [],
           mf: null,
+          mf_low: 0,
+          mf_high: 0,
           area_retained: 0,
           savings_retained: 0,
           intervention_due: 0,
@@ -455,6 +474,150 @@ export function buildFinanceWorkbook(args: {
     )
     empty.name = sanitizeSheetName(scopeType === 'area' ? 'AREA' : 'BRANCH', used)
     sheets.push(empty)
+  }
+  return buildXlsx(sheets)
+}
+
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+]
+
+/**
+ * Consolidated monthly financial summary workbook matching the linked Google
+ * Sheet: one sheet per month with zones/branches, attendance, Tithes & Offering,
+ * 10%/20% MF bands, intervention, area projects, savings and Faith City.
+ */
+export function buildMonthlySummaryWorkbook(
+  summaries: MonthlySummary[],
+  months: string[],
+): Buffer {
+  const sheets: XlsxSheet[] = []
+  const used = new Set<string>()
+  const monthList =
+    months.length > 0
+      ? months
+      : [...new Set(summaries.map((row) => row.period_month))].sort()
+  for (const month of monthList) {
+    const [year, monthNo] = month.split('-').map(Number)
+    const rows = summaries
+      .filter((row) => row.scope_type === 'branch' && row.period_month === month)
+      .sort(
+        (a, b) =>
+          String(a.zone_name ?? '').localeCompare(String(b.zone_name ?? '')) ||
+          a.scope_name.localeCompare(b.scope_name),
+      )
+    const matrix: XlsxCellValue[][] = []
+    matrix.push(['APOSTOLIC FAITH CHURCH – WECA HEADQUARTERS'])
+    matrix.push(['MONTHLY SUMMARY'])
+    matrix.push([
+      'AREA',
+      rows[0]?.zone_name ? 'ALL AREAS' : 'ALL AREAS',
+      'MONTH',
+      MONTH_NAMES[(monthNo ?? 1) - 1] ?? month,
+      'YEAR',
+      String(year ?? ''),
+    ])
+    matrix.push([
+      'ZONES',
+      '#',
+      'BRANCHES',
+      'TOTAL MONTHLY ATTENDANCE',
+      'TOTAL MONTHLY TITHE & OFFERING INCOME',
+      '10% MF (N25,000 – N74,999.99)',
+      '20% MF (N75,000 AND ABOVE)',
+      '10% INTERVENTION FUND',
+      '5% AREA PROJECTS',
+      '5% SAVINGS FUND',
+      'FAITH CITY PROJECT',
+    ])
+    matrix.push(['', '', '', '', '₦', '₦', '₦', '₦', '₦', '₦', '₦'])
+    let currentZone = ''
+    let zoneIndex = 0
+    const totals = new Array<number>(8).fill(0)
+    for (const row of rows) {
+      const zone = String(row.zone_name ?? '—')
+      if (zone !== currentZone) {
+        currentZone = zone
+        zoneIndex = 0
+      }
+      zoneIndex += 1
+      const values = [
+        money(row.attendance.total),
+        money(row.tithes_offerings.total),
+        money(row.mf_low),
+        money(row.mf_high),
+        money(row.intervention_due),
+        money(row.area_retained),
+        money(row.savings_retained),
+        money(row.faith_city),
+      ]
+      values.forEach((value, index) => {
+        totals[index] = money(totals[index]! + value)
+      })
+      matrix.push([zoneIndex === 1 ? zone : '', zoneIndex, row.scope_name, ...values])
+    }
+    matrix.push(['TOTAL', rows.length, '', ...totals.map((value) => money(value))])
+    matrix.push([])
+    matrix.push(['SUMMARY'])
+    matrix.push([
+      'MF- N25,000-N74,999.99 @ 10% CONTRIBUTION',
+      '',
+      '',
+      '',
+      money(totals[2]!),
+    ])
+    matrix.push([
+      'MF- N75,000 and Above @ 20% CONTRIBUTION',
+      '',
+      '',
+      '',
+      money(totals[3]!),
+    ])
+    matrix.push(['INTERVENTION – 10% CONTRIBUTION', '', '', '', money(totals[4]!)])
+    const baseName = MONTH_NAMES[(monthNo ?? 1) - 1] ?? `${monthNo ?? 1}`
+    let sheetName = baseName.slice(0, 31)
+    let suffix = 2
+    while (used.has(sheetName.toLowerCase())) {
+      const next = `${baseName} ${suffix}`.slice(0, 31)
+      sheetName = next
+      suffix += 1
+    }
+    used.add(sheetName.toLowerCase())
+    sheets.push({
+      name: sheetName,
+      matrix,
+      widths: {
+        1: 18,
+        2: 6,
+        3: 26,
+        4: 16,
+        5: 22,
+        6: 24,
+        7: 24,
+        8: 20,
+        9: 16,
+        10: 16,
+        11: 18,
+      },
+    })
+  }
+  if (sheets.length === 0) {
+    sheets.push({
+      name: 'SUMMARY',
+      matrix: [['MONTHLY SUMMARY'], ['No monthly data in this selection']],
+      widths: { 1: 40 },
+    })
   }
   return buildXlsx(sheets)
 }

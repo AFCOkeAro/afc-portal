@@ -1,4 +1,5 @@
 import { getPortalScope, listItems, requireCan } from '../../../utils/portal'
+import { canManageIntervention } from '../../../utils/finance-summary'
 
 /** GET /api/finance/branch-settings — intervention-fund branch setting. */
 export default defineEventHandler(async (event) => {
@@ -32,5 +33,6 @@ export default defineEventHandler(async (event) => {
       branch_name: branch.name,
       pays_intervention: byBranch.get(branch.id) === true,
     })),
+    meta: { can_manage: canManageIntervention(scope) },
   }
 })
