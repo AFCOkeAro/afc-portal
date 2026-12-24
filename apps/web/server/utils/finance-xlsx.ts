@@ -935,7 +935,7 @@ export function buildFinanceWorkbook(args: {
       if (!row) continue
       const sheet = buildStatementSheet(row, {
         scopeName: row.scope_name,
-        branchAreaName: row.zone_name ?? '',
+        branchAreaName: areaDisplay || row.zone_name || '',
         year: month.slice(0, 4),
       })
       sheet.name = singleMonth
@@ -949,7 +949,8 @@ export function buildFinanceWorkbook(args: {
       for (const row of rows.sort((a, b) => a.scope_name.localeCompare(b.scope_name))) {
         const sheet = buildStatementSheet(row, {
           scopeName: row.scope_name,
-          branchAreaName: args.branchNames?.get(row.scope_id) ?? row.zone_name ?? '',
+          branchAreaName:
+            areaDisplay || args.branchNames?.get(row.scope_id) || row.zone_name || '',
           year: month.slice(0, 4),
         })
         sheet.name = sheetName(row.scope_name, month)
@@ -3168,7 +3169,7 @@ function buildYearlyFinancialStatementSheet(args: {
             cells[cashCol - 1] = formulaCell(
               `=-${bankLetter}${rowNo}`,
               round2(-value.bank),
-              totalCellStyle,
+              inputStyle,
             )
             cells[totalCol - 1] = formulaCell(
               `=${bankLetter}${rowNo}+${cashLetter}${rowNo}`,
