@@ -1,21 +1,30 @@
 import { z } from 'zod'
 import { getPortalScope, requireCan, throwValidation } from '../../../utils/portal'
-import { assertBudgetScopeTarget } from '../../../utils/finance-real'
+import { assertBudgetScopeTarget, roundMoney } from '../../../utils/finance-real'
 import { adminFetch } from '../../../utils/finance-templates'
 import { notifyBranchSubmission } from '../../../utils/telegram-notify'
 
 const schema = z.object({
-  action: z.enum(['approve', 'reject', 'include_in_budget', 'archive', 'mark_paid']),
+  action: z.enum([
+    'approve',
+    'reject',
+    'include_in_budget',
+    'archive',
+    'mark_paid',
+    'part_pay',
+  ]),
   note: z.string().trim().max(500).optional(),
+  amount: z.coerce.number().min(0).optional(),
   week_no: z.coerce.number().int().min(1).max(5).optional(),
   head: z.string().trim().max(120).optional(),
+  account: z.string().uuid().optional(),
   period_month: z
     .string()
     .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
     .optional(),
 })
 
-/** PATCH /api/finance/requisitions/:id — Pastor approval and Treasurer workflow. */
+/** PATCH /api/finance/requisitions/:id — Pastor approval, funding and Treasurer workflow. */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'read')
@@ -47,7 +56,11 @@ export default defineEventHandler(async (event) => {
   const actorName =
     [scope.session.user.firstName].filter(Boolean).join(' ') || scope.session.user.email
   const now = new Date().toISOString()
-  let body: Record<string, unknown>
+  const totalAmount = roundMoney(Number(req.total_amount ?? 0))
+  let paidAmount = roundMoney(Number(req.paid_amount ?? 0))
+  let balanceDue = roundMoney(Math.max(0, totalAmount - paidAmount))
+  let body: Record<string, unknown> = {}
+
   if (form.action === 'approve' || form.action === 'reject') {
     if (!isPastor && !scope.roles.includes('super_admin')) {
       throw createError({
@@ -80,15 +93,53 @@ export default defineEventHandler(async (event) => {
   } else {
     requireCan(scope, 'branch_financial_records', 'update')
     if (form.action === 'include_in_budget') {
-      if (!['approved', 'included_in_budget'].includes(String(req.status))) {
+      if (!['approved', 'part_paid', 'included_in_budget'].includes(String(req.status))) {
         throw createError({
           statusCode: 409,
           statusMessage:
-            'Only an approved requisition can be included in the weekly budget',
+            'Only an approved or part-paid requisition can be included in the weekly budget',
         })
       }
-      const requested = Number(req.total_amount ?? 0)
-      const head = form.head?.trim() || 'OTHER YOUTH PROGRAMS'
+      if (balanceDue <= 0) {
+        throw createError({
+          statusCode: 409,
+          statusMessage: 'This requisition is already fully paid',
+        })
+      }
+      let accountId: string | null = null
+      let head = form.head?.trim() || ''
+      if (form.account) {
+        const account = await adminFetch<{
+          data: {
+            id: string
+            name: string
+            sage_code?: string | null
+            qb_code?: string | null
+            active?: boolean
+            scope_level?: string | null
+          } | null
+        }>(event, `/items/finance_accounts/${encodeURIComponent(form.account)}`, {
+          query: { fields: 'id,name,sage_code,qb_code,active,scope_level' },
+        }).then((res) => res.data)
+        if (
+          !account ||
+          account.active === false ||
+          !['branch', 'both'].includes(String(account.scope_level ?? 'branch'))
+        ) {
+          throw createError({
+            statusCode: 422,
+            statusMessage: 'Choose an active branch chart of account code',
+          })
+        }
+        accountId = String(account.id)
+        head = String(account.name)
+      }
+      if (!head) {
+        throw createError({
+          statusCode: 422,
+          statusMessage: 'Choose the chart of account code for this requisition',
+        })
+      }
       const periodMonth = form.period_month || now.slice(0, 7)
       const weekNo = form.week_no ?? 1
       const items = Array.isArray(req.items)
@@ -102,6 +153,7 @@ export default defineEventHandler(async (event) => {
         `Requisition ${id.slice(0, 8).toUpperCase()}`,
         `Requester: ${String(req.requester_name ?? '')}`,
         req.purpose ? String(req.purpose) : '',
+        `Balance included: N${balanceDue.toLocaleString('en-NG')}`,
         ...items.map(
           (item) =>
             `${String(item.description ?? '')} x${Number(item.quantity ?? 1)} = N${Number(item.amount ?? 0).toLocaleString('en-NG')}`,
@@ -109,48 +161,6 @@ export default defineEventHandler(async (event) => {
       ]
         .filter(Boolean)
         .join(' | ')
-      const budget = await adminFetch<{ data: Array<Record<string, unknown>> }>(
-        event,
-        '/items/finance_weekly_budgets',
-        {
-          query: {
-            filter: {
-              _and: [
-                { branch: { _eq: branchId } },
-                { period_month: { _eq: periodMonth } },
-              ],
-            },
-            fields: 'allocations',
-            limit: 1,
-          },
-        },
-      )
-      const allocations =
-        (budget.data[0]?.allocations as Record<string, number> | undefined) ?? {}
-      const opening = Number(allocations[head] ?? 0) || 0
-      const approvedRes = await adminFetch<{ data: Array<{ approved_amount?: number }> }>(
-        event,
-        '/items/finance_weekly_budget_requests',
-        {
-          query: {
-            filter: {
-              _and: [
-                { branch: { _eq: branchId } },
-                { period_month: { _eq: periodMonth } },
-                { head: { _eq: head } },
-                { status: { _eq: 'approved' } },
-              ],
-            },
-            fields: 'approved_amount',
-            limit: -1,
-          },
-        },
-      )
-      const approvedSoFar = approvedRes.data.reduce(
-        (sum, row) => sum + Number(row.approved_amount ?? 0),
-        0,
-      )
-      const overBudget = requested > Math.max(0, opening - approvedSoFar)
       await adminFetch(event, '/items/finance_weekly_budget_requests', {
         method: 'POST',
         body: {
@@ -158,15 +168,20 @@ export default defineEventHandler(async (event) => {
           period_month: periodMonth,
           week_no: weekNo,
           head,
+          account: accountId,
           details,
-          requested_amount: requested,
-          approved_amount: 0,
+          requested_amount: balanceDue,
+          approved_amount: balanceDue,
           payee: String(req.requester_name ?? ''),
-          over_budget: overBudget,
-          status: 'pending_pastor',
+          over_budget: false,
+          // Branch Pastor approval is the final approval for a requisition.
+          status: 'approved',
           prepared_by: scope.session.user.id,
           prepared_by_name: actorName,
           prepared_at: now,
+          branch_pastor_by: req.approved_by ?? null,
+          branch_pastor_name: req.approved_by_name ?? null,
+          branch_pastor_at: req.approved_at ?? null,
           created_at: now,
           updated_at: now,
         },
@@ -177,10 +192,58 @@ export default defineEventHandler(async (event) => {
         included_at: now,
         included_by: scope.session.user.id,
       }
+    } else if (form.action === 'part_pay' || form.action === 'mark_paid') {
+      if (!['approved', 'part_paid', 'included_in_budget'].includes(String(req.status))) {
+        throw createError({
+          statusCode: 409,
+          statusMessage: 'Only an approved or part-paid requisition can be paid',
+        })
+      }
+      if (balanceDue <= 0) {
+        throw createError({
+          statusCode: 409,
+          statusMessage: 'This requisition is already fully paid',
+        })
+      }
+      const requestedPay =
+        form.action === 'mark_paid'
+          ? balanceDue
+          : roundMoney(Math.max(0, Number(form.amount ?? 0)))
+      if (requestedPay <= 0) {
+        throw createError({
+          statusCode: 422,
+          statusMessage: 'Enter the amount paid now',
+        })
+      }
+      if (requestedPay > balanceDue + 0.001) {
+        throw createError({
+          statusCode: 422,
+          statusMessage: `Payment cannot exceed the balance due of N${balanceDue.toLocaleString('en-NG')}`,
+        })
+      }
+      const payment = roundMoney(Math.min(balanceDue, requestedPay))
+      const history = Array.isArray(req.payment_history)
+        ? (req.payment_history as Array<Record<string, unknown>>)
+        : []
+      paidAmount = roundMoney(paidAmount + payment)
+      balanceDue = roundMoney(Math.max(0, totalAmount - paidAmount))
+      const nextStatus = balanceDue <= 0.001 ? 'paid' : 'part_paid'
+      body = {
+        status: nextStatus,
+        paid_amount: paidAmount.toFixed(2),
+        payment_history: [
+          ...history,
+          {
+            amount: payment,
+            date: now,
+            by: scope.session.user.id,
+            by_name: actorName,
+            note: form.note ?? null,
+          },
+        ],
+      }
     } else if (form.action === 'archive') {
       body = { status: 'archived' }
-    } else {
-      body = { status: 'paid' }
     }
   }
   const saved = await adminFetch<{ data: Record<string, unknown> }>(
@@ -194,7 +257,10 @@ export default defineEventHandler(async (event) => {
     lines: [
       `Branch: ${branch?.name ?? ''}`,
       `Requester: ${String(req.requester_name ?? '')}`,
-      `Amount: N${Number(req.total_amount ?? 0).toLocaleString('en-NG')}`,
+      `Amount: N${totalAmount.toLocaleString('en-NG')}`,
+      form.action === 'part_pay' || form.action === 'mark_paid'
+        ? `Paid to date: N${paidAmount.toLocaleString('en-NG')} · Balance: N${balanceDue.toLocaleString('en-NG')}`
+        : '',
       form.note ? `Note: ${form.note}` : '',
       req.requester_email ? `Requester email: ${String(req.requester_email)}` : '',
     ].filter(Boolean),

@@ -261,3 +261,5 @@ END $$;
 \i services/directus/schema/migrations/20261224_0285_finance_templates_2026.sql
 
 \i services/directus/schema/migrations/20261224_0287_cash_certificate_other_inflows.sql
+
+\i services/directus/schema/migrations/20261224_0288_requisition_part_payments.sql

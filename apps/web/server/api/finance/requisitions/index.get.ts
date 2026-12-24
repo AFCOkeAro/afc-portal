@@ -66,15 +66,22 @@ export default defineEventHandler(async (event) => {
     },
   )
   return {
-    data: rows.data.map((row) => ({
-      ...row,
-      id: String(row.id),
-      branch_name: branchNames.get(String(row.branch)) ?? null,
-      total_amount: Number(row.total_amount ?? 0),
-      can_branch_approve:
-        scope.roles.includes('super_admin') ||
-        pastorBranchIds.includes(String(row.branch)),
-    })),
+    data: rows.data.map((row) => {
+      const total = Number(row.total_amount ?? 0)
+      const paid = Number(row.paid_amount ?? 0)
+      return {
+        ...row,
+        id: String(row.id),
+        branch_name: branchNames.get(String(row.branch)) ?? null,
+        total_amount: total,
+        paid_amount: paid,
+        balance_due: Math.round(Math.max(0, total - paid) * 100) / 100,
+        payment_history: Array.isArray(row.payment_history) ? row.payment_history : [],
+        can_branch_approve:
+          scope.roles.includes('super_admin') ||
+          pastorBranchIds.includes(String(row.branch)),
+      }
+    }),
     meta,
   }
 })

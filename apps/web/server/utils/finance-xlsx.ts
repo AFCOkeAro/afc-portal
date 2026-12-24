@@ -28,6 +28,14 @@ const BRANCH_MONEY_FMT = '#,##0.00;[Red]\\(#,##0.00\\);"-";@'
 const SUMMARY_ATT_FMT = '_-* #,##0_-;\\-* #,##0_-;_-* "-"??_-;_-@'
 const SUMMARY_MONEY_FMT = '_-* #,##0.00_-;\\-* #,##0.00_-;_-* "-"??_-;_-@'
 
+function cleanAreaName(value: unknown): string {
+  return String(value ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\s+Area$/i, '')
+    .trim()
+}
+
 function round2(value: unknown): number {
   const number = Number(value ?? 0)
   if (!Number.isFinite(number)) return 0
@@ -659,11 +667,11 @@ function buildStatementSheet(
   const accountStart = nextRow()
   if (configuredAccounts.length > 0) {
     configuredAccounts.forEach((account, index) => {
-      const accountLabel = `${account.bank_name} - ${account.account_name}${account.account_number ? ` (${account.account_number})` : ''}`
+      const accountLabel = `${account.bank_name} — ${account.account_name}${account.account_number ? ` — A/C ${account.account_number}` : ''}`
       pushRow([
         blankCell(),
         valueCell(
-          `${index + 1}) ${accountLabel}….............................................`,
+          `${index + 1}) ${accountLabel}`,
           cellStyle({
             font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
           }),
@@ -681,26 +689,24 @@ function buildStatementSheet(
       ])
     })
   } else {
-    for (let index = 1; index <= 3; index += 1) {
-      pushRow([
-        blankCell(),
-        valueCell(
-          `${index}) Bank ${index}….............................................`,
-          cellStyle({
-            font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
-          }),
-        ),
-        blankCell(),
-        blankCell(),
-        blankCell(
-          cellStyle({
-            font: { name: 'Ebrima', size: 10, color: 'FF000000' },
-            numFmt: moneyFmt,
-          }),
-        ),
-        blankCell(),
-      ])
-    }
+    pushRow([
+      blankCell(),
+      valueCell(
+        'No branch bank account details configured in the portal',
+        cellStyle({
+          font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
+        }),
+      ),
+      blankCell(),
+      blankCell(),
+      blankCell(
+        cellStyle({
+          font: { name: 'Ebrima', size: 10, color: 'FF000000' },
+          numFmt: moneyFmt,
+        }),
+      ),
+      blankCell(),
+    ])
   }
   const cashInHandRow = nextRow()
   pushRow([
@@ -854,8 +860,10 @@ export function buildFinanceWorkbook(args: {
   consolidated?: MonthlySummary[]
   branchSummaries?: MonthlySummary[]
   branchNames?: Map<string, string>
+  areaName?: string
 }): Buffer {
   const { summaries, months, scopeType } = args
+  const areaDisplay = cleanAreaName(args.areaName ?? '')
   const used = new Set<string>()
   const sheets: XlsxSheet[] = []
   const monthList =
@@ -885,8 +893,8 @@ export function buildFinanceWorkbook(args: {
       const consolidated = consolidatedRows.find((row) => row.period_month === month)
       if (consolidated) {
         const sheet = buildStatementSheet(consolidated, {
-          scopeName: consolidated.scope_name,
-          branchAreaName: consolidated.scope_name,
+          scopeName: cleanAreaName(consolidated.scope_name),
+          branchAreaName: areaDisplay || cleanAreaName(consolidated.scope_name),
           year: month.slice(0, 4),
         })
         sheet.name =
@@ -996,7 +1004,7 @@ export function buildFinanceWorkbook(args: {
       } as MonthlySummary)
     const empty = buildStatementSheet(fallbackSummary, {
       scopeName: 'No data',
-      branchAreaName: '',
+      branchAreaName: areaDisplay,
       year: months[0]?.slice(0, 4) ?? '',
     })
     empty.name = uniqueSheetName(scopeType === 'area' ? 'AREA' : 'BRANCH', used)
@@ -1029,6 +1037,11 @@ export function buildMonthlySummaryWorkbook(
     rules: WecaFormulaRules
     scopeType?: 'branch' | 'zone' | 'area'
     scopeName?: string
+    areaName?: string
+    overseerName?: string
+    overseerActing?: boolean
+    treasurerName?: string
+    treasurerActing?: boolean
   },
 ): Buffer {
   const { rules } = options
@@ -1077,11 +1090,14 @@ export function buildMonthlySummaryWorkbook(
         row.scope_type === (options.scopeType === 'area' ? 'area' : 'zone'),
     )
     const areaName =
+      options.areaName ??
       options.scopeName ??
       consolidated?.scope_name ??
-      (options.scopeType === 'area' || options.scopeType === 'zone'
-        ? (rows[0]?.zone_name ?? rows[0]?.scope_name ?? 'ALL AREAS')
-        : (rows[0]?.zone_name ?? rows[0]?.scope_name ?? 'ALL AREAS'))
+      rows[0]?.zone_name ??
+      rows[0]?.scope_name ??
+      'ALL AREAS'
+    const displayArea =
+      cleanAreaName(areaName) || cleanAreaName(options.scopeName) || 'Lagos North'
 
     const matrix: XlsxCellValue[][] = []
     const merges: string[] = ['A1:K1', 'A2:K2']
@@ -1111,20 +1127,20 @@ export function buildMonthlySummaryWorkbook(
     pushBlank()
     pushRow([
       valueCell(
-        `AREA____${String(areaName).toUpperCase()}_____`,
+        `Area: ${displayArea}`,
         summaryTextStyle(14, true, undefined, undefined, 'center'),
       ),
       blankCell(),
       blankCell(),
       blankCell(),
       valueCell(
-        `MONTH____${monthName(month).toUpperCase()}______`,
+        `Month: ${monthName(month)}`,
         summaryTextStyle(14, true, undefined, undefined, 'center'),
       ),
       blankCell(),
       blankCell(),
       valueCell(
-        `YEAR___${year}_______`,
+        `Year: ${year}`,
         summaryTextStyle(14, true, undefined, undefined, 'center'),
       ),
       blankCell(),
@@ -1704,28 +1720,31 @@ export function buildMonthlySummaryWorkbook(
     pushBlank()
     pushBlank()
 
-    // Summary block.
+    // Summary block with full-line boxed labels and amounts.
     const summaryRow = matrix.length + 1
-    const summaryLabelBorder = (_bold = false) =>
-      sideBorder({ left: 'thin', right: 'none', top: 'thin', bottom: 'thin' })
-    const summaryValueBorder = () =>
+    const summaryBoxBorder = () =>
       sideBorder({ left: 'thin', right: 'thin', top: 'thin', bottom: 'thin' })
     const summaryLabelStyle = (bold = false) =>
-      summaryTextStyle(12, bold, summaryLabelBorder(bold), 'left', 'center')
+      summaryTextStyle(12, bold, summaryBoxBorder(), 'left', 'center')
     const summaryValueStyle = (bold = true) =>
-      summaryTextStyle(12, bold, summaryValueBorder(), undefined, 'center', '#,##0.00')
-    pushRow([
-      valueCell(
-        'SUMMARY',
-        summaryTextStyle(12, true, summaryLabelBorder(), 'left', 'center'),
-      ),
-      blankCell(),
-      blankCell(),
-      blankCell(),
-      valueCell(
-        '₦',
-        summaryTextStyle(12, true, summaryValueBorder(), 'center', 'center'),
-      ),
+      summaryTextStyle(12, bold, summaryBoxBorder(), 'center', 'center', '#,##0.00')
+    const summaryEdgeBlank = () =>
+      blankCell(summaryTextStyle(12, false, summaryBoxBorder()))
+    const pushSummaryLine = (cells: XlsxCellValue[]) => {
+      const rowNumber = matrix.length + 1
+      merges.push(`A${rowNumber}:D${rowNumber}`)
+      const normalized = [...cells]
+      normalized[1] = summaryEdgeBlank()
+      normalized[2] = summaryEdgeBlank()
+      normalized[3] = summaryEdgeBlank()
+      pushRow(normalized)
+    }
+    pushSummaryLine([
+      valueCell('SUMMARY', summaryLabelStyle(true)),
+      summaryEdgeBlank(),
+      summaryEdgeBlank(),
+      summaryEdgeBlank(),
+      valueCell('₦', summaryTextStyle(12, true, summaryBoxBorder(), 'center', 'center')),
       ...Array.from({ length: 6 }, () => blankCell()),
     ])
     const summaryRows: Array<{
@@ -1752,7 +1771,7 @@ export function buildMonthlySummaryWorkbook(
       { label: 'FAITH CITY PROJECT', col: 'K', value: totals.faith },
     ]
     for (const entry of summaryRows) {
-      pushRow([
+      pushSummaryLine([
         valueCell(entry.label, summaryLabelStyle()),
         blankCell(),
         blankCell(),
@@ -1764,7 +1783,7 @@ export function buildMonthlySummaryWorkbook(
     const summaryTotalValue = round2(
       summaryRows.reduce((total, entry) => total + entry.value, 0),
     )
-    pushRow([
+    pushSummaryLine([
       valueCell('TOTAL REMITTANCE DUE', summaryLabelStyle(true)),
       blankCell(),
       blankCell(),
@@ -1780,10 +1799,12 @@ export function buildMonthlySummaryWorkbook(
     pushBlank()
     const signatureStyle = (bold: boolean) =>
       summaryTextStyle(12, bold, undefined, 'center', undefined)
+    const overseerLabel = `${options.overseerActing ? 'Acting ' : ''}Overseer – Name: ${options.overseerName?.trim() || '—'}`
+    const treasurerLabel = `${options.treasurerActing ? 'Acting ' : ''}Treasurer – Name: ${options.treasurerName?.trim() || '—'}`
     pushRow([
-      valueCell('Overseer – Name: Nosa Uwoghiren', signatureStyle(true)),
+      valueCell(overseerLabel, signatureStyle(true)),
       ...Array.from({ length: 4 }, () => blankCell()),
-      valueCell('Acting Treasurer – Name: Samuel Amusan', signatureStyle(true)),
+      valueCell(treasurerLabel, signatureStyle(true)),
       ...Array.from({ length: 5 }, () => blankCell()),
     ])
     pushRow([
