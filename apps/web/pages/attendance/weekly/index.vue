@@ -20,6 +20,21 @@ definePageMeta({ layout: 'public' })
 const api = useApi()
 const route = useRoute()
 const auth = useAuth()
+const embedded = computed(() => route.query.embedded === '1')
+const embeddedBodyClass = 'attendance-weekly-embedded'
+watch(
+  embedded,
+  (value: boolean) => {
+    if (typeof document === 'undefined') return
+    document.body.classList.toggle(embeddedBodyClass, value)
+  },
+  { immediate: true },
+)
+onBeforeUnmount(() => {
+  if (typeof document !== 'undefined') {
+    document.body.classList.remove(embeddedBodyClass)
+  }
+})
 const canDeleteAttendance = computed(() => {
   const user = auth.user.value
   if (!user) return false
@@ -972,9 +987,11 @@ async function loadHistory(): Promise<void> {
   }
 }
 
+let specialReloadLock = false
 function openHistoryRow(row: HistoryRow): void {
   void (async () => {
     skipKindReset.value = true
+    specialReloadLock = true
     kind.value = row.kind
     serviceDate.value = row.service_date
     if (row.kind === 'special') {
@@ -983,6 +1000,7 @@ function openHistoryRow(row: HistoryRow): void {
     }
     await nextTick()
     skipKindReset.value = false
+    specialReloadLock = false
     await loadSheet()
   })()
 }
@@ -1044,7 +1062,12 @@ async function loadSheet(): Promise<void> {
         conference_id: string | null
       }
     }>('/api/attendance/sheets', {
-      query: { branch: branchId.value, date: serviceDate.value, kind: kind.value },
+      query: {
+        branch: branchId.value,
+        date: serviceDate.value,
+        kind: kind.value,
+        ...(kind.value === 'special' ? { special_program: specialProgram.value } : {}),
+      },
     })
     const sheet = res.data
     if (res.teacher_conference) {
@@ -1326,6 +1349,9 @@ async function saveSheet(): Promise<void> {
       await saveBibleStudySheet()
     }
     saveMessage.value = 'Attendance saved. Thank you!'
+    if (embedded.value && typeof window !== 'undefined' && window.parent !== window) {
+      window.parent.postMessage({ type: 'afc-attendance-saved' }, window.location.origin)
+    }
     await loadHistory()
     if (kind.value === 'conference_centre') await loadConferenceRoster()
   } catch (error) {
@@ -1334,6 +1360,18 @@ async function saveSheet(): Promise<void> {
     saving.value = false
   }
 }
+
+watch(specialProgram, async () => {
+  if (
+    specialReloadLock ||
+    skipKindReset.value ||
+    kind.value !== 'special' ||
+    !accessVia.value
+  ) {
+    return
+  }
+  await loadSheet()
+})
 
 const blessingsTotal = computed(
   () =>
@@ -1455,6 +1493,7 @@ watch(kind, async (next: SheetKind) => {
 <template>
   <div>
     <PageHeader
+      v-if="!embedded"
       title="Weekly attendance"
       description="Weekly branch Sunday sheets, Bible Study, special programs and conference centre attendance (Prayer, AVS, Conference)."
     >
@@ -2607,7 +2646,9 @@ watch(kind, async (next: SheetKind) => {
           </p>
         </UCard>
 
-        <UCard v-if="kind === 'sunday' || kind === 'conference_centre'">
+        <UCard
+          v-if="kind === 'sunday' || kind === 'special' || kind === 'conference_centre'"
+        >
           <template #header>
             <h2 class="font-semibold">Record of blessings</h2>
           </template>
@@ -2682,6 +2723,7 @@ watch(kind, async (next: SheetKind) => {
             @click="saveSheet"
           />
           <UButton
+            v-if="!embedded"
             to="/attendance"
             color="neutral"
             variant="outline"
@@ -2732,3 +2774,14 @@ watch(kind, async (next: SheetKind) => {
     </UModal>
   </div>
 </template>
+
+<style>
+body.attendance-weekly-embedded header,
+body.attendance-weekly-embedded footer {
+  display: none !important;
+}
+body.attendance-weekly-embedded main {
+  max-width: none !important;
+  padding: 0.75rem 1rem !important;
+}
+</style>

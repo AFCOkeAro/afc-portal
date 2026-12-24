@@ -457,20 +457,23 @@ async function findSheet(
   branch: string,
   date: string,
   kind: string,
+  specialProgram?: string,
 ) {
+  const and: Array<Record<string, unknown>> = [
+    { branch: { _eq: branch } },
+    { service_date: { _eq: date } },
+    { kind: { _eq: kind } },
+  ]
+  if (kind === 'special' && specialProgram) {
+    and.push({ special_program: { _eq: specialProgram } })
+  }
   const rows = await weeklyFetch<{ data: Array<Record<string, unknown>> }>(
     event,
     access.token,
     '/items/attendance_sheets',
     {
       query: {
-        filter: {
-          _and: [
-            { branch: { _eq: branch } },
-            { service_date: { _eq: date } },
-            { kind: { _eq: kind } },
-          ],
-        },
+        filter: { _and: and },
         limit: 1,
       },
     },
@@ -506,6 +509,10 @@ export default defineEventHandler(async (event) => {
   const iso = (v: unknown): string | undefined =>
     typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined
   const kind = typeof query.kind === 'string' && query.kind !== '' ? query.kind : 'sunday'
+  const specialProgram =
+    kind === 'special' && typeof query.special_program === 'string'
+      ? query.special_program.trim()
+      : ''
   const from = iso(query.from)
   const to = iso(query.to)
   const date = iso(query.date)
@@ -559,7 +566,7 @@ export default defineEventHandler(async (event) => {
         data: { code: 'date_required' },
       })
     }
-    const sheet = await findSheet(event, access, branch, date, kind)
+    const sheet = await findSheet(event, access, branch, date, kind, specialProgram)
     if (!sheet) {
       return {
         data: null,
