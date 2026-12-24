@@ -726,30 +726,30 @@ function _toggleSelectedSetting(): void {
           @click="refresh()"
         />
         <UButton
-          label="Download monthly statement XLSX"
+          label="Monthly Statement"
           icon="i-lucide-download"
           :disabled="rows.length === 0"
           @click="downloadWorkbook"
         />
         <UButton
-          label="Download monthly summary XLSX"
-          icon="i-lucide-table-2"
+          label="Monthly Summary"
+          icon="i-lucide-download"
           color="neutral"
           variant="outline"
           :disabled="rows.length === 0"
           @click="downloadSummaryWorkbook"
         />
         <UButton
-          label="Download yearly consolidated summary XLSX"
-          icon="i-lucide-calendar-range"
+          label="Yearly Summary"
+          icon="i-lucide-download"
           color="neutral"
           variant="outline"
           :disabled="!year"
           @click="downloadYearlySummaryWorkbook"
         />
         <UButton
-          label="Download yearly consolidated statement XLSX"
-          icon="i-lucide-landmark"
+          label="Yearly Statement"
+          icon="i-lucide-download"
           color="neutral"
           variant="outline"
           :disabled="!year"

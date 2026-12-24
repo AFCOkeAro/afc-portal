@@ -217,7 +217,7 @@ describe('batch 80 — finance UI surfaces', () => {
     assert.match(src, /Closing bank/)
     assert.match(src, /Closing cash/)
     assert.match(src, /\/api\/finance\/monthly-summaries/)
-    assert.match(src, /Download monthly statement XLSX/)
+    assert.match(src, /Monthly Statement/)
   })
 
   it('budgets view lets multiple Q1–Q3 quarters be selected', () => {

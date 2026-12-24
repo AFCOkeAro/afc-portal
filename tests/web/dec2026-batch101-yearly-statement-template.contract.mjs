@@ -30,10 +30,7 @@ describe('batch 101 — yearly summary rename, consolidation and exact yearly fi
       'apps/web/server/api/finance/monthly-summaries/export-yearly.xlsx.get.ts',
       'consolidated-yearly-summary-${year}.xlsx',
     )
-    has(
-      'apps/web/components/FinanceRealStatements.vue',
-      'Download yearly consolidated summary XLSX',
-    )
+    has('apps/web/components/FinanceRealStatements.vue', 'Yearly Summary')
   })
 
   it('builds the exact yearly financial statement template with opening + Jan–Dec + year total groups', () => {
@@ -87,9 +84,6 @@ describe('batch 101 — yearly summary rename, consolidation and exact yearly fi
       'apps/web/components/FinanceRealStatements.vue',
       '/api/finance/monthly-summaries/export-yearly-statement.xlsx',
     )
-    has(
-      'apps/web/components/FinanceRealStatements.vue',
-      'Download yearly consolidated statement XLSX',
-    )
+    has('apps/web/components/FinanceRealStatements.vue', 'Yearly Statement')
   })
 })

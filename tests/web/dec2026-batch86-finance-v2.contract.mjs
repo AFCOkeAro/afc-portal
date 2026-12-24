@@ -165,7 +165,7 @@ describe('batch 86 — automatic monthly financial summary, attendance, template
     assert.match(summary, /buildAreaMonthSummary/)
     assert.match(route, /loadMonthlySummaries/)
     assert.match(statementsUi, /monthly-summaries/)
-    assert.match(statementsUi, /Download monthly statement XLSX/)
+    assert.match(statementsUi, /Monthly Statement/)
     assert.doesNotMatch(statementsUi, /New statement/)
     assert.doesNotMatch(statementsUi, /Apply 2026 formula/)
   })

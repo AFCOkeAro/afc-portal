@@ -25,7 +25,7 @@ describe('batch 88 — finance summary enhancements', () => {
   it('summary details modal, weekly inflows and summary XLSX', () => {
     has('apps/web/components/FinanceRealStatements.vue', 'Cash inflow by week')
     has('apps/web/components/FinanceRealStatements.vue', 'Total cash inflow')
-    has('apps/web/components/FinanceRealStatements.vue', 'Download monthly summary XLSX')
+    has('apps/web/components/FinanceRealStatements.vue', 'Monthly Summary')
     has('apps/web/server/utils/finance-summary.ts', 'weekly_inflows')
     has('apps/web/server/utils/finance-xlsx.ts', 'buildMonthlySummaryWorkbook')
     assert.ok(
