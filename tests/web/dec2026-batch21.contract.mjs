@@ -80,7 +80,7 @@ describe('Conference centre blessings + verifiable newcomer bios', () => {
     assert.match(page, /interface MiniAttendanceNewcomer/)
     assert.match(page, /Newcomers — bio details/)
     assert.match(page, /addAttendanceNewcomer/)
-    assert.match(page, /newcomer_entries: attendanceNewcomers\.value/)
+    assert.match(page, /newcomer_entries: miniNewcomerPayload\(\)|newcomer_entries: attendanceNewcomers\.value/)
     assert.doesNotMatch(page, /v-model\.number="attendanceForm\.newcomers"/)
     assert.match(page, /extended_sunday_school/)
   })

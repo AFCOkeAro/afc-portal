@@ -2,6 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue'
 import {
   ATTENDANCE_SERVICE_ROW_DEFS,
+  ATTENDANCE_SPECIAL_PROGRAMS,
+  ATTENDANCE_SPECIAL_PROGRAM_LABELS,
   DEFAULT_PRAYER_ROOM_TIMES,
   DROPOFF_OUTCOMES,
   ELEMENTARY_MAX_AGE,
@@ -910,6 +912,7 @@ const attendanceForm = reactive({
   central_class: false,
   combined_class: false,
   special_title: '',
+  special_program: 'other',
   centre_id: '',
   centre_label: '',
   extended_sunday_school: false,
@@ -931,6 +934,126 @@ const attendanceClasses = ref<Array<{ id: string; name: string; level?: string |
   [],
 )
 const attendanceBibleCentres = ref<Array<{ id: string; name: string }>>([])
+const attendanceMembers = ref<Array<{ id: string; name: string }>>([])
+const attendanceSpecialProgramOptions = ATTENDANCE_SPECIAL_PROGRAMS.map((value) => ({
+  label: ATTENDANCE_SPECIAL_PROGRAM_LABELS[value] ?? value,
+  value,
+}))
+interface MiniFullService {
+  service_key: string
+  label: string
+  held: boolean
+  rows: MiniAttendanceRow[]
+}
+const FULL_SUNDAY_SERVICES: Array<{ key: string; label: string }> = [
+  { key: 'prayer_room', label: 'Prayer Room' },
+  { key: 'sunday_school', label: 'Adult Sunday School' },
+  { key: 'elementary', label: 'Elementary Sunday School' },
+  { key: 'devotional_children', label: 'Elementary Service' },
+  { key: 'devotional_adults', label: 'Adults Devotional Service' },
+  { key: 'bible_study', label: 'Bible Study' },
+  { key: 'youth', label: 'Young People Service' },
+  { key: 'revival', label: 'Evening Revival and Evangelistic Service' },
+]
+const fullAttendanceServices = ref<MiniFullService[]>([])
+function previousWednesdayIso(iso: string): string {
+  const date = new Date(`${iso}T12:00:00Z`)
+  if (Number.isNaN(date.getTime())) return iso
+  date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 4) % 7))
+  return date.toISOString().slice(0, 10)
+}
+function resetFullAttendanceServices(): void {
+  fullAttendanceServices.value = FULL_SUNDAY_SERVICES.map((def) => ({
+    service_key: def.key,
+    label: def.label,
+    held: true,
+    rows: defaultAttendanceRows(def.key),
+  }))
+}
+function fullServiceTotal(service: MiniFullService): number {
+  if (!service.held) return 0
+  return service.rows.reduce((sum, row) => sum + attendanceRowTotal(row), 0)
+}
+interface MiniChildDedicationChild {
+  name: string
+  gender: 'male' | 'female'
+}
+interface MiniChildDedication {
+  date_of_birth: string
+  father_not_member: boolean
+  father_person: string
+  father_name: string
+  mother_not_member: boolean
+  mother_person: string
+  mother_name: string
+  children: MiniChildDedicationChild[]
+}
+const attendanceChildDedications = ref<MiniChildDedication[]>([])
+function emptyAttendanceChildDedication(): MiniChildDedication {
+  return {
+    date_of_birth: '',
+    father_not_member: false,
+    father_person: '',
+    father_name: '',
+    mother_not_member: false,
+    mother_person: '',
+    mother_name: '',
+    children: [{ name: '', gender: 'male' }],
+  }
+}
+function addAttendanceChildDedication(): void {
+  attendanceChildDedications.value.push(emptyAttendanceChildDedication())
+}
+function removeAttendanceChildDedication(index: number): void {
+  attendanceChildDedications.value.splice(index, 1)
+}
+function addDedicationChild(entry: MiniChildDedication): void {
+  entry.children.push({ name: '', gender: 'male' })
+}
+function removeDedicationChild(entry: MiniChildDedication, index: number): void {
+  if (entry.children.length <= 1) return
+  entry.children.splice(index, 1)
+}
+function setDedicationParent(
+  entry: MiniChildDedication,
+  side: 'father' | 'mother',
+  personId: string,
+): void {
+  const member = attendanceMembers.value.find((row) => row.id === personId)
+  if (side === 'father') {
+    entry.father_person = personId
+    if (member) entry.father_name = member.name
+  } else {
+    entry.mother_person = personId
+    if (member) entry.mother_name = member.name
+  }
+}
+function childDedicationPayload(): Array<Record<string, unknown>> {
+  const out: Array<Record<string, unknown>> = []
+  for (const entry of attendanceChildDedications.value) {
+    const children = entry.children
+      .map((child) => ({ name: child.name.trim(), gender: child.gender }))
+      .filter((child) => child.name !== '')
+    if (children.length === 0 && !entry.date_of_birth) continue
+    out.push({
+      date_of_birth: entry.date_of_birth,
+      father_is_member: !entry.father_not_member,
+      father_person: entry.father_not_member ? null : entry.father_person || null,
+      father_name: entry.father_not_member
+        ? entry.father_name.trim()
+        : attendanceMembers.value.find((row) => row.id === entry.father_person)?.name ||
+          entry.father_name.trim(),
+      mother_is_member: !entry.mother_not_member,
+      mother_person: entry.mother_not_member ? null : entry.mother_person || null,
+      mother_name: entry.mother_not_member
+        ? entry.mother_name.trim()
+        : attendanceMembers.value.find((row) => row.id === entry.mother_person)?.name ||
+          entry.mother_name.trim(),
+      children,
+    })
+  }
+  return out
+}
 const attendancePrayerTimes = ref<[string, string]>([
   DEFAULT_PRAYER_ROOM_TIMES[0],
   DEFAULT_PRAYER_ROOM_TIMES[1],
@@ -1024,6 +1147,7 @@ async function loadAttendanceClasses(): Promise<void> {
         classes?: Array<{ id: string; name: string; level?: string | null }>
         bibleStudyCentres?: Array<{ id: string; name: string }>
         prayerRoomTimes?: string[]
+        members?: Array<{ id: string; name: string }>
       }
     }>
     const res = await fetcher('/api/telegram/mini/attendance/options', {
@@ -1032,10 +1156,12 @@ async function loadAttendanceClasses(): Promise<void> {
     })
     attendanceClasses.value = res.data.classes ?? []
     attendanceBibleCentres.value = res.data.bibleStudyCentres ?? []
+    attendanceMembers.value = res.data.members ?? []
     applyBranchPrayerTimes(res.data.prayerRoomTimes)
   } catch {
     attendanceClasses.value = []
     attendanceBibleCentres.value = []
+    attendanceMembers.value = []
   }
   if (
     attendanceForm.centre_id &&
@@ -1050,6 +1176,9 @@ async function loadAttendanceClasses(): Promise<void> {
     attendanceForm.service_key === 'prayer_room'
   ) {
     resetAttendanceRows(attendanceForm.service_key)
+  }
+  if (attendanceForm.service_key === 'full_sunday') {
+    resetFullAttendanceServices()
   }
 }
 function setAttendanceCentre(centreId: string): void {
@@ -1127,6 +1256,7 @@ watch(
     attendanceForm.central_class = false
     attendanceForm.combined_class = false
     attendanceForm.special_title = ''
+    attendanceForm.special_program = 'other'
     attendanceForm.centre_id = ''
     attendanceForm.centre_label = ''
     resetAttendanceRows(key)
@@ -1135,12 +1265,14 @@ watch(
     attendanceForm.newcomers = 0
     attendanceForm.extended_sunday_school = false
     attendanceNewcomers.value = []
+    attendanceChildDedications.value = []
     attendanceForm.salvation = 0
     attendanceForm.sanctification = 0
     attendanceForm.baptism_holy_ghost = 0
     attendanceForm.healing = 0
     attendanceForm.reanointing = 0
     attendanceForm.other_count = 0
+    if (key === 'full_sunday') resetFullAttendanceServices()
   },
 )
 watch(
@@ -1321,21 +1453,138 @@ async function postMini(path: string, body: Record<string, unknown>): Promise<vo
   })
 }
 
+function miniNewcomerPayload(): Array<Record<string, unknown>> {
+  return attendanceNewcomers.value
+    .filter((entry) => entry.visitor_first_name.trim() && entry.visitor_last_name.trim())
+    .map((entry) => ({
+      visitor_first_name: entry.visitor_first_name.trim(),
+      visitor_last_name: entry.visitor_last_name.trim(),
+      phone: entry.phone.trim() || undefined,
+      email: entry.email.trim() || undefined,
+      age_group: entry.age_group,
+      address: entry.address.trim() || undefined,
+      notes: entry.notes.trim() || undefined,
+    }))
+}
+
+function miniBlessingsPayload() {
+  return {
+    salvation: Number(attendanceForm.salvation || 0),
+    sanctification: Number(attendanceForm.sanctification || 0),
+    baptism_holy_ghost: Number(attendanceForm.baptism_holy_ghost || 0),
+    healing: Number(attendanceForm.healing || 0),
+    reanointing: Number(attendanceForm.reanointing || 0),
+    other_count: Number(attendanceForm.other_count || 0),
+  }
+}
+
+async function submitFullSundayAttendance(): Promise<void> {
+  const prayerCentre = attendanceBibleCentres.value.find(
+    (centre) => centre.id === attendanceForm.centre_id,
+  )
+  const servicePayloads = fullAttendanceServices.value.map((svc) => ({
+    ...svc,
+    rows: svc.rows.map((row) => ({
+      category: row.category,
+      label: row.label,
+      male: Number(row.male || 0),
+      female: Number(row.female || 0),
+    })),
+  }))
+  const blessings = miniBlessingsPayload()
+  const blessingsTotal =
+    blessings.salvation +
+    blessings.sanctification +
+    blessings.baptism_holy_ghost +
+    blessings.healing +
+    blessings.reanointing +
+    blessings.other_count
+  const newcomerEntries = miniNewcomerPayload()
+  const dedications = childDedicationPayload()
+  const dedicationCount = dedications.reduce(
+    (sum, row) => sum + ((row.children as unknown[])?.length ?? 0),
+    0,
+  )
+  const summaryLines = [
+    `Date: ${formatFriendlyDate(attendanceForm.service_date)}`,
+    ...servicePayloads.map((svc) => {
+      const male = svc.rows.reduce((sum, row) => sum + Number(row.male || 0), 0)
+      const female = svc.rows.reduce((sum, row) => sum + Number(row.female || 0), 0)
+      return `• ${svc.label}: ${svc.held ? male + female : 0} (Male ${svc.held ? male : 0} · Female ${svc.held ? female : 0})`
+    }),
+    `Blessings: ${blessingsTotal}`,
+    `Newcomers: ${newcomerEntries.length}`,
+    `Child dedications: ${dedicationCount}`,
+  ]
+  for (let index = 0; index < servicePayloads.length; index += 1) {
+    const svc = servicePayloads[index]!
+    const isBibleStudy = svc.service_key === 'bible_study'
+    const isLast = index === servicePayloads.length - 1
+    await postMini('/api/telegram/mini/attendance', {
+      branch: attendanceForm.branch,
+      service_date: isBibleStudy
+        ? previousWednesdayIso(attendanceForm.service_date)
+        : attendanceForm.service_date,
+      service_key: svc.service_key,
+      men: 0,
+      women: 0,
+      children: 0,
+      newcomers: newcomerEntries.length,
+      total: 0,
+      ...(svc.service_key === 'devotional_adults' ? blessings : {}),
+      special_title: '',
+      special_note: isBibleStudy ? `Bible Study — ${prayerCentre?.name ?? 'Church'}` : '',
+      special_program: 'other',
+      centre_id:
+        isBibleStudy && attendanceForm.centre_id ? attendanceForm.centre_id : null,
+      centre_label: isBibleStudy ? (prayerCentre?.name ?? 'Church') : null,
+      central_class: false,
+      combined_class: false,
+      extended_sunday_school:
+        svc.service_key === 'devotional_adults' &&
+        attendanceForm.extended_sunday_school === true,
+      rows: svc.held ? svc.rows : [],
+      newcomer_entries:
+        svc.service_key === 'devotional_adults' ? newcomerEntries : undefined,
+      child_dedications:
+        svc.service_key === 'devotional_adults' ? dedications : undefined,
+      notify: isLast,
+      full_sunday: isLast,
+      summary_lines: isLast ? summaryLines : undefined,
+    })
+  }
+}
+
 async function submitAttendance(): Promise<void> {
   submitting.value = true
   submitMessage.value = ''
   submitError.value = ''
   try {
+    if (attendanceForm.service_key === 'full_sunday') {
+      await submitFullSundayAttendance()
+      submitMessage.value = 'Full Sunday attendance saved ✓'
+      attendanceNewcomers.value = []
+      attendanceChildDedications.value = []
+      await refreshMini()
+      return
+    }
     const prayerCentre = attendanceBibleCentres.value.find(
       (centre) => centre.id === attendanceForm.centre_id,
     )
+    const specialLabel =
+      ATTENDANCE_SPECIAL_PROGRAM_LABELS[attendanceForm.special_program] ??
+      attendanceForm.special_program
     await postMini('/api/telegram/mini/attendance', {
       ...attendanceForm,
       service_date: attendanceForm.service_date,
       special_title:
         attendanceForm.service_key === 'special'
-          ? attendanceForm.special_title.trim()
+          ? attendanceForm.special_title.trim() || specialLabel
           : '',
+      special_program:
+        attendanceForm.service_key === 'special'
+          ? attendanceForm.special_program
+          : undefined,
       centre_id:
         attendanceForm.service_key === 'bible_study' && attendanceForm.centre_id
           ? attendanceForm.centre_id
@@ -1356,22 +1605,17 @@ async function submitAttendance(): Promise<void> {
         male: Number(row.male || 0),
         female: Number(row.female || 0),
       })),
-      newcomer_entries: attendanceNewcomers.value
-        .filter(
-          (entry) => entry.visitor_first_name.trim() && entry.visitor_last_name.trim(),
-        )
-        .map((entry) => ({
-          visitor_first_name: entry.visitor_first_name.trim(),
-          visitor_last_name: entry.visitor_last_name.trim(),
-          phone: entry.phone.trim() || undefined,
-          email: entry.email.trim() || undefined,
-          age_group: entry.age_group,
-          address: entry.address.trim() || undefined,
-          notes: entry.notes.trim() || undefined,
-        })),
+      newcomer_entries: miniNewcomerPayload(),
+      child_dedications:
+        attendanceForm.service_key === 'devotional_adults'
+          ? childDedicationPayload()
+          : undefined,
     })
     submitMessage.value = 'Attendance saved ✓'
     attendanceNewcomers.value = []
+    if (attendanceForm.service_key === 'devotional_adults') {
+      attendanceChildDedications.value = []
+    }
     await refreshMini()
   } catch (cause) {
     submitError.value = submitErrorText(cause)
@@ -3664,9 +3908,13 @@ onMounted(async () => {
                     :class="inputClass"
                     class="mt-1"
                   >
+                    <option value="full_sunday">
+                      Full Sunday attendance — all services at once
+                    </option>
                     <option value="prayer_room">Prayer Room</option>
                     <option value="sunday_school">Adult Sunday School</option>
                     <option value="elementary">Elementary Sunday School</option>
+                    <option value="devotional_children">Elementary Service</option>
                     <option value="devotional_adults">Adults Devotional Service</option>
                     <option value="youth">Young People Service</option>
                     <option value="revival">
@@ -3680,17 +3928,39 @@ onMounted(async () => {
                   v-if="attendanceForm.service_key === 'special'"
                   class="text-xs text-gray-500 sm:col-span-2"
                 >
+                  Special programme
+                  <select
+                    v-model="attendanceForm.special_program"
+                    :class="inputClass"
+                    class="mt-1"
+                    aria-label="Special programme type"
+                  >
+                    <option
+                      v-for="option in attendanceSpecialProgramOptions"
+                      :key="option.value"
+                      :value="option.value"
+                    >
+                      {{ option.label }}
+                    </option>
+                  </select>
+                </label>
+                <label
+                  v-if="attendanceForm.service_key === 'special'"
+                  class="text-xs text-gray-500 sm:col-span-2"
+                >
                   Programme name / title
                   <input
                     v-model="attendanceForm.special_title"
                     :class="inputClass"
                     class="mt-1"
-                    placeholder="e.g. Thanksgiving Service"
-                    required
+                    placeholder="e.g. Thanksgiving Service (optional if type selected)"
                   />
                 </label>
                 <label
-                  v-if="attendanceForm.service_key === 'bible_study'"
+                  v-if="
+                    attendanceForm.service_key === 'bible_study' ||
+                    attendanceForm.service_key === 'full_sunday'
+                  "
                   class="text-xs text-gray-500 sm:col-span-2"
                 >
                   Bible Study location
@@ -3711,7 +3981,12 @@ onMounted(async () => {
                   </select>
                 </label>
               </div>
-              <p class="text-xs text-gray-500">{{ attendanceShapeHint }}</p>
+              <p
+                v-if="attendanceForm.service_key !== 'full_sunday'"
+                class="text-xs text-gray-500"
+              >
+                {{ attendanceShapeHint }}
+              </p>
               <label
                 v-if="attendanceForm.service_key === 'sunday_school'"
                 class="flex min-h-11 items-center gap-2 rounded-lg bg-gray-50 px-2 text-xs dark:bg-gray-950"
@@ -3735,6 +4010,7 @@ onMounted(async () => {
                 Combined class (record one Combined Elementary class row)
               </label>
               <div
+                v-if="attendanceForm.service_key !== 'full_sunday'"
                 class="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800"
               >
                 <table class="min-w-full text-left text-xs">
@@ -3800,10 +4076,118 @@ onMounted(async () => {
                   </tfoot>
                 </table>
               </div>
+              <div v-if="attendanceForm.service_key === 'full_sunday'" class="space-y-3">
+                <p
+                  class="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-500 dark:bg-gray-950"
+                >
+                  Full Sunday attendance for
+                  {{ selectedAttendanceBranch()?.name || 'branch' }} —
+                  {{ formatFriendlyDate(attendanceForm.service_date) }}. All services,
+                  Bible Study, blessings, newcomers and child dedications save together.
+                </p>
+                <div
+                  v-for="svc in fullAttendanceServices"
+                  :key="svc.service_key"
+                  class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+                >
+                  <div class="flex items-center justify-between gap-2">
+                    <p class="text-xs font-semibold">{{ svc.label }}</p>
+                    <label class="flex items-center gap-1 text-xs">
+                      <input v-model="svc.held" type="checkbox" class="size-4" />
+                      Held
+                    </label>
+                  </div>
+                  <p
+                    v-if="svc.service_key === 'bible_study'"
+                    class="mt-1 text-[11px] text-gray-500"
+                  >
+                    Wednesday
+                    {{
+                      formatFriendlyDate(
+                        previousWednesdayIso(attendanceForm.service_date),
+                      )
+                    }}
+                  </p>
+                  <div v-if="svc.held" class="mt-2 overflow-x-auto">
+                    <table class="min-w-full text-left text-xs">
+                      <thead class="text-gray-500">
+                        <tr>
+                          <th class="px-1 py-1 font-medium">
+                            {{ svc.service_key === 'prayer_room' ? 'Time' : 'Group' }}
+                          </th>
+                          <th class="px-1 py-1 font-medium">Male</th>
+                          <th class="px-1 py-1 font-medium">Female</th>
+                          <th class="px-1 py-1 text-right font-medium">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr
+                          v-for="row in svc.rows"
+                          :key="`${svc.service_key}:${row.category}`"
+                          class="border-t border-gray-100 dark:border-gray-800"
+                        >
+                          <td class="px-1 py-1 font-medium">{{ row.label }}</td>
+                          <td class="px-1 py-1">
+                            <input
+                              v-model.number="row.male"
+                              type="number"
+                              min="0"
+                              :class="inputClass"
+                              class="w-20"
+                              :aria-label="`${svc.label} ${row.label} male`"
+                            />
+                          </td>
+                          <td class="px-1 py-1">
+                            <input
+                              v-model.number="row.female"
+                              type="number"
+                              min="0"
+                              :class="inputClass"
+                              class="w-20"
+                              :aria-label="`${svc.label} ${row.label} female`"
+                            />
+                          </td>
+                          <td class="px-1 py-1 text-right font-semibold tabular-nums">
+                            {{ attendanceRowTotal(row) }}
+                          </td>
+                        </tr>
+                      </tbody>
+                      <tfoot class="border-t border-gray-200 dark:border-gray-700">
+                        <tr>
+                          <th class="px-1 py-1 text-left font-semibold">Total</th>
+                          <th class="px-1 py-1 text-left tabular-nums">
+                            {{
+                              svc.rows.reduce(
+                                (sum: number, row: MiniAttendanceRow) =>
+                                  sum + Number(row.male || 0),
+                                0,
+                              )
+                            }}
+                          </th>
+                          <th class="px-1 py-1 text-left tabular-nums">
+                            {{
+                              svc.rows.reduce(
+                                (sum: number, row: MiniAttendanceRow) =>
+                                  sum + Number(row.female || 0),
+                                0,
+                              )
+                            }}
+                          </th>
+                          <th class="px-1 py-1 text-right font-bold tabular-nums">
+                            {{ fullServiceTotal(svc) }}
+                          </th>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </div>
+              </div>
               <div
                 v-if="
                   attendanceForm.service_key === 'devotional_adults' ||
-                  attendanceForm.service_key === 'elementary'
+                  attendanceForm.service_key === 'devotional_children' ||
+                  attendanceForm.service_key === 'elementary' ||
+                  attendanceForm.service_key === 'full_sunday'
                 "
                 class="space-y-2 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
               >
@@ -3901,15 +4285,209 @@ onMounted(async () => {
               <p
                 v-if="
                   attendanceForm.service_key !== 'devotional_adults' &&
-                  attendanceForm.service_key !== 'elementary'
+                  attendanceForm.service_key !== 'devotional_children' &&
+                  attendanceForm.service_key !== 'elementary' &&
+                  attendanceForm.service_key !== 'full_sunday'
                 "
                 class="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-500 dark:bg-gray-800 dark:text-gray-400"
               >
-                Newcomers are recorded with the Adults Devotional and Elementary Sunday
-                School services; blessings are recorded with the Adults Devotional
-                Service.
+                Newcomers are recorded with the Adults Devotional Service and Elementary
+                Sunday School Sunday services; blessings and child dedications are
+                recorded with the Adults Devotional Service. Choose “Full Sunday
+                attendance” to capture all services together.
               </p>
-              <div v-if="attendanceForm.service_key === 'devotional_adults'">
+              <div
+                v-if="
+                  attendanceForm.service_key === 'devotional_adults' ||
+                  attendanceForm.service_key === 'full_sunday'
+                "
+                class="space-y-3 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                    Child dedications — Devotional Service
+                  </p>
+                  <button
+                    type="button"
+                    class="min-h-9 rounded-md border border-gray-300 px-2.5 text-xs font-medium dark:border-gray-700"
+                    @click="addAttendanceChildDedication()"
+                  >
+                    + Add dedication
+                  </button>
+                </div>
+                <p
+                  v-if="attendanceChildDedications.length === 0"
+                  class="text-[11px] text-gray-500"
+                >
+                  Add each child or multiple birth (twins/triplets) with date of birth,
+                  gender and parents. Select parents from People or tick “Not a member” to
+                  type a name.
+                </p>
+                <div
+                  v-for="(dedication, dedIndex) in attendanceChildDedications"
+                  :key="`ded-${dedIndex}`"
+                  class="space-y-2 rounded-lg bg-gray-50 p-2 dark:bg-gray-950"
+                >
+                  <label class="text-xs text-gray-500">
+                    Date of birth
+                    <span class="mt-1 block">
+                      <TelegramDateSelect
+                        v-model="dedication.date_of_birth"
+                        :aria-label="`Dedication ${dedIndex + 1} date of birth`"
+                      />
+                    </span>
+                  </label>
+                  <div class="grid gap-2 sm:grid-cols-2">
+                    <div class="space-y-1">
+                      <label
+                        class="flex items-center justify-between gap-2 text-xs text-gray-500"
+                      >
+                        Father
+                        <span class="flex items-center gap-1">
+                          <input
+                            v-model="dedication.father_not_member"
+                            type="checkbox"
+                            class="size-4"
+                          />
+                          Not a member
+                        </span>
+                      </label>
+                      <select
+                        v-if="!dedication.father_not_member"
+                        v-model="dedication.father_person"
+                        :class="inputClass"
+                        :aria-label="`Dedication ${dedIndex + 1} father`"
+                        @change="
+                          setDedicationParent(
+                            dedication,
+                            'father',
+                            dedication.father_person,
+                          )
+                        "
+                      >
+                        <option value="">Select father from People</option>
+                        <option
+                          v-for="member in attendanceMembers"
+                          :key="member.id"
+                          :value="member.id"
+                        >
+                          {{ member.name }}
+                        </option>
+                      </select>
+                      <input
+                        v-else
+                        v-model="dedication.father_name"
+                        :class="inputClass"
+                        placeholder="Father’s full name"
+                        :aria-label="`Dedication ${dedIndex + 1} father name`"
+                      />
+                    </div>
+                    <div class="space-y-1">
+                      <label
+                        class="flex items-center justify-between gap-2 text-xs text-gray-500"
+                      >
+                        Mother
+                        <span class="flex items-center gap-1">
+                          <input
+                            v-model="dedication.mother_not_member"
+                            type="checkbox"
+                            class="size-4"
+                          />
+                          Not a member
+                        </span>
+                      </label>
+                      <select
+                        v-if="!dedication.mother_not_member"
+                        v-model="dedication.mother_person"
+                        :class="inputClass"
+                        :aria-label="`Dedication ${dedIndex + 1} mother`"
+                        @change="
+                          setDedicationParent(
+                            dedication,
+                            'mother',
+                            dedication.mother_person,
+                          )
+                        "
+                      >
+                        <option value="">Select mother from People</option>
+                        <option
+                          v-for="member in attendanceMembers"
+                          :key="member.id"
+                          :value="member.id"
+                        >
+                          {{ member.name }}
+                        </option>
+                      </select>
+                      <input
+                        v-else
+                        v-model="dedication.mother_name"
+                        :class="inputClass"
+                        placeholder="Mother’s full name"
+                        :aria-label="`Dedication ${dedIndex + 1} mother name`"
+                      />
+                    </div>
+                  </div>
+                  <div class="space-y-2">
+                    <div
+                      v-for="(child, childIndex) in dedication.children"
+                      :key="childIndex"
+                      class="grid gap-2 sm:grid-cols-[1fr_8rem_auto] sm:items-end"
+                    >
+                      <label class="text-xs text-gray-500">
+                        Child {{ childIndex + 1 }} name{{
+                          dedication.children.length > 1 ? ' (multiple birth)' : ''
+                        }}
+                        <input
+                          v-model="child.name"
+                          :class="inputClass"
+                          class="mt-1"
+                          :aria-label="`Dedication ${dedIndex + 1} child ${childIndex + 1} name`"
+                        />
+                      </label>
+                      <label class="text-xs text-gray-500">
+                        Gender
+                        <select
+                          v-model="child.gender"
+                          :class="inputClass"
+                          class="mt-1"
+                          :aria-label="`Dedication ${dedIndex + 1} child ${childIndex + 1} gender`"
+                        >
+                          <option value="male">Male</option>
+                          <option value="female">Female</option>
+                        </select>
+                      </label>
+                      <button
+                        v-if="dedication.children.length > 1"
+                        type="button"
+                        class="min-h-9 text-xs font-medium text-red-600"
+                        @click="removeDedicationChild(dedication, childIndex)"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      class="min-h-9 rounded-md border border-gray-300 px-2.5 text-xs font-medium dark:border-gray-700"
+                      @click="addDedicationChild(dedication)"
+                    >
+                      + Add twin / triplet
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    class="text-xs font-medium text-red-600"
+                    @click="removeAttendanceChildDedication(dedIndex)"
+                  >
+                    Remove dedication
+                  </button>
+                </div>
+              </div>
+              <div
+                v-if="
+                  attendanceForm.service_key === 'devotional_adults' ||
+                  attendanceForm.service_key === 'full_sunday'
+                "
+              >
                 <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
                   Blessings
                 </p>

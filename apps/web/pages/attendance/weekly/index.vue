@@ -99,6 +99,17 @@ interface LoadedSheet {
   special_program: string | null
   special_note: string | null
   child_dedication_count?: number | null
+  child_dedications?: Array<{
+    id?: string
+    date_of_birth: string
+    father_is_member: boolean
+    father_person?: string | null
+    father_name: string
+    mother_is_member: boolean
+    mother_person?: string | null
+    mother_name: string
+    children: Array<{ name: string; gender: string }>
+  }>
   bible_study_submitted: boolean
   teachers_conference_submitted: boolean
   teachers_conference_manual_submitted?: boolean
@@ -225,7 +236,98 @@ const specialProgramOptions = ATTENDANCE_SPECIAL_PROGRAMS.map((value) => ({
   label: ATTENDANCE_SPECIAL_PROGRAM_LABELS[value] ?? value,
 }))
 const specialNote = ref('')
-const childDedications = ref('')
+interface ChildDedicationEntry {
+  id?: string
+  date_of_birth: string
+  father_not_member: boolean
+  father_person: string
+  father_name: string
+  mother_not_member: boolean
+  mother_person: string
+  mother_name: string
+  children: Array<{ name: string; gender: 'male' | 'female' }>
+}
+const branchMembers = ref<Array<{ id: string; name: string }>>([])
+const memberOptions = computed(() =>
+  branchMembers.value.map((m: { id: string; name: string }) => ({
+    label: m.name,
+    value: m.id,
+  })),
+)
+const childDedications = ref<ChildDedicationEntry[]>([])
+function emptyChildDedication(): ChildDedicationEntry {
+  return {
+    date_of_birth: '',
+    father_not_member: false,
+    father_person: '',
+    father_name: '',
+    mother_not_member: false,
+    mother_person: '',
+    mother_name: '',
+    children: [{ name: '', gender: 'male' }],
+  }
+}
+function addChildDedicationEntry(): void {
+  childDedications.value.push(emptyChildDedication())
+}
+function removeChildDedicationEntry(index: number): void {
+  childDedications.value.splice(index, 1)
+}
+function addDedicationChild(entry: ChildDedicationEntry): void {
+  entry.children.push({ name: '', gender: 'male' })
+}
+function removeDedicationChild(entry: ChildDedicationEntry, index: number): void {
+  if (entry.children.length <= 1) return
+  entry.children.splice(index, 1)
+}
+function setDedicationParent(
+  entry: ChildDedicationEntry,
+  side: 'father' | 'mother',
+  personId: string,
+): void {
+  const member = branchMembers.value.find(
+    (row: { id: string; name: string }) => row.id === personId,
+  )
+  if (side === 'father') {
+    entry.father_person = personId
+    if (member) entry.father_name = member.name
+  } else {
+    entry.mother_person = personId
+    if (member) entry.mother_name = member.name
+  }
+}
+function childDedicationPayload(): Array<Record<string, unknown>> {
+  const out: Array<Record<string, unknown>> = []
+  for (const entry of childDedications.value) {
+    const children = entry.children
+      .map((child: { name: string; gender: 'male' | 'female' }) => ({
+        name: child.name.trim(),
+        gender: child.gender,
+      }))
+      .filter((child: { name: string; gender: 'male' | 'female' }) => child.name !== '')
+    if (children.length === 0 && !entry.date_of_birth) continue
+    out.push({
+      ...(entry.id ? { id: entry.id } : {}),
+      date_of_birth: entry.date_of_birth,
+      father_is_member: !entry.father_not_member,
+      father_person: entry.father_not_member ? null : entry.father_person || null,
+      father_name: entry.father_not_member
+        ? entry.father_name.trim()
+        : branchMembers.value.find(
+            (row: { id: string; name: string }) => row.id === entry.father_person,
+          )?.name || entry.father_name.trim(),
+      mother_is_member: !entry.mother_not_member,
+      mother_person: entry.mother_not_member ? null : entry.mother_person || null,
+      mother_name: entry.mother_not_member
+        ? entry.mother_name.trim()
+        : branchMembers.value.find(
+            (row: { id: string; name: string }) => row.id === entry.mother_person,
+          )?.name || entry.mother_name.trim(),
+      children,
+    })
+  }
+  return out
+}
 const bibleStudySubmitted = ref(false)
 const teachersConferenceSubmitted = ref(false)
 const teachersConferenceManualSubmitted = ref(false)
@@ -380,6 +482,10 @@ function defaultServices(k: string): ServiceState[] {
           : [emptyRow('children', 'Children'), emptyRow('adults', 'Adults')]
       })(),
     },
+    capability('devotional_children', 'Elementary Service', [
+      emptyRow('children', 'Children'),
+      emptyRow('adults', 'Adults'),
+    ]),
     capability('devotional_adults', 'Adults Devotional Service', [
       emptyRow('adults', 'Adult'),
       emptyRow('children', 'Children'),
@@ -1033,7 +1139,7 @@ async function confirmDeleteHistoryRow(): Promise<void> {
 async function loadSheet(): Promise<void> {
   services.value = defaultServices(kind.value)
   newcomers.value = []
-  childDedications.value = ''
+  childDedications.value = []
   bibleStudySubmitted.value = false
   teachersConferenceSubmitted.value = false
   teachersConferenceManualSubmitted.value = false
@@ -1099,8 +1205,23 @@ async function loadSheet(): Promise<void> {
       teachersConferenceId.value = sheet.teachers_conference_id ?? null
       specialProgram.value = sheet.special_program ?? specialProgram.value
       specialNote.value = sheet.special_note ?? ''
-      childDedications.value =
-        sheet.child_dedication_count != null ? String(sheet.child_dedication_count) : ''
+      childDedications.value = (sheet.child_dedications ?? []).map((row) => ({
+        id: row.id,
+        date_of_birth: String(row.date_of_birth ?? '').slice(0, 10),
+        father_not_member: row.father_is_member !== true,
+        father_person: row.father_person ? String(row.father_person) : '',
+        father_name: row.father_name ?? '',
+        mother_not_member: row.mother_is_member !== true,
+        mother_person: row.mother_person ? String(row.mother_person) : '',
+        mother_name: row.mother_name ?? '',
+        children:
+          Array.isArray(row.children) && row.children.length > 0
+            ? row.children.map((child) => ({
+                name: child.name ?? '',
+                gender: child.gender === 'female' ? 'female' : 'male',
+              }))
+            : [{ name: '', gender: 'male' }],
+      }))
       blessings.value = {
         salvation: sheet.salvation != null ? String(sheet.salvation) : '',
         sanctification: sheet.sanctification != null ? String(sheet.sanctification) : '',
@@ -1218,12 +1339,14 @@ async function refreshCataloguesAndLoad(): Promise<void> {
         bibleStudyCentres?: Array<{ id: string; name: string }>
         prayerRoomTimes?: string[]
         isConferenceCentreBranch?: boolean
+        members?: Array<{ id: string; name: string }>
       }
     }>('/api/attendance/sheets/catalogues', {
       query: { branch: branchId.value },
     })
     ssClasses.value = cat.data?.ssClasses ?? []
     bibleStudyCentres.value = cat.data?.bibleStudyCentres ?? []
+    branchMembers.value = cat.data?.members ?? []
     if (
       Array.isArray(cat.data?.prayerRoomTimes) &&
       cat.data.prayerRoomTimes.length >= 2
@@ -1270,9 +1393,7 @@ async function saveSheet(): Promise<void> {
       kind: kind.value,
       special_program: kind.value === 'special' ? specialProgram.value : null,
       special_note: kind.value === 'special' ? specialNote.value || null : null,
-      ...(kind.value === 'sunday'
-        ? { child_dedication_count: numOrNull(childDedications.value) ?? 0 }
-        : {}),
+      ...(kind.value === 'sunday' ? { child_dedications: childDedicationPayload() } : {}),
       bible_study_submitted: bibleComplete.value,
       teachers_conference_submitted: selectedIsConferenceBranch.value
         ? teachersConferenceManualSubmitted.value
@@ -2076,23 +2197,170 @@ watch(kind, async (next: SheetKind) => {
 
         <UCard v-if="kind === 'sunday'" data-testid="child-dedications">
           <template #header>
-            <h2 class="font-semibold">Child dedications</h2>
-          </template>
-          <div class="flex flex-wrap items-end gap-3">
-            <UFormField label="Children dedicated this Sunday">
-              <UInput
-                v-model="childDedications"
-                type="number"
-                min="0"
-                placeholder="0"
-                class="w-40"
-                aria-label="Children dedicated this Sunday"
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="font-semibold">Child dedications — Devotional Service</h2>
+                <p class="text-xs text-gray-500">
+                  Record the child or children (twins/triplets), date of birth, gender and
+                  parents. Select parents from People or tick “Not a member” to type a
+                  name. Shown as an addition in Reports, never in headcounts.
+                </p>
+              </div>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-plus"
+                label="Add dedication"
+                @click="addChildDedicationEntry"
               />
-            </UFormField>
-            <p class="max-w-xl text-xs text-gray-500 dark:text-gray-400">
-              Recorded with this Sunday's sheet and shown as an addition in Reports →
-              Attendance. It is never added to attendance headcounts.
-            </p>
+            </div>
+          </template>
+          <p v-if="childDedications.length === 0" class="text-sm text-gray-500">
+            No child dedications recorded for this Sunday.
+          </p>
+          <div v-else class="space-y-4">
+            <div
+              v-for="(entry, dedIndex) in childDedications"
+              :key="entry.id ?? `ded-${dedIndex}`"
+              class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+            >
+              <div class="grid gap-3 sm:grid-cols-3">
+                <UFormField label="Date of birth" required>
+                  <UInput
+                    v-model="entry.date_of_birth"
+                    type="date"
+                    class="w-full"
+                    :aria-label="`Dedication ${dedIndex + 1} date of birth`"
+                  />
+                </UFormField>
+                <div>
+                  <div class="mb-1 flex items-center justify-between gap-2">
+                    <span class="text-xs font-medium">Father</span>
+                    <label class="flex items-center gap-1 text-xs">
+                      <UCheckbox
+                        :model-value="entry.father_not_member"
+                        @update:model-value="
+                          (v: boolean | 'indeterminate') => {
+                            entry.father_not_member = v === true
+                            entry.father_person = ''
+                          }
+                        "
+                      />
+                      Not a member
+                    </label>
+                  </div>
+                  <USelect
+                    v-if="!entry.father_not_member"
+                    :model-value="entry.father_person"
+                    :items="memberOptions"
+                    placeholder="Select father from People"
+                    class="w-full"
+                    :aria-label="`Dedication ${dedIndex + 1} father`"
+                    @update:model-value="
+                      (v: string) => setDedicationParent(entry, 'father', String(v || ''))
+                    "
+                  />
+                  <UInput
+                    v-else
+                    v-model="entry.father_name"
+                    placeholder="Father’s full name"
+                    class="w-full"
+                    :aria-label="`Dedication ${dedIndex + 1} father name`"
+                  />
+                </div>
+                <div>
+                  <div class="mb-1 flex items-center justify-between gap-2">
+                    <span class="text-xs font-medium">Mother</span>
+                    <label class="flex items-center gap-1 text-xs">
+                      <UCheckbox
+                        :model-value="entry.mother_not_member"
+                        @update:model-value="
+                          (v: boolean | 'indeterminate') => {
+                            entry.mother_not_member = v === true
+                            entry.mother_person = ''
+                          }
+                        "
+                      />
+                      Not a member
+                    </label>
+                  </div>
+                  <USelect
+                    v-if="!entry.mother_not_member"
+                    :model-value="entry.mother_person"
+                    :items="memberOptions"
+                    placeholder="Select mother from People"
+                    class="w-full"
+                    :aria-label="`Dedication ${dedIndex + 1} mother`"
+                    @update:model-value="
+                      (v: string) => setDedicationParent(entry, 'mother', String(v || ''))
+                    "
+                  />
+                  <UInput
+                    v-else
+                    v-model="entry.mother_name"
+                    placeholder="Mother’s full name"
+                    class="w-full"
+                    :aria-label="`Dedication ${dedIndex + 1} mother name`"
+                  />
+                </div>
+              </div>
+              <div class="mt-3 space-y-2">
+                <div
+                  v-for="(child, childIndex) in entry.children"
+                  :key="childIndex"
+                  class="grid gap-2 sm:grid-cols-[1fr_10rem_auto] sm:items-end"
+                >
+                  <UFormField
+                    :label="`Child ${childIndex + 1} name${entry.children.length > 1 ? ' (multiple birth)' : ''}`"
+                    required
+                  >
+                    <UInput
+                      v-model="child.name"
+                      class="w-full"
+                      :aria-label="`Dedication ${dedIndex + 1} child ${childIndex + 1} name`"
+                    />
+                  </UFormField>
+                  <UFormField label="Gender" required>
+                    <USelect
+                      v-model="child.gender"
+                      :items="[
+                        { label: 'Male', value: 'male' },
+                        { label: 'Female', value: 'female' },
+                      ]"
+                      class="w-full"
+                      :aria-label="`Dedication ${dedIndex + 1} child ${childIndex + 1} gender`"
+                    />
+                  </UFormField>
+                  <UButton
+                    v-if="entry.children.length > 1"
+                    size="xs"
+                    color="error"
+                    variant="ghost"
+                    icon="i-lucide-trash-2"
+                    :aria-label="`Remove child ${childIndex + 1}`"
+                    @click="removeDedicationChild(entry, childIndex)"
+                  />
+                </div>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-plus"
+                  label="Add twin / triplet"
+                  @click="addDedicationChild(entry)"
+                />
+              </div>
+              <div class="mt-3 flex justify-end">
+                <UButton
+                  size="xs"
+                  color="error"
+                  variant="ghost"
+                  label="Remove dedication"
+                  @click="removeChildDedicationEntry(dedIndex)"
+                />
+              </div>
+            </div>
           </div>
         </UCard>
 

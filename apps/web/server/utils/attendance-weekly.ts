@@ -46,6 +46,12 @@ export const WEEKLY_SERVICES: WeeklyServiceDef[] = [
     sessionName: 'Elementary Sunday School',
   },
   {
+    key: 'devotional_children',
+    label: 'Elementary Service',
+    sessionType: 'devotional',
+    sessionName: 'Elementary Service',
+  },
+  {
     key: 'devotional_adults',
     label: 'Adults Devotional Service',
     sessionType: 'devotional',

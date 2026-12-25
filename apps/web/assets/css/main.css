@@ -309,6 +309,15 @@
   margin: 2mm 0 1mm;
 }
 
+.ws-summary-sheet table {
+  font-size: 8pt;
+}
+
+.ws-summary-sheet th,
+.ws-summary-sheet td {
+  padding: 0.8mm 1mm;
+}
+
 @media print {
   .ws-sheet {
     break-inside: avoid;

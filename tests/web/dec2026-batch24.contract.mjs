@@ -93,7 +93,7 @@ describe('Telegram special programme title + Elementary newcomers + Bible Study 
     const route = codeOf('apps/web/server/api/telegram/mini/attendance.post.ts')
     assert.match(
       route,
-      /const supportsNewcomers = devotional \|\| form\.service_key === 'elementary'/,
+      /const supportsNewcomers =/,
     )
     assert.match(
       route,

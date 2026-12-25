@@ -37,7 +37,7 @@ export default defineEventHandler(async (event) => {
     })
   }
   const token = access.scope.token
-  const [classesRes, bscsRes, branchRes] = await Promise.all([
+  const [classesRes, bscsRes, branchRes, membersRes] = await Promise.all([
     directusFetch<{
       data: Array<{
         id: string
@@ -87,6 +87,29 @@ export default defineEventHandler(async (event) => {
       accessToken: token,
       query: { fields: 'id,prayer_room_time_1,prayer_room_time_2' },
     }).catch(() => ({ data: null })),
+    directusFetch<{
+      data: Array<{
+        id: string
+        first_name?: string | null
+        last_name?: string | null
+      }>
+    }>(event, '/items/people', {
+      accessToken: token,
+      query: {
+        filter: {
+          _and: [{ branch: { _eq: branch } }, { status: { _eq: 'active' } }],
+        },
+        fields: 'id,first_name,last_name',
+        sort: 'first_name,last_name',
+        limit: -1,
+      },
+    }).catch(() => ({
+      data: [] as Array<{
+        id: string
+        first_name?: string | null
+        last_name?: string | null
+      }>,
+    })),
   ])
   return {
     data: {
@@ -104,6 +127,16 @@ export default defineEventHandler(async (event) => {
         branchRes.data?.prayer_room_time_1,
         branchRes.data?.prayer_room_time_2,
       ),
+      members: (membersRes.data ?? [])
+        .map((row) => ({
+          id: String(row.id),
+          name:
+            [row.first_name, row.last_name]
+              .map((part) => String(part ?? '').trim())
+              .filter(Boolean)
+              .join(' ') || 'Member',
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
     },
   }
 })

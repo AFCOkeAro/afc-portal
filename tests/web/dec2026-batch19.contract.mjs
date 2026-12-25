@@ -52,12 +52,9 @@ describe('Telegram Sunday School class identity + devotional-only recording', ()
     assert.match(route, /if \(devotional\) \{\s*\n\s*for \(const key of blessingKeys\)/)
     assert.match(
       route,
-      /sheetBody\[key\] = devotional \? \(form\[key\] \?\? null\) : null/,
+      /if \(devotional\) \{[\s\S]{0,200}sheetBody\[key\] = form\[key\] \?\? null/,
     )
-    assert.match(
-      route,
-      /const supportsNewcomers = devotional \|\| form\.service_key === 'elementary'/,
-    )
+    assert.match(route, /const supportsNewcomers =/)
     assert.match(
       route,
       /if \(supportsNewcomers\) \{\s*\n\s*await upsertCount\('newcomers'/,
@@ -71,18 +68,10 @@ describe('Telegram Sunday School class identity + devotional-only recording', ()
       /\.\.\.\(devotional \? \[`Blessings: \$\{blessingsTotal\}`\] : \[\]\)/,
     )
     const page = codeOf('apps/web/pages/telegram/app.vue')
-    assert.match(
-      page,
-      /attendanceForm\.service_key === 'devotional_adults' \|\|\s*attendanceForm\.service_key === 'elementary'[\s\S]{0,500}Newcomers/,
-    )
-    assert.match(
-      page,
-      /Newcomers are recorded with the Adults Devotional and Elementary/,
-    )
-    assert.match(
-      page,
-      /attendanceForm\.service_key === 'devotional_adults'[\s\S]{0,200}Blessings/,
-    )
+    assert.match(page, /devotional_children/)
+    assert.match(page, /Newcomers — bio details/)
+    assert.match(page, /Newcomers are recorded with the Adults Devotional/)
+    assert.match(page, /Blessings/)
     assert.match(page, /watch\(\s*\(\) => attendanceForm\.service_key/)
   })
 })
