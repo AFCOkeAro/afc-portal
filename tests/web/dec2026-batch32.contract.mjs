@@ -77,6 +77,7 @@ describe('event registration without email or account/password', () => {
       event: 'event-1',
       registrant_first_name: 'Ada',
       registrant_last_name: 'Okafor',
+      gender: 'female',
       age_group: 'adult',
     })
     assert.equal(adult.success, true)
@@ -85,6 +86,7 @@ describe('event registration without email or account/password', () => {
       event: 'event-1',
       registrant_first_name: 'Ada',
       registrant_last_name: 'Okafor',
+      gender: 'female',
       email: '',
       age_group: 'adult',
     })
@@ -94,6 +96,7 @@ describe('event registration without email or account/password', () => {
       event: 'event-1',
       registrant_first_name: 'Bola',
       registrant_last_name: 'Okafor',
+      gender: 'female',
       age_group: 'teen',
       guardian_name: 'Parent Okafor',
       guardian_phone: '+2348031234568',
@@ -108,6 +111,7 @@ describe('event registration without email or account/password', () => {
       event: 'event-1',
       registrant_first_name: 'Ada',
       registrant_last_name: 'Okafor',
+      gender: 'female',
       email: 'not-an-email',
       age_group: 'adult',
     })

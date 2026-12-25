@@ -84,7 +84,7 @@ export default defineEventHandler(async (event) => {
       await assignImmediateTeam(event, {
         eventId: id,
         registrationId: String(created.id),
-        gender: null,
+        gender: parsed.data.gender,
         serverToken: String(useRuntimeConfig(event).directusServerToken ?? ''),
       })
     } catch {

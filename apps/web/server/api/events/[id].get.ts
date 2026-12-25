@@ -75,6 +75,7 @@ const REGISTRATION_FIELDS = [
   'person',
   'registrant_first_name',
   'registrant_last_name',
+  'gender',
   'email',
   'phone',
   'date_of_birth',

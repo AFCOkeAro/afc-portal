@@ -39,6 +39,7 @@ const blankForm = (): RegistrationFormInput => ({
   event: '',
   registrant_first_name: '',
   registrant_last_name: '',
+  gender: '' as RegistrationFormInput['gender'],
   email: '',
   phone: '',
   date_of_birth: '',
@@ -333,6 +334,10 @@ function stepValid(next: number): boolean {
     stepError.value = 'Enter the first and last name to continue.'
     return false
   }
+  if (next === 3 && form.gender !== 'male' && form.gender !== 'female') {
+    stepError.value = 'Choose male or female to continue.'
+    return false
+  }
   if (
     next === 5 &&
     form.age_group === 'unknown' &&
@@ -355,7 +360,12 @@ function goStep(next: number): void {
 /** Step that owns a field: mirrors the section each input renders in. */
 function stepOfField(field: string): number {
   if (field === 'event') return 1
-  if (field === 'registrant_first_name' || field === 'registrant_last_name') return 2
+  if (
+    field === 'registrant_first_name' ||
+    field === 'registrant_last_name' ||
+    field === 'gender'
+  )
+    return 2
   if (field === 'email' || field === 'phone' || field === 'consent_whatsapp') return 3
   if (field === 'age_group' || field === 'date_of_birth') return 4
   if (field.startsWith('guardian_')) return 5
@@ -622,6 +632,23 @@ async function postRegistration(
           >
             <UInput v-model="form.registrant_last_name" class="w-full" />
           </UFormField>
+          <UFormField
+            label="Gender"
+            name="gender"
+            required
+            :error="fieldErrors.gender"
+            class="sm:col-span-2"
+          >
+            <USelect
+              v-model="form.gender"
+              :items="[
+                { label: 'Male', value: 'male' },
+                { label: 'Female', value: 'female' },
+              ]"
+              placeholder="Choose gender"
+              class="w-full"
+            />
+          </UFormField>
         </div>
 
         <!-- Step 3: contact -->
@@ -809,6 +836,18 @@ async function postRegistration(
             <div>
               <dt class="text-gray-500">Name</dt>
               <dd>{{ form.registrant_first_name }} {{ form.registrant_last_name }}</dd>
+            </div>
+            <div>
+              <dt class="text-gray-500">Gender</dt>
+              <dd>
+                {{
+                  form.gender === 'male'
+                    ? 'Male'
+                    : form.gender === 'female'
+                      ? 'Female'
+                      : '—'
+                }}
+              </dd>
             </div>
             <div>
               <dt class="text-gray-500">Email</dt>

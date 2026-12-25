@@ -254,6 +254,7 @@ export async function loadAccommodation(
         'registrant_last_name',
         'email',
         'phone',
+        'gender',
         'date_of_birth',
         'age_group',
         'participant_category',
@@ -312,8 +313,14 @@ export async function loadAccommodation(
           stored_age_group: storedAge,
           age,
           date_of_birth: dateOfBirth,
-          gender:
-            typeof row.person === 'string' ? (genders.get(row.person) ?? null) : null,
+          gender: (() => {
+            const linked =
+              typeof row.person === 'string' ? (genders.get(row.person) ?? null) : null
+            if (linked && String(linked).toLowerCase() !== 'unspecified') return linked
+            const fallback =
+              row.gender === 'male' || row.gender === 'female' ? String(row.gender) : null
+            return fallback ?? linked
+          })(),
           participant_category: String(row.participant_category ?? 'participant'),
           extra_categories: Array.isArray(row.extra_categories)
             ? row.extra_categories.map(String)

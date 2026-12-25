@@ -75,6 +75,7 @@ export const IDENTITY_UNMATCHED: RegistrationIdentity = {
 interface IdentityForm {
   firstName: string
   surname: string
+  gender: string
   phone: string
   email: string
   dateOfBirth: string
@@ -109,7 +110,7 @@ async function findCandidates(
         filter: JSON.stringify({
           _and: [{ last_name: { _icontains: contact.surname } }, { _or: clauses }],
         }),
-        fields: 'id,first_name,last_name,phone,email',
+        fields: 'id,first_name,last_name,phone,email,gender',
         limit: 20,
       },
     },
@@ -442,6 +443,22 @@ export async function resolveRegistrationIdentity(
 
     if (match.status === 'one') {
       const person = match.person
+      if (
+        (form.gender === 'male' || form.gender === 'female') &&
+        (!person.gender ||
+          String(person.gender).trim() === '' ||
+          String(person.gender).trim().toLowerCase() === 'unspecified')
+      ) {
+        await directusFetch(
+          event,
+          `/items/people/${encodeURIComponent(String(person.id))}`,
+          {
+            method: 'PATCH',
+            accessToken: serverToken,
+            body: { gender: form.gender },
+          },
+        ).catch(() => null)
+      }
       const firstName = String(person.first_name ?? form.firstName).trim() || 'there'
       const provision = await provisionLogin(
         event,
@@ -518,6 +535,7 @@ export async function resolveRegistrationIdentity(
         body: {
           first_name: form.firstName.trim(),
           last_name: form.surname.trim(),
+          gender: form.gender === 'male' || form.gender === 'female' ? form.gender : null,
           email: email === '' ? null : email,
           phone: phone === '' ? null : form.phone.trim(),
           date_of_birth: form.dateOfBirth.trim() !== '' ? form.dateOfBirth.trim() : null,

@@ -63,7 +63,7 @@ import {
  * decision below is written down rather than left implicit.
  *
  * 1. VALIDATE, THEN PROJECT. The body is parsed with `registrationFormSchema`
- *    and forwarded as exactly the 16 keys in `PUBLIC_REGISTRATION_FIELDS` plus
+ *    and forwarded as exactly the 17 keys in `PUBLIC_REGISTRATION_FIELDS` plus
  *    the proxy-assigned `registration_status` and the stamped
  *    `idempotency_key`. Nothing else in the submitted body reaches Directus.
  *    `source` and `consent_signed_at` are NOT sent: the writer grant (G3,
@@ -499,6 +499,7 @@ export default defineEventHandler(async (event) => {
       identity = await resolveRegistrationIdentity(event, serverToken, siteUrl, {
         firstName: form.registrant_first_name,
         surname: form.registrant_last_name,
+        gender: form.gender,
         phone: form.phone ?? '',
         email: form.email ?? '',
         dateOfBirth: form.date_of_birth ?? '',
@@ -550,6 +551,7 @@ export default defineEventHandler(async (event) => {
     identity = await resolveRegistrationIdentity(event, serverToken, siteUrl, {
       firstName: form.registrant_first_name,
       surname: form.registrant_last_name,
+      gender: form.gender,
       phone: form.phone ?? '',
       email: form.email ?? '',
       dateOfBirth: form.date_of_birth ?? '',
@@ -1047,7 +1049,7 @@ function isIdempotencyDuplicate(error: unknown): boolean {
 
 /**
  * Project the validated form onto the writer-writable set (G3): exactly the
- * 16 PUBLIC_REGISTRATION_FIELDS. The proxy-assigned `registration_status`
+ * 17 PUBLIC_REGISTRATION_FIELDS. The proxy-assigned `registration_status`
  * and the stamped `idempotency_key` are added by the caller; `source` and
  * `consent_signed_at` are never sent — the writer grant holds no write on
  * them (0072 stamps them server-side).
