@@ -50,7 +50,7 @@ export async function loadEligibilityRegistrations(
       query: {
         filter: { event: { _eq: eventId }, id: { _in: registrationIds } },
         fields:
-          'id,person,registrant_first_name,registrant_last_name,date_of_birth,age_group,participant_category,extra_categories',
+          'id,person,registrant_first_name,registrant_last_name,gender,date_of_birth,age_group,participant_category,extra_categories',
         limit: -1,
       },
     },
@@ -80,6 +80,13 @@ export async function loadEligibilityRegistrations(
   }
   for (const row of rows.data ?? []) {
     const person = typeof row.person === 'string' && row.person ? row.person : null
+    const linkedGender = person ? (genders.get(person) ?? null) : null
+    const registrationGender =
+      row.gender === 'male' || row.gender === 'female' ? String(row.gender) : null
+    const gender =
+      linkedGender && linkedGender.toLowerCase() !== 'unspecified'
+        ? linkedGender
+        : (registrationGender ?? linkedGender)
     out.set(String(row.id), {
       id: String(row.id),
       name:
@@ -96,7 +103,7 @@ export async function loadEligibilityRegistrations(
       extra_categories: Array.isArray(row.extra_categories)
         ? row.extra_categories.map(String)
         : [],
-      gender: person ? (genders.get(person) ?? null) : null,
+      gender,
     })
   }
   return out

@@ -219,6 +219,8 @@ export default defineEventHandler(async (event) => {
           person: personId,
           registrant_first_name: person.first_name ?? name,
           registrant_last_name: person.last_name ?? '',
+          gender:
+            person.gender === 'male' || person.gender === 'female' ? person.gender : null,
           email: person.email,
           phone: person.phone,
           date_of_birth: person.date_of_birth,

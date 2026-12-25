@@ -38,6 +38,7 @@ const baseRegistration = {
   event: 'event-1',
   registrant_first_name: 'Ada',
   registrant_last_name: 'Okafor',
+  gender: 'female',
   email: 'ada@example.com',
   phone: '+2348031234567',
   branch: 'OKE-ARO',

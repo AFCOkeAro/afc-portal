@@ -101,6 +101,7 @@ interface MemberProfileFields {
 interface GroupMember {
   registrant_first_name: string
   registrant_last_name: string
+  gender: string
   phone: string
   email: string
   date_of_birth: string
@@ -225,6 +226,7 @@ function blankMember(): GroupMember {
   return {
     registrant_first_name: '',
     registrant_last_name: '',
+    gender: '',
     phone: '',
     email: '',
     date_of_birth: '',
@@ -424,6 +426,7 @@ function toggleParticipant(person: BranchMember, on: boolean): void {
     members.value.push({
       registrant_first_name: nameParts[0] ?? '',
       registrant_last_name: nameParts.slice(1).join(' ') ?? '',
+      gender: person.profile.gender,
       phone: person.phone,
       email: person.email,
       date_of_birth: person.dateOfBirth,
@@ -491,6 +494,9 @@ async function submit(): Promise<void> {
     if (!member.registrant_last_name.trim()) {
       errors[`members.${index}.registrant_last_name`] = 'Last name is required'
     }
+    if (member.gender !== 'male' && member.gender !== 'female') {
+      errors[`members.${index}.gender`] = 'Choose Male or Female'
+    }
   })
   if (Object.keys(errors).length > 0) {
     fieldErrors.value = errors
@@ -509,6 +515,7 @@ async function submit(): Promise<void> {
         ...(member.personId ? { profile: profilePayload(member.profile) } : {}),
         registrant_first_name: member.registrant_first_name.trim(),
         registrant_last_name: member.registrant_last_name.trim(),
+        gender: member.gender,
         phone: member.phone.trim() || undefined,
         email: member.email.trim() || undefined,
         ...(member.date_of_birth ? { date_of_birth: member.date_of_birth } : {}),
@@ -748,7 +755,19 @@ async function submit(): Promise<void> {
                 <UInput v-model="member.registrant_last_name" class="w-full" />
               </UFormField>
             </div>
-            <div class="grid gap-3 sm:grid-cols-2">
+            <div class="grid gap-3 sm:grid-cols-3">
+              <UFormField
+                label="Gender"
+                required
+                :error="fieldErrors[`members.${index}.gender`]"
+              >
+                <USelect
+                  v-model="member.gender"
+                  :items="genderOptions"
+                  placeholder="Choose gender"
+                  class="w-full"
+                />
+              </UFormField>
               <UFormField label="Phone" :error="fieldErrors[`members.${index}.phone`]">
                 <PhoneInput
                   v-model="member.phone"

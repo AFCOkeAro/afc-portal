@@ -505,6 +505,7 @@ export interface EventRegistration {
   person: string | null
   registrant_first_name: string
   registrant_last_name: string
+  gender?: 'male' | 'female' | 'unspecified' | null
   email: string | null
   phone: string | null
   date_of_birth: string | null

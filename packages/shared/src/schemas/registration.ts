@@ -39,6 +39,10 @@ export const registrationFormSchema = z
     event: z.string().trim().min(1, 'An event is required').max(64),
     registrant_first_name: z.string().trim().min(1, 'First name is required').max(120),
     registrant_last_name: z.string().trim().min(1, 'Last name is required').max(120),
+    gender: z.enum(['male', 'female'], {
+      required_error: 'Gender is required',
+      invalid_type_error: 'Choose Male or Female',
+    }),
     email: z
       .string()
       .trim()
@@ -187,6 +191,7 @@ export const PUBLIC_REGISTRATION_FIELDS = [
   'event',
   'registrant_first_name',
   'registrant_last_name',
+  'gender',
   'email',
   'phone',
   'date_of_birth',

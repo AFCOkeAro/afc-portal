@@ -48,6 +48,7 @@ function empty() {
   return {
     registrant_first_name: '',
     registrant_last_name: '',
+    gender: '',
     email: '',
     phone: '',
     date_of_birth: '',
@@ -96,6 +97,7 @@ async function submit(): Promise<void> {
     event: props.eventId,
     registrant_first_name: form.registrant_first_name.trim(),
     registrant_last_name: form.registrant_last_name.trim(),
+    gender: form.gender || undefined,
     email: form.email.trim() || undefined,
     phone: form.phone.trim() || undefined,
     date_of_birth:
@@ -190,6 +192,17 @@ async function submit(): Promise<void> {
             :error="fieldErrors.registrant_last_name"
           >
             <UInput v-model="form.registrant_last_name" class="w-full" />
+          </UFormField>
+          <UFormField label="Gender" required :error="fieldErrors.gender">
+            <USelect
+              v-model="form.gender"
+              :items="[
+                { label: 'Male', value: 'male' },
+                { label: 'Female', value: 'female' },
+              ]"
+              placeholder="Choose gender"
+              class="w-full"
+            />
           </UFormField>
         </div>
 

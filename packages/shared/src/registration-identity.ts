@@ -21,6 +21,7 @@ export interface IdentityCandidate {
   last_name: string | null
   phone: string | null
   email: string | null
+  gender?: string | null
 }
 
 export type IdentityMatch =
