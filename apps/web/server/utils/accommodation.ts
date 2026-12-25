@@ -476,6 +476,8 @@ export interface AutoAllocationResult {
   already: boolean
   room: AutoAllocationRoom | null
   reason: 'not_residential' | 'already_allocated' | 'no_eligible_room' | 'error' | null
+  /** Human-readable reason when no room could be matched/allocated. */
+  message?: string | null
 }
 
 interface AutoRoomCandidate {
@@ -620,16 +622,26 @@ export async function autoAllocateRoomForRegistration(
       options.allocatedBy && /^[0-9a-f-]{36}$/i.test(options.allocatedBy)
         ? options.allocatedBy
         : null
-    for (const room of [...rooms].sort(
+    const sortedRooms = [...rooms].sort(
       (a, b) =>
         Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0) ||
         String(a.name ?? '').localeCompare(String(b.name ?? '')),
-    )) {
+    )
+    const fullMatchingRoomNames: string[] = []
+    const issueReasons = new Set<string>()
+    for (const room of sortedRooms) {
       const roomId = String(room.id)
       const capacity = Number(room.capacity ?? 0)
-      if (capacity > 0 && (counts.get(roomId) ?? 0) >= capacity) continue
+      const full = capacity > 0 && (counts.get(roomId) ?? 0) >= capacity
       const reasons = eligibilityIssuesForRoom(room, person, referenceDate)
-      if (reasons.length > 0) continue
+      if (reasons.length > 0) {
+        for (const reason of reasons) issueReasons.add(reason)
+        continue
+      }
+      if (full) {
+        fullMatchingRoomNames.push(String(room.name ?? 'Room'))
+        continue
+      }
       if (existing) {
         await directusFetch(event, `/items/event_room_allocations/${existing.id}`, {
           method: 'PATCH',
@@ -665,11 +677,45 @@ export async function autoAllocateRoomForRegistration(
         reason: null,
       }
     }
+    const genderMissing =
+      !person.gender || String(person.gender).trim().toLowerCase() === 'unspecified'
+    const issues = [...issueReasons]
+    let message: string
+    if (fullMatchingRoomNames.length > 0) {
+      message = `All matching rooms are full: ${fullMatchingRoomNames.join(', ')}. Free a bed or add another room.`
+    } else if (genderMissing) {
+      message =
+        'Gender not recorded on the participant profile — set gender to Male or Female before allocating a room.'
+    } else if (issues.length > 0) {
+      const hasGender = issues.some((issue) => issue.startsWith('Gender '))
+      const hasAge = issues.some((issue) => issue.startsWith('Age group '))
+      const hasCategory = issues.some((issue) => issue.startsWith('Registration type '))
+      const parts: string[] = []
+      if (hasGender) parts.push(`gender is ${person.gender}`)
+      if (hasAge) {
+        parts.push(
+          `age group is ${effectiveAgeGroup(person.date_of_birth, person.age_group, referenceDate)}`,
+        )
+      }
+      if (hasCategory) {
+        parts.push(`registration type is ${person.participant_category || 'unknown'}`)
+      }
+      message =
+        parts.length > 0
+          ? `No active room matches this participant (${parts.join('; ')}). Check the room settings or update the participant profile.`
+          : `No active room matches this participant: ${issues[0]}.`
+    } else if (sortedRooms.length === 0) {
+      message = 'No active rooms are configured for this event.'
+    } else {
+      message =
+        'No matching room with a free bed — check the room gender, age group, registration type and capacity.'
+    }
     return {
       allocated: false,
       already: false,
       room: null,
       reason: 'no_eligible_room',
+      message,
     }
   } catch (error) {
     console.warn('[accommodation] auto-allocation failed', {

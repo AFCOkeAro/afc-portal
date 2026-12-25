@@ -511,6 +511,7 @@ interface MiniScannerResult {
   accommodation_needed?: boolean | null
   room?: { name?: string; room_code?: string | null } | null
   auto_allocated?: boolean
+  room_allocation_message?: string | null
   badge_print?: MiniScannerBadgePrint | null
   session: MiniScannerSessionResult | null
 }
@@ -7521,7 +7522,10 @@ onMounted(async () => {
                   v-else-if="scannerResult.accommodation_needed === true"
                   class="mt-1 text-xs font-medium text-amber-700"
                 >
-                  No matching room with a free bed — allocate this attendee manually.
+                  {{
+                    scannerResult.room_allocation_message ||
+                    'No matching room with a free bed — allocate this attendee manually.'
+                  }}
                 </p>
                 <p v-if="scannerResult.badge_print" class="mt-1 text-xs font-medium">
                   {{ scannerBadgePrintMessage(scannerResult.badge_print) }}

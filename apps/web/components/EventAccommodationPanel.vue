@@ -751,6 +751,56 @@ function roomAssignOptions(person: Unallocated): Array<{ label: string; value: s
     }))
 }
 
+function roomAssignReason(person: Unallocated): string {
+  const activeRooms = (data.value?.rooms ?? []).filter((room) => room.status === 'active')
+  if (activeRooms.length === 0) return 'No active rooms are configured for this event.'
+  const eligibleRooms = activeRooms.filter((room) => matchesRoom(person, room))
+  if (eligibleRooms.length === 0) {
+    const missingGender =
+      !person.gender || String(person.gender).trim().toLowerCase() === 'unspecified'
+    if (missingGender) {
+      return 'Gender not recorded — set gender to Male or Female before allocating a room.'
+    }
+    const reasons = new Set<string>()
+    for (const room of activeRooms) {
+      for (const issue of roomEligibilityIssues({
+        room: {
+          gender: room.gender,
+          age_group: room.age_group,
+          participant_category: room.participant_category,
+          participant_categories: room.participant_categories,
+        },
+        person: {
+          gender: person.gender,
+          date_of_birth: person.date_of_birth,
+          age_group: person.age_group,
+          participant_category: person.participant_category,
+          extra_categories: person.extra_categories,
+        },
+        at: data.value?.event.start_at ?? new Date(),
+      })) {
+        reasons.add(issue)
+      }
+    }
+    const genderIssue = [...reasons].find((issue) => issue.startsWith('Gender '))
+    if (genderIssue) {
+      return `No matching room — participant gender is ${person.gender}; active rooms require the other gender.`
+    }
+    const ageIssue = [...reasons].find((issue) => issue.startsWith('Age group '))
+    if (ageIssue) {
+      return `No matching room — participant age group (${ageLabel(person.age_group)}) does not match any active room.`
+    }
+    const categoryIssue = [...reasons].find((issue) =>
+      issue.startsWith('Registration type '),
+    )
+    if (categoryIssue) {
+      return `No matching room — registration type ${personCategoryLabel(person)} is not allowed in any active room.`
+    }
+    return `No matching room${reasons.size > 0 ? ` — ${[...reasons][0]}` : ''}.`
+  }
+  return 'All matching rooms are full — free a bed or add another room.'
+}
+
 async function assignRoomToPerson(registrationId: string, roomId: string): Promise<void> {
   if (!roomId) return
   busy.value = true
@@ -1233,6 +1283,12 @@ async function notifyRooms(roomId?: string): Promise<void> {
                   :aria-label="`Assign a room to ${person.name}`"
                   @update:model-value="assignRoomToPerson(person.id, String($event))"
                 />
+                <p
+                  v-if="roomAssignOptions(person).length === 0"
+                  class="w-full rounded bg-amber-50 px-2 py-1 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                >
+                  {{ roomAssignReason(person) }}
+                </p>
               </div>
             </li>
           </ul>

@@ -38,6 +38,25 @@ interface PrintJob {
 
 const agents = ref<PrintAgent[]>([])
 const jobs = ref<PrintJob[]>([])
+const jobSearch = ref('')
+const filteredJobs = computed(() => {
+  const term = jobSearch.value.trim().toLowerCase()
+  if (!term) return jobs.value
+  return jobs.value.filter((job: PrintJob) =>
+    [
+      job.participant_name,
+      job.ticket_code,
+      job.room_name,
+      job.room_code,
+      job.branch_name,
+      job.team_name,
+      job.status,
+      job.source,
+    ]
+      .map((value) => String(value ?? '').toLowerCase())
+      .some((value) => value.includes(term)),
+  )
+})
 const counts = ref({ queued: 0, printing: 0, printed: 0, failed: 0 })
 const loading = ref(false)
 const error = ref('')
@@ -489,7 +508,7 @@ onBeforeUnmount(() => {
 
     <UCard class="mt-4">
       <template #header>
-        <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-end justify-between gap-2">
           <div>
             <h2 class="font-semibold">Recent badge jobs</h2>
             <p class="text-xs text-gray-500">
@@ -497,11 +516,23 @@ onBeforeUnmount(() => {
               fresh job.
             </p>
           </div>
+          <UFormField label="Search badge jobs">
+            <UInput
+              v-model="jobSearch"
+              icon="i-lucide-search"
+              placeholder="Name, ticket, room, status…"
+              class="w-64"
+              aria-label="Search recent badge jobs"
+            />
+          </UFormField>
         </div>
       </template>
       <p v-if="jobs.length === 0" class="text-sm text-gray-500">
         No badge jobs yet. Check a participant in on the kiosk or check-in desk, then tap
         Print my badge.
+      </p>
+      <p v-else-if="filteredJobs.length === 0" class="text-sm text-gray-500">
+        No badge jobs match “{{ jobSearch }}”.
       </p>
       <div v-else class="overflow-x-auto">
         <table class="min-w-full text-left text-sm">
@@ -517,7 +548,7 @@ onBeforeUnmount(() => {
             </tr>
           </thead>
           <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-            <tr v-for="job in jobs" :key="job.id">
+            <tr v-for="job in filteredJobs" :key="job.id">
               <td class="px-2 py-2 text-xs text-gray-500">
                 {{ formatTime(job.created_at) }}
               </td>
