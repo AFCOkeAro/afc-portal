@@ -2400,12 +2400,24 @@ function registrationWhatsappSent(registration: RegistrationRow): boolean {
   )
 }
 const checkingInRegistrationId = ref<string | null>(null)
+const queueingRegistrationId = ref<string | null>(null)
 const registrationActionMessage = ref('')
 const registrationActionError = ref('')
 
 function registrationMenuItems(registration: RegistrationRow) {
   return [
     [
+      ...(registration.registration_status === 'attended'
+        ? [
+            {
+              label: 'Print badge',
+              icon: 'i-lucide-printer',
+              onSelect: () => {
+                void printRegistrationBadge(registration)
+              },
+            },
+          ]
+        : []),
       {
         label: 'Send ticket',
         icon: 'i-lucide-send',
@@ -2424,6 +2436,82 @@ function registrationMenuItems(registration: RegistrationRow) {
   ]
 }
 
+interface BadgeQueueResult {
+  message: string
+  status?: string
+  duplicate?: boolean
+}
+
+async function queueBadgeForRegistration(
+  registrationId: string,
+  options: { reprint?: boolean; confirmReprint?: boolean } = {},
+): Promise<BadgeQueueResult> {
+  const queue = async (reprint: boolean) =>
+    api.post<{
+      data: { status: string }
+      meta?: { duplicate?: boolean }
+    }>(`/api/events/${id}/print-jobs`, {
+      registration_id: registrationId,
+      ...(reprint ? { reprint: true } : {}),
+    })
+  let result = await queue(options.reprint === true)
+  if (
+    result.meta?.duplicate &&
+    result.data.status === 'printed' &&
+    options.reprint !== true &&
+    options.confirmReprint === true
+  ) {
+    if (
+      typeof window !== 'undefined' &&
+      window.confirm('This badge was already printed. Queue a reprint?')
+    ) {
+      result = await queue(true)
+      return {
+        message: 'Badge queued for reprint — the agent will print it automatically.',
+        status: result.data.status,
+        duplicate: result.meta?.duplicate,
+      }
+    }
+    return { message: 'Badge already printed — reprint not queued.', status: 'printed' }
+  }
+  if (result.meta?.duplicate) {
+    return {
+      message:
+        result.data.status === 'printed'
+          ? 'Badge already printed for this participant.'
+          : `Badge already ${result.data.status} in the print queue.`,
+      status: result.data.status,
+      duplicate: true,
+    }
+  }
+  return {
+    message: 'Badge queued — the agent will print it automatically.',
+    status: result.data.status,
+    duplicate: false,
+  }
+}
+
+async function printRegistrationBadge(registration: RegistrationRow): Promise<void> {
+  if (!canUpdateRegistrations.value || queueingRegistrationId.value) return
+  queueingRegistrationId.value = registration.id
+  registrationActionMessage.value = ''
+  registrationActionError.value = ''
+  const displayName =
+    registration.person_name ??
+    `${registration.registrant_first_name ?? ''} ${registration.registrant_last_name ?? ''}`.trim()
+  try {
+    const badge = await queueBadgeForRegistration(registration.id, {
+      confirmReprint: true,
+    })
+    registrationActionMessage.value = `${displayName || 'Registrant'}: ${badge.message}`
+  } catch (cause) {
+    registrationActionError.value =
+      cause instanceof ApiRequestError ? cause.message : 'Could not queue badge print.'
+  } finally {
+    queueingRegistrationId.value = null
+  }
+}
+
 async function manualCheckIn(registration: RegistrationRow): Promise<void> {
   if (!canUpdateRegistrations.value || checkingInRegistrationId.value) return
   registrationActionMessage.value = ''
@@ -2435,11 +2523,26 @@ async function manualCheckIn(registration: RegistrationRow): Promise<void> {
       meta: { already?: boolean }
     }>(`/api/events/${id}/check-in`, {
       registration_id: registration.id,
-      accommodation_needed: false,
     })
-    registrationActionMessage.value = result.meta?.already
-      ? `${registration.person_name ?? 'Registrant'} is already checked in.`
-      : `${registration.person_name ?? 'Registrant'} checked in manually.`
+    const displayName =
+      registration.person_name ??
+      `${registration.registrant_first_name ?? ''} ${registration.registrant_last_name ?? ''}`.trim()
+    let badgeNote = ''
+    try {
+      const badge = await queueBadgeForRegistration(registration.id)
+      badgeNote = ` ${badge.message}`
+    } catch (badgeCause) {
+      badgeNote = ` Badge not queued: ${
+        badgeCause instanceof ApiRequestError
+          ? badgeCause.message
+          : 'could not queue badge print'
+      }.`
+    }
+    registrationActionMessage.value = `${
+      result.meta?.already
+        ? `${displayName || 'Registrant'} is already checked in.`
+        : `${displayName || 'Registrant'} checked in manually.`
+    }${badgeNote}`
     await Promise.all([refresh(), loadRollups()])
   } catch (cause) {
     registrationActionError.value =
@@ -2725,6 +2828,22 @@ async function checkIn(): Promise<void> {
       roomCode: room?.room_code ?? '',
       roomName: room?.name ?? '',
       at: new Date().toISOString(),
+    }
+    if (!result.meta.already && checkinBadge.value.registrationId) {
+      queueingBadge.value = true
+      try {
+        const badge = await queueBadgeForRegistration(checkinBadge.value.registrationId)
+        queueBadgeMessage.value = badge.message
+        queueBadgeError.value = false
+      } catch (badgeCause) {
+        queueBadgeError.value = true
+        queueBadgeMessage.value =
+          badgeCause instanceof ApiRequestError
+            ? badgeCause.message
+            : 'Could not queue badge print.'
+      } finally {
+        queueingBadge.value = false
+      }
     }
     checkinTicket.value = ''
     checkinName.value = ''
@@ -5912,6 +6031,16 @@ watch(
                   >
                     Checked in
                   </UBadge>
+                  <UButton
+                    v-if="registration.registration_status === 'attended'"
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-printer"
+                    label="Print badge"
+                    :loading="queueingRegistrationId === registration.id"
+                    @click="printRegistrationBadge(registration)"
+                  />
                   <UDropdownMenu
                     :items="registrationMenuItems(registration)"
                     :content="{ align: 'end' }"
@@ -6125,6 +6254,16 @@ watch(
                         >
                           Checked in
                         </UBadge>
+                        <UButton
+                          v-if="registration.registration_status === 'attended'"
+                          size="xs"
+                          color="neutral"
+                          variant="outline"
+                          icon="i-lucide-printer"
+                          label="Print badge"
+                          :loading="queueingRegistrationId === registration.id"
+                          @click="printRegistrationBadge(registration)"
+                        />
                         <UDropdownMenu
                           :items="registrationMenuItems(registration)"
                           :content="{ align: 'end' }"
