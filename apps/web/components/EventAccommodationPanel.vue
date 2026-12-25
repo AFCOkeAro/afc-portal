@@ -95,6 +95,8 @@ const pending = ref(true)
 const errorMessage = ref('')
 const notice = ref('')
 const busy = ref(false)
+const participantSearch = ref('')
+const unallocatedSearch = ref('')
 
 async function load(): Promise<void> {
   pending.value = true
@@ -113,6 +115,108 @@ async function load(): Promise<void> {
 }
 
 await load()
+
+function searchHaystack(parts: Array<string | null | undefined>): string {
+  return parts
+    .map((part) =>
+      String(part ?? '')
+        .trim()
+        .toLowerCase(),
+    )
+    .filter(Boolean)
+    .join(' ')
+}
+
+const participantSearchTerm = computed(() => participantSearch.value.trim().toLowerCase())
+
+const participantSearchResults = computed(() => {
+  const term = participantSearchTerm.value
+  if (!term || !data.value)
+    return [] as Array<{
+      id: string
+      name: string
+      meta: string
+      roomLabel: string
+      roomDetail: string
+      statusLabel: string
+      allocated: boolean
+    }>
+  const results: Array<{
+    id: string
+    name: string
+    meta: string
+    roomLabel: string
+    roomDetail: string
+    statusLabel: string
+    allocated: boolean
+  }> = []
+  for (const room of data.value.rooms) {
+    const roomLabel = room.room_code ? `${room.name} (${room.room_code})` : room.name
+    const roomDetail = room.building || '—'
+    for (const occupant of room.occupants) {
+      const haystack = searchHaystack([
+        occupant.name,
+        occupant.email,
+        occupant.phone,
+        occupant.ticket_code,
+        room.name,
+        room.room_code,
+        room.building,
+      ])
+      if (!haystack.includes(term)) continue
+      results.push({
+        id: `room-${occupant.allocation_id}`,
+        name: occupant.name,
+        meta: [personCategoryLabel(occupant), ageWithYears(occupant)]
+          .filter(Boolean)
+          .join(' · '),
+        roomLabel,
+        roomDetail,
+        statusLabel: occupant.registration_status,
+        allocated: true,
+      })
+    }
+  }
+  for (const person of data.value.unallocated) {
+    const haystack = searchHaystack([
+      person.name,
+      person.email,
+      person.phone,
+      person.ticket_code,
+    ])
+    if (!haystack.includes(term)) continue
+    results.push({
+      id: `unallocated-${person.id}`,
+      name: person.name,
+      meta: [personCategoryLabel(person), ageWithYears(person)]
+        .filter(Boolean)
+        .join(' · '),
+      roomLabel: 'Unallocated',
+      roomDetail: person.email || person.phone || '—',
+      statusLabel: person.registration_status,
+      allocated: false,
+    })
+  }
+  return results
+    .sort(
+      (a, b) => Number(b.allocated) - Number(a.allocated) || a.name.localeCompare(b.name),
+    )
+    .slice(0, 80)
+})
+
+const filteredUnallocated = computed(() => {
+  if (!data.value) return [] as Unallocated[]
+  const term = unallocatedSearch.value.trim().toLowerCase()
+  if (!term) return data.value.unallocated
+  return data.value.unallocated.filter((person) =>
+    searchHaystack([
+      person.name,
+      person.email,
+      person.phone,
+      person.ticket_code,
+    ]).includes(term),
+  )
+})
 
 const genderOptions = [
   { label: 'Mixed', value: 'mixed' },
@@ -734,6 +838,66 @@ async function notifyRooms(roomId?: string): Promise<void> {
         </div>
       </div>
 
+      <UCard>
+        <template #header>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-semibold">Find participant / room</h2>
+              <p class="text-xs text-gray-500">
+                Search any registered participant by name, phone, email, ticket or room to
+                see where they are allocated.
+              </p>
+            </div>
+          </div>
+        </template>
+        <UFormField label="Search people or rooms">
+          <UInput
+            v-model="participantSearch"
+            icon="i-lucide-search"
+            placeholder="Type a name, phone, ticket or room…"
+            class="w-full"
+            aria-label="Search participant room allocation"
+          />
+        </UFormField>
+        <div v-if="participantSearchTerm" class="mt-3">
+          <p class="mb-2 text-xs text-gray-500">
+            {{ participantSearchResults.length }} match{{
+              participantSearchResults.length === 1 ? '' : 'es'
+            }}
+          </p>
+          <p v-if="participantSearchResults.length === 0" class="text-sm text-gray-500">
+            No participant or room matches “{{ participantSearch }}”.
+          </p>
+          <div v-else class="max-h-72 space-y-2 overflow-y-auto">
+            <div
+              v-for="result in participantSearchResults"
+              :key="result.id"
+              class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm dark:border-gray-800"
+            >
+              <div>
+                <p class="font-semibold">{{ result.name }}</p>
+                <p class="text-xs text-gray-500">
+                  {{ result.meta }} · {{ result.statusLabel }}
+                </p>
+              </div>
+              <div class="text-right">
+                <p
+                  class="font-semibold"
+                  :class="
+                    result.allocated
+                      ? 'text-green-700 dark:text-green-300'
+                      : 'text-amber-700 dark:text-amber-300'
+                  "
+                >
+                  {{ result.roomLabel }}
+                </p>
+                <p class="text-xs text-gray-500">{{ result.roomDetail }}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </UCard>
+
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 class="text-base font-semibold">Rooms and allocation</h2>
@@ -1010,7 +1174,7 @@ async function notifyRooms(roomId?: string): Promise<void> {
 
       <UCard>
         <template #header>
-          <div class="flex items-center justify-between">
+          <div class="flex flex-wrap items-end justify-between gap-3">
             <div>
               <h2 class="text-sm font-semibold">Unallocated registrations</h2>
               <p class="text-xs text-gray-500">
@@ -1019,15 +1183,27 @@ async function notifyRooms(roomId?: string): Promise<void> {
                 needed.
               </p>
             </div>
+            <UFormField label="Search unallocated by name">
+              <UInput
+                v-model="unallocatedSearch"
+                icon="i-lucide-search"
+                placeholder="Search unallocated…"
+                class="w-64"
+                aria-label="Search unallocated participants"
+              />
+            </UFormField>
           </div>
         </template>
         <p v-if="data.unallocated.length === 0" class="text-sm text-gray-500">
           Everyone is allocated.
         </p>
+        <p v-else-if="filteredUnallocated.length === 0" class="text-sm text-gray-500">
+          No unallocated participant matches “{{ unallocatedSearch }}”.
+        </p>
         <div v-else class="max-h-72 overflow-y-auto">
           <ul class="space-y-1">
             <li
-              v-for="person in data.unallocated"
+              v-for="person in filteredUnallocated"
               :key="person.id"
               class="flex flex-wrap items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-gray-50 dark:hover:bg-gray-900"
             >

@@ -318,6 +318,9 @@ export interface RegistrationRow extends EventRegistration {
   visitor?: boolean
   /** Linked person's sex, for the attendance breakdown. */
   gender?: 'male' | 'female' | 'unspecified' | null
+  checked_in_at?: string | null
+  check_in_method?: string | null
+  accommodation_needed?: boolean | null
 }
 
 export interface EventRow extends EventRecord {
