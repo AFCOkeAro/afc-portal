@@ -1078,7 +1078,7 @@ async function loadSheet(): Promise<void> {
       teachersConferenceId.value = res.teacher_conference.conference_id
     }
     if (sheet) {
-      loadedSheetId.value = sheet.id
+      loadedSheetId.value = sheet.id || null
       loadedSheetDate.value = sheet.service_date ?? serviceDate.value
       if (sheet.ssClasses) ssClasses.value = sheet.ssClasses
       if (sheet.bibleStudyCentres) bibleStudyCentres.value = sheet.bibleStudyCentres
@@ -1167,7 +1167,7 @@ async function loadSheet(): Promise<void> {
             row.male = savedRow.male != null ? String(savedRow.male) : ''
             row.female = savedRow.female != null ? String(savedRow.female) : ''
             row.total = savedRow.total != null ? String(savedRow.total) : ''
-          } else if (savedRow.category.startsWith('class:custom-')) {
+          } else {
             const restored = {
               category: savedRow.category,
               label: savedRow.label,
@@ -1180,10 +1180,12 @@ async function loadSheet(): Promise<void> {
             )
             if (newcomersAt >= 0) target.rows.splice(newcomersAt, 0, restored)
             else target.rows.push(restored)
-            customSsRows.value.push({
-              uid: savedRow.category.replace('class:custom-', ''),
-              ...parseCustomSsLabel(savedRow.label),
-            })
+            if (savedRow.category.startsWith('class:custom-')) {
+              customSsRows.value.push({
+                uid: savedRow.category.replace('class:custom-', ''),
+                ...parseCustomSsLabel(savedRow.label),
+              })
+            }
           }
         }
       }
