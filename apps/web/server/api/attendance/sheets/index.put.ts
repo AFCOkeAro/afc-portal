@@ -26,6 +26,18 @@ const SERVICE_BY_KEY = new Map(
   [...WEEKLY_SERVICES, ...CONFERENCE_CENTRE_SERVICES].map((s) => [s.key, s]),
 )
 
+/** Legacy single-form session types adopted when a full sheet is saved. */
+const LEGACY_SESSION_TYPES_BY_SERVICE: Record<string, string[]> = {
+  prayer_room: ['prayer_room', 'prayer_session'],
+  sunday_school: ['sunday_school'],
+  elementary: ['elementary'],
+  devotional_adults: ['devotional', 'sunday_service'],
+  youth: ['youth_service'],
+  revival: ['revival_service'],
+  bible_study: ['bible_study', 'midweek'],
+  special: ['special'],
+}
+
 /**
  * PUT /api/attendance/sheets — upsert one weekly sheet with all services
  * and counts in a single save (the usher-friendly path). Sunday and
@@ -319,6 +331,34 @@ export default defineEventHandler(async (event) => {
           },
         },
       )
+      let existingSession = existingSessions.data[0]
+      if (!existingSession) {
+        const legacyTypes = LEGACY_SESSION_TYPES_BY_SERVICE[service.service_key] ?? []
+        if (legacyTypes.length > 0) {
+          const legacy = await weeklyFetch<{ data: Array<{ id: string }> }>(
+            event,
+            token,
+            '/items/attendance_sessions',
+            {
+              query: {
+                filter: {
+                  _and: [
+                    { branch: { _eq: form.branch } },
+                    { session_date: { _eq: form.service_date } },
+                    { sheet_id: { _null: true } },
+                    { event: { _null: true } },
+                    { session_type: { _in: legacyTypes } },
+                  ],
+                },
+                fields: 'id',
+                sort: '-recorded_at',
+                limit: 1,
+              },
+            },
+          ).catch(() => ({ data: [] as Array<{ id: string }> }))
+          existingSession = legacy.data[0]
+        }
+      }
       const sessionBody: Record<string, unknown> = {
         branch: form.branch,
         zone: sheetZone,
@@ -344,7 +384,6 @@ export default defineEventHandler(async (event) => {
         ...headcounts,
       }
       let sessionId: string
-      const existingSession = existingSessions.data[0]
       if (existingSession) {
         sessionId = String(existingSession.id)
         await weeklyFetch(event, token, `/items/attendance_sessions/${sessionId}`, {

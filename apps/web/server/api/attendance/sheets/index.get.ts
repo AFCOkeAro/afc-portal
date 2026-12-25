@@ -43,6 +43,66 @@ const SESSION_FIELDS = [
   'headcount_children',
 ]
 
+/** Single-form session types mapped onto the full weekly sheet service keys. */
+const LEGACY_SERVICE_KEY_BY_KIND: Record<string, Record<string, string>> = {
+  sunday: {
+    prayer_room: 'prayer_room',
+    prayer_session: 'prayer_room',
+    sunday_school: 'sunday_school',
+    elementary: 'elementary',
+    devotional: 'devotional_adults',
+    sunday_service: 'devotional_adults',
+    youth_service: 'youth',
+    revival_service: 'revival',
+  },
+  bible_study: {
+    bible_study: 'bible_study',
+    midweek: 'bible_study',
+  },
+  special: {
+    special: 'special',
+  },
+}
+
+export function legacyWeeklyServiceKey(
+  kind: string,
+  sessionType: string | null | undefined,
+): string | null {
+  const key = String(sessionType ?? '').trim()
+  if (!key) return null
+  return LEGACY_SERVICE_KEY_BY_KIND[kind]?.[key] ?? null
+}
+
+async function loadLegacySingleSessions(
+  event: Parameters<typeof weeklyFetch>[0],
+  access: WeeklyAccess,
+  branch: string,
+  date: string,
+): Promise<SessionRow[]> {
+  if (!branch || !date) return []
+  const legacy = await weeklyFetch<{ data: SessionRow[] }>(
+    event,
+    access.token,
+    '/items/attendance_sessions',
+    {
+      query: {
+        filter: {
+          _and: [
+            { branch: { _eq: branch } },
+            { session_date: { _eq: date } },
+            { sheet_id: { _null: true } },
+            { event: { _null: true } },
+          ],
+        },
+        fields: SESSION_FIELDS.join(','),
+        sort: '-recorded_at',
+        limit: -1,
+      },
+    },
+  ).catch(() => ({ data: [] as SessionRow[] }))
+  return legacy.data ?? []
+}
+
 function isoShift(iso: string, days: number): string {
   const date = new Date(`${iso}T12:00:00Z`)
   date.setUTCDate(date.getUTCDate() + days)
@@ -137,22 +197,46 @@ export async function assembleWeeklySheet(
   event: Parameters<typeof weeklyFetch>[0],
   access: WeeklyAccess,
   sheet: Record<string, unknown>,
+  preloadedLegacy?: SessionRow[],
 ) {
   const token = access.token
-  const sessions = await weeklyFetch<{ data: SessionRow[] }>(
-    event,
-    token,
-    '/items/attendance_sessions',
-    {
-      query: {
-        filter: { sheet_id: { _eq: String(sheet.id) } },
-        fields: SESSION_FIELDS.join(','),
-        limit: -1,
+  const sheetId = sheet.id ? String(sheet.id) : ''
+  const sessionRows: SessionRow[] = []
+  if (sheetId) {
+    const sessions = await weeklyFetch<{ data: SessionRow[] }>(
+      event,
+      token,
+      '/items/attendance_sessions',
+      {
+        query: {
+          filter: { sheet_id: { _eq: sheetId } },
+          fields: SESSION_FIELDS.join(','),
+          limit: -1,
+        },
       },
-    },
-  ).catch(() => ({ data: [] as SessionRow[] }))
+    ).catch(() => ({ data: [] as SessionRow[] }))
+    sessionRows.push(...sessions.data)
+  }
 
-  const sessionIds = sessions.data.map((s) => s.id)
+  // Single-service captures made before the full sheet existed are folded into
+  // the matching weekly service when that service is not already on the sheet.
+  const branchIdForLegacy = sheet.branch ? String(sheet.branch) : ''
+  const dateForLegacy = sheet.service_date ? String(sheet.service_date).slice(0, 10) : ''
+  const kindForLegacy = String(sheet.kind ?? 'sunday')
+  const legacyRows =
+    preloadedLegacy ??
+    (await loadLegacySingleSessions(event, access, branchIdForLegacy, dateForLegacy))
+  const existingKeys = new Set(
+    sessionRows.map((session) => String(session.sheet_service_key ?? '')).filter(Boolean),
+  )
+  for (const legacyRow of legacyRows) {
+    const mappedKey = legacyWeeklyServiceKey(kindForLegacy, legacyRow.session_type)
+    if (!mappedKey || existingKeys.has(mappedKey)) continue
+    existingKeys.add(mappedKey)
+    sessionRows.push({ ...legacyRow, sheet_service_key: mappedKey })
+  }
+
+  const sessionIds = sessionRows.map((s) => s.id)
   const counts =
     sessionIds.length > 0
       ? await weeklyFetch<{ data: CountRow[] }>(
@@ -212,8 +296,15 @@ export async function assembleWeeklySheet(
       adults: 'Adults',
       adults_teachers: 'Adults / Teachers',
       children: 'Children',
+      youth: 'Youth',
+      teens: 'Teens',
       teachers: 'Teachers',
       avs: 'AVS members',
+      visitors: 'Visitors',
+      secretaries: 'Secretaries',
+      senior_friends: 'Senior Friends',
+      spillover: 'Spillover',
+      other: 'Other',
       newcomers: 'Newcomers',
       members: 'Attendance',
     }
@@ -286,7 +377,7 @@ export async function assembleWeeklySheet(
     // Newcomer bio list is an enrichment; saved counts still load.
   }
 
-  const services = sessions.data.map((session) => {
+  const services = sessionRows.map((session) => {
     const rowsMap = new Map<
       string,
       {
@@ -568,6 +659,32 @@ export default defineEventHandler(async (event) => {
     }
     const sheet = await findSheet(event, access, branch, date, kind, specialProgram)
     if (!sheet) {
+      const legacyRows = await loadLegacySingleSessions(event, access, branch, date)
+      const mappedLegacy = legacyRows.filter((row) =>
+        Boolean(legacyWeeklyServiceKey(kind, row.session_type)),
+      )
+      if (mappedLegacy.length > 0) {
+        const prefillSheet: Record<string, unknown> = {
+          id: '',
+          branch,
+          kind,
+          service_date: date,
+          special_program: kind === 'special' ? specialProgram || null : null,
+          special_note: null,
+          source: null,
+          salvation: null,
+          sanctification: null,
+          baptism_holy_ghost: null,
+          healing: null,
+          reanointing: null,
+          other_count: null,
+          bible_study_submitted: false,
+          teachers_conference_submitted: false,
+        }
+        return {
+          data: await assembleWeeklySheet(event, access, prefillSheet, mappedLegacy),
+        }
+      }
       return {
         data: null,
         teacher_conference: await loadTeacherConferenceMarker(event, branch, date),

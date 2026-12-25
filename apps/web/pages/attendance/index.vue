@@ -24,6 +24,7 @@ const view = ref<'report' | 'sessions' | 'newcomers'>(
       : 'sessions',
 )
 const showForm = ref(false)
+const showLegacyForm = ref(false)
 const searchInput = ref('')
 const search = ref('')
 const type = ref('all')
@@ -401,6 +402,13 @@ function typeLabel(value: string): string {
             icon="i-lucide-plus"
             @click="showForm = true"
           />
+          <UButton
+            label="Single service form"
+            icon="i-lucide-list-plus"
+            color="neutral"
+            variant="outline"
+            @click="showLegacyForm = true"
+          />
         </PermissionGate>
       </template>
     </PageHeader>
@@ -744,6 +752,11 @@ function typeLabel(value: string): string {
     <AttendanceWeeklyModal
       v-model:open="showForm"
       :branch="branch !== 'all' ? branch : ''"
+      @saved="refresh()"
+    />
+    <AttendanceFormModal
+      v-model:open="showLegacyForm"
+      :branches="branches.data.value ?? []"
       @saved="refresh()"
     />
   </div>
