@@ -132,15 +132,38 @@ export default defineEventHandler(async (event) => {
       },
     )
     const existing = existingRes.data[0]
+    const room = await roomForRegistration(event, String(reg.id))
+    const refreshQueuedRoom = async (job: PrintJobRow): Promise<PrintJobRow> => {
+      if (!room || !['queued', 'printing'].includes(job.status)) return job
+      const nextName = room.name ?? null
+      const nextCode = room.room_code ?? null
+      if ((job.room_name ?? null) === nextName && (job.room_code ?? null) === nextCode) {
+        return job
+      }
+      const patched = await directusFetch<{ data: PrintJobRow }>(
+        event,
+        `/items/event_print_jobs/${String(job.id)}`,
+        {
+          method: 'PATCH',
+          accessToken,
+          body: {
+            room_name: nextName,
+            room_code: nextCode,
+            updated_at: new Date().toISOString(),
+          },
+        },
+      ).catch(() => ({ data: job }))
+      return patched.data ?? job
+    }
     if (
       !form.reprint &&
       existing &&
       ['queued', 'printing', 'printed'].includes(existing.status)
     ) {
-      return { data: existing, meta: { duplicate: true } }
+      return { data: await refreshQueuedRoom(existing), meta: { duplicate: true } }
     }
     if (form.reprint && existing && ['queued', 'printing'].includes(existing.status)) {
-      return { data: existing, meta: { duplicate: true } }
+      return { data: await refreshQueuedRoom(existing), meta: { duplicate: true } }
     }
     let eventName: string | null = null
     let branchName: string | null = null
@@ -184,7 +207,6 @@ export default defineEventHandler(async (event) => {
     const name =
       `${String(reg.registrant_first_name ?? '').trim()} ${String(reg.registrant_last_name ?? '').trim()}`.trim() ||
       ticketCode
-    const room = await roomForRegistration(event, String(reg.id))
     const now = new Date().toISOString()
     const created = await directusFetch<{ data: PrintJobRow }>(
       event,

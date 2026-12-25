@@ -418,16 +418,20 @@ export async function roomForRegistration(
   if (!token) return null
   try {
     const allocation = await directusFetch<{
-      data: Array<{ room: string }>
+      data: Array<{ room: string; status?: string | null; allocated_at?: string | null }>
     }>(event, '/items/event_room_allocations', {
       accessToken: token,
       query: {
         filter: { registration: { _eq: registrationId } },
-        fields: 'room',
-        limit: 1,
+        fields: 'room,status,allocated_at',
+        sort: '-allocated_at',
+        limit: 10,
       },
     })
-    const roomId = allocation.data?.[0]?.room
+    const activeAllocation = (allocation.data ?? []).find(
+      (row) => String(row.status ?? 'allocated') !== 'cancelled' && row.room,
+    )
+    const roomId = activeAllocation?.room
     if (!roomId) return null
     const room = await directusFetch<{
       data: {

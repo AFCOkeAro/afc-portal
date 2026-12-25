@@ -94,16 +94,12 @@ export default defineEventHandler(async (event) => {
         row.accommodation_needed === true,
       ]),
     )
-    const roomNeededIds = registrationIds.filter(
-      (registrationId) => needsRoomByRegistration.get(registrationId) === true,
-    )
-
     const allocationByRegistration = new Map<
       string,
       { room: string; allocated_at: string | null; status: string | null }
     >()
     const roomById = new Map<string, { name: string; room_code: string | null }>()
-    if (roomNeededIds.length > 0) {
+    if (registrationIds.length > 0) {
       const allocations = await directusFetch<{ data: AllocationLite[] }>(
         event,
         '/items/event_room_allocations',
@@ -112,7 +108,7 @@ export default defineEventHandler(async (event) => {
           query: {
             filter: {
               event: { _eq: id },
-              registration: { _in: roomNeededIds },
+              registration: { _in: registrationIds },
             },
             fields: 'registration,room,allocated_at,status',
             limit: -1,
@@ -120,16 +116,23 @@ export default defineEventHandler(async (event) => {
         },
       ).catch(() => ({ data: [] as AllocationLite[] }))
       const activeAllocations = (allocations.data ?? []).filter(
-        (row) => String(row.status ?? 'allocated') !== 'cancelled',
+        (row) => String(row.status ?? 'allocated') !== 'cancelled' && row.room,
       )
       for (const row of activeAllocations) {
         const registrationId = row.registration ? String(row.registration) : ''
         if (!registrationId || !row.room) continue
-        allocationByRegistration.set(registrationId, {
+        const next = {
           room: String(row.room),
           allocated_at: typeof row.allocated_at === 'string' ? row.allocated_at : null,
           status: typeof row.status === 'string' ? row.status : null,
-        })
+        }
+        const current = allocationByRegistration.get(registrationId)
+        if (
+          !current ||
+          String(next.allocated_at ?? '') >= String(current.allocated_at ?? '')
+        ) {
+          allocationByRegistration.set(registrationId, next)
+        }
       }
       const roomIds = [
         ...new Set(
@@ -169,22 +172,26 @@ export default defineEventHandler(async (event) => {
       const registrationId = job.registration ? String(job.registration) : ''
       const needsRoom =
         registrationId !== '' && needsRoomByRegistration.get(registrationId) === true
-      if (!needsRoom) {
-        chosen = { job, room: null }
+      const allocation = allocationByRegistration.get(registrationId)
+      if (allocation?.room) {
+        if (!isBadgeRoomPrintReady(allocation.allocated_at, nowMs)) continue
+        const room = roomById.get(allocation.room)
+        if (!room) {
+          if (needsRoom) continue
+          chosen = { job, room: null }
+          break
+        }
+        chosen = {
+          job,
+          room: {
+            room_code: room.room_code?.trim() || null,
+            room_name: room.name.trim() || null,
+          },
+        }
         break
       }
-      const allocation = allocationByRegistration.get(registrationId)
-      if (!allocation?.room) continue
-      if (!isBadgeRoomPrintReady(allocation.allocated_at, nowMs)) continue
-      const room = roomById.get(allocation.room)
-      if (!room) continue
-      chosen = {
-        job,
-        room: {
-          room_code: room.room_code?.trim() || null,
-          room_name: room.name.trim() || null,
-        },
-      }
+      if (needsRoom) continue
+      chosen = { job, room: null }
       break
     }
     if (!chosen) return { data: null }
