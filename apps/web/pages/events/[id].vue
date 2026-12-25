@@ -2416,6 +2416,17 @@ function registrationMenuItems(registration: RegistrationRow) {
                 void printRegistrationBadge(registration)
               },
             },
+            ...(registration.accommodation_needed === true
+              ? [
+                  {
+                    label: 'No room needed',
+                    icon: 'i-lucide-bed-single',
+                    onSelect: () => {
+                      void clearAccommodationNeeded(registration)
+                    },
+                  },
+                ]
+              : []),
           ]
         : []),
       {
@@ -2509,6 +2520,40 @@ async function printRegistrationBadge(registration: RegistrationRow): Promise<vo
       cause instanceof ApiRequestError ? cause.message : 'Could not queue badge print.'
   } finally {
     queueingRegistrationId.value = null
+  }
+}
+
+async function clearAccommodationNeeded(registration: RegistrationRow): Promise<void> {
+  if (!canUpdateRegistrations.value || checkingInRegistrationId.value) return
+  const displayName =
+    registration.person_name ??
+    `${registration.registrant_first_name ?? ''} ${registration.registrant_last_name ?? ''}`.trim()
+  if (
+    typeof window !== 'undefined' &&
+    !window.confirm(
+      `Mark ${displayName || 'this registrant'} as not needing a room? Their queued badge will no longer wait for a room allocation.`,
+    )
+  ) {
+    return
+  }
+  checkingInRegistrationId.value = registration.id
+  registrationActionMessage.value = ''
+  registrationActionError.value = ''
+  try {
+    await api.post(`/api/events/${id}/check-in`, {
+      registration_id: registration.id,
+      accommodation_needed: false,
+      accommodation_override: true,
+    })
+    registrationActionMessage.value = `${displayName || 'Registrant'} marked as not needing a room. Any queued badge print can now go through.`
+    await Promise.all([refresh(), loadRollups()])
+  } catch (cause) {
+    registrationActionError.value =
+      cause instanceof ApiRequestError
+        ? cause.message
+        : 'Could not update accommodation preference.'
+  } finally {
+    checkingInRegistrationId.value = null
   }
 }
 
