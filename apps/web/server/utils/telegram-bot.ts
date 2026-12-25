@@ -104,6 +104,42 @@ export async function telegramBotApi(
   }
 }
 
+export async function sendTelegramPhoto(
+  token: string,
+  chatId: string,
+  png: Buffer,
+  filename: string,
+  caption = '',
+): Promise<TelegramBotReply> {
+  if (!token) return { ok: false, error: 'Telegram bot token is not configured' }
+  try {
+    const form = new FormData()
+    form.append('chat_id', chatId)
+    if (caption) form.append('caption', caption)
+    form.append('photo', new Blob([new Uint8Array(png)], { type: 'image/png' }), filename)
+    const res = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
+      method: 'POST',
+      body: form,
+    })
+    const parsed = (await res.json().catch(() => null)) as {
+      ok?: boolean
+      result?: unknown
+      description?: string
+    } | null
+    return {
+      ok: Boolean(parsed?.ok && res.ok),
+      ...(parsed?.ok && res.ok
+        ? {}
+        : { error: parsed?.description ?? 'Telegram rejected the photo' }),
+    }
+  } catch (cause) {
+    return {
+      ok: false,
+      error: cause instanceof Error ? cause.message : String(cause),
+    }
+  }
+}
+
 export async function sendTelegramChatMessage(
   token: string,
   chatId: string,

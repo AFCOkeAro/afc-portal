@@ -33,7 +33,7 @@ export default defineEventHandler(async (event) => {
 
   const token = access.token
   try {
-    const [cls, bscs, centres, branchRow] = await Promise.all([
+    const [cls, bscs, centres, branchRow, membersRes] = await Promise.all([
       weeklyFetch<{
         data: Array<{
           id: string | number
@@ -99,6 +99,28 @@ export default defineEventHandler(async (event) => {
           prayer_room_time_2: null,
         },
       })),
+      weeklyFetch<{
+        data: Array<{
+          id: string | number
+          first_name?: string | null
+          last_name?: string | null
+        }>
+      }>(event, token, '/items/people', {
+        query: {
+          filter: {
+            _and: [{ branch: { _eq: branch } }, { status: { _eq: 'active' } }],
+          },
+          fields: 'id,first_name,last_name',
+          sort: 'first_name,last_name',
+          limit: -1,
+        },
+      }).catch(() => ({
+        data: [] as Array<{
+          id: string | number
+          first_name?: string | null
+          last_name?: string | null
+        }>,
+      })),
     ])
     const branchName = branchRow.data?.name ?? ''
     return {
@@ -118,6 +140,16 @@ export default defineEventHandler(async (event) => {
             branchName.trim() !== '' &&
             c.name.trim().toLowerCase() === branchName.trim().toLowerCase(),
         ),
+        members: (membersRes.data ?? [])
+          .map((row) => ({
+            id: String(row.id),
+            name:
+              [row.first_name, row.last_name]
+                .map((part) => String(part ?? '').trim())
+                .filter(Boolean)
+                .join(' ') || 'Member',
+          }))
+          .sort((a, b) => a.name.localeCompare(b.name)),
       },
     }
   } catch (error) {

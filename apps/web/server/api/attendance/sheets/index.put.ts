@@ -237,7 +237,29 @@ export default defineEventHandler(async (event) => {
       updated_at: new Date().toISOString(),
     }
     sheetBody.teachers_conference_submitted = manualTeachersConferenceSubmitted
-    if (form.child_dedication_count !== undefined) {
+    if (form.child_dedications !== undefined) {
+      for (const dedication of form.child_dedications) {
+        if (!dedication.father_is_member && !dedication.father_name.trim()) {
+          throw createError({
+            statusCode: 422,
+            statusMessage: 'Enter the father’s name or select a member',
+            data: { code: 'child_dedication_father_required' },
+          })
+        }
+        if (!dedication.mother_is_member && !dedication.mother_name.trim()) {
+          throw createError({
+            statusCode: 422,
+            statusMessage: 'Enter the mother’s name or select a member',
+            data: { code: 'child_dedication_mother_required' },
+          })
+        }
+      }
+      sheetBody.child_dedications = form.child_dedications
+      sheetBody.child_dedication_count = form.child_dedications.reduce(
+        (sum, row) => sum + row.children.length,
+        0,
+      )
+    } else if (form.child_dedication_count !== undefined) {
       sheetBody.child_dedication_count = form.child_dedication_count
     }
 

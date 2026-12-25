@@ -1,5 +1,8 @@
 import { z } from 'zod'
 import {
+  ATTENDANCE_SPECIAL_PROGRAMS,
+  attendanceChildDedicationSchema,
+  attendanceSpecialProgramLabel,
   formatFriendlyDate,
   isSundayDateKey,
   prayerRoomRowDefs,
@@ -23,6 +26,7 @@ const schema = z.object({
     'prayer_room',
     'sunday_school',
     'elementary',
+    'devotional_children',
     'devotional_adults',
     'youth',
     'revival',
@@ -42,6 +46,11 @@ const schema = z.object({
   other_count: countField,
   special_note: z.string().trim().max(500).optional(),
   special_title: z.string().trim().max(160).optional(),
+  special_program: z.enum(ATTENDANCE_SPECIAL_PROGRAMS).optional(),
+  notify: z.boolean().optional(),
+  full_sunday: z.boolean().optional(),
+  summary_lines: z.array(z.string().trim().max(500)).max(80).optional(),
+  child_dedications: z.array(attendanceChildDedicationSchema).max(100).optional(),
   centre_id: z.string().uuid().nullable().optional(),
   centre_label: z.string().trim().max(160).nullable().optional(),
   central_class: z.boolean().optional(),
@@ -96,6 +105,12 @@ const SERVICE_CONFIG: Record<
     kind: 'sunday',
     sessionType: 'elementary',
     sessionName: 'Elementary Sunday School',
+    label: 'Sunday',
+  },
+  devotional_children: {
+    kind: 'sunday',
+    sessionType: 'devotional',
+    sessionName: 'Elementary Service',
     label: 'Sunday',
   },
   devotional_adults: {
@@ -169,9 +184,15 @@ export default defineEventHandler(async (event) => {
       data: { code: 'not_a_sunday' },
     })
   }
+  const specialProgram =
+    form.service_key === 'special' ? (form.special_program ?? 'other') : null
   const specialTitle =
     form.service_key === 'special'
-      ? String(form.special_title ?? form.special_note ?? '').trim()
+      ? String(
+          form.special_title ??
+            form.special_note ??
+            (specialProgram ? attendanceSpecialProgramLabel(specialProgram) : ''),
+        ).trim()
       : ''
   if (form.service_key === 'special' && !specialTitle) {
     throw createError({
@@ -235,12 +256,33 @@ export default defineEventHandler(async (event) => {
       bibleCentreLabel = 'Church'
     }
   }
+  if (form.child_dedications !== undefined) {
+    for (const dedication of form.child_dedications) {
+      if (!dedication.father_is_member && !dedication.father_name.trim()) {
+        throw createError({
+          statusCode: 422,
+          statusMessage: 'Enter the father’s name or select a member',
+          data: { code: 'child_dedication_father_required' },
+        })
+      }
+      if (!dedication.mother_is_member && !dedication.mother_name.trim()) {
+        throw createError({
+          statusCode: 422,
+          statusMessage: 'Enter the mother’s name or select a member',
+          data: { code: 'child_dedication_mother_required' },
+        })
+      }
+    }
+  }
   const now = new Date().toISOString()
   const men = Number(form.men ?? 0)
   const women = Number(form.women ?? 0)
   const children = Number(form.children ?? 0)
   const devotional = form.service_key === 'devotional_adults'
-  const supportsNewcomers = devotional || form.service_key === 'elementary'
+  const supportsNewcomers =
+    devotional ||
+    form.service_key === 'elementary' ||
+    form.service_key === 'devotional_children'
   const inputRows =
     form.rows && form.rows.length > 0
       ? form.rows.map((row) => ({
@@ -365,18 +407,12 @@ export default defineEventHandler(async (event) => {
       'reanointing',
       'other_count',
     ] as const
-    const blessingFields: Record<string, number | null | undefined> = {}
-    if (devotional) {
-      for (const key of blessingKeys) {
-        blessingFields[key] = form[key]
-      }
-    }
     const sheetBody: Record<string, unknown> = {
       branch: form.branch,
       zone,
       kind: cfg.kind,
       service_date: form.service_date,
-      special_program: cfg.kind === 'special' ? 'other' : null,
+      special_program: cfg.kind === 'special' ? specialProgram : null,
       special_note:
         form.service_key === 'special'
           ? specialTitle || form.special_note || null
@@ -385,8 +421,17 @@ export default defineEventHandler(async (event) => {
       submitted_by: access.userId,
       updated_at: now,
     }
-    for (const key of blessingKeys) {
-      sheetBody[key] = devotional ? (form[key] ?? null) : null
+    if (devotional) {
+      for (const key of blessingKeys) {
+        sheetBody[key] = form[key] ?? null
+      }
+    }
+    if (form.child_dedications !== undefined) {
+      sheetBody.child_dedications = form.child_dedications
+      sheetBody.child_dedication_count = form.child_dedications.reduce(
+        (sum, row) => sum + row.children.length,
+        0,
+      )
     }
     let sheetId = existingSheets.data?.[0]?.id ? String(existingSheets.data[0].id) : ''
     if (sheetId) {
@@ -404,12 +449,9 @@ export default defineEventHandler(async (event) => {
           accessToken: token,
           body: {
             ...sheetBody,
-            salvation: blessingFields.salvation ?? null,
-            sanctification: blessingFields.sanctification ?? null,
-            baptism_holy_ghost: blessingFields.baptism_holy_ghost ?? null,
-            healing: blessingFields.healing ?? null,
-            reanointing: blessingFields.reanointing ?? null,
-            other_count: blessingFields.other_count ?? null,
+            ...(devotional
+              ? Object.fromEntries(blessingKeys.map((key) => [key, form[key] ?? null]))
+              : {}),
           },
         },
       )
@@ -577,25 +619,36 @@ export default defineEventHandler(async (event) => {
         Number(form.reanointing ?? 0) +
         Number(form.other_count ?? 0)
       : 0
-    await notifyBranchSubmission(event, {
-      branchId: form.branch,
-      title: `${cfg.label} attendance submitted from Telegram`,
-      lines: [
-        `Date: ${formatFriendlyDate(form.service_date)}`,
-        `Service: ${sessionName}`,
-        ...(form.service_key === 'special' && specialTitle
-          ? [`Programme: ${specialTitle}`]
-          : []),
-        ...(form.service_key === 'bible_study'
-          ? [`Bible Study location: ${bibleCentreLabel ?? 'Church'}`]
-          : []),
-        ...rowSummaryLines,
-        `Total attendance: ${total} (Male ${totalMale} · Female ${totalFemale})`,
-        ...(supportsNewcomers ? [`Newcomers: ${newcomers}`] : []),
-        ...(devotional ? [`Blessings: ${blessingsTotal}`] : []),
-      ],
-      path: `/attendance/weekly?branch=${form.branch}&date=${form.service_date}&kind=${cfg.kind}`,
-    }).catch(() => 0)
+    if (form.notify !== false) {
+      await notifyBranchSubmission(event, {
+        branchId: form.branch,
+        title: form.full_sunday
+          ? 'Sunday attendance submitted from Telegram'
+          : `${cfg.label} attendance submitted from Telegram`,
+        lines: form.summary_lines?.length
+          ? form.summary_lines
+          : [
+              `Date: ${formatFriendlyDate(form.service_date)}`,
+              `Service: ${sessionName}`,
+              ...(form.service_key === 'special' && specialTitle
+                ? [`Programme: ${specialTitle}`]
+                : []),
+              ...(form.service_key === 'bible_study'
+                ? [`Bible Study location: ${bibleCentreLabel ?? 'Church'}`]
+                : []),
+              ...rowSummaryLines,
+              `Total attendance: ${total} (Male ${totalMale} · Female ${totalFemale})`,
+              ...(supportsNewcomers ? [`Newcomers: ${newcomers}`] : []),
+              ...(devotional ? [`Blessings: ${blessingsTotal}`] : []),
+              ...(form.child_dedications?.length
+                ? [
+                    `Child dedications: ${form.child_dedications.reduce((sum, row) => sum + row.children.length, 0)}`,
+                  ]
+                : []),
+            ],
+        path: `/attendance/weekly?branch=${form.branch}&date=${form.service_date}&kind=${form.full_sunday ? 'sunday' : cfg.kind}`,
+      }).catch(() => 0)
+    }
     return { data: { sheet_id: sheetId, session_id: sessionId, total } }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error

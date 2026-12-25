@@ -35,6 +35,7 @@ export const ATTENDANCE_SPECIAL_PROGRAMS = [
   'concert',
   'youth_program',
   'christmas_service',
+  'christmas_program',
   'childrens_program',
   'watch_night',
   'new_year_service',
@@ -51,6 +52,7 @@ export const ATTENDANCE_SPECIAL_PROGRAM_LABELS: Record<string, string> = {
   concert: 'Music Night / Concert',
   youth_program: 'Youth Program',
   christmas_service: 'Christmas Service',
+  christmas_program: 'Christmas Program',
   childrens_program: "Children's Program",
   watch_night: 'Watch Night',
   new_year_service: 'New Year Service',
@@ -206,6 +208,32 @@ export const attendanceSheetServiceSchema = z.object({
   rows: z.array(attendanceSheetRowSchema).max(200).default([]),
 })
 
+export const attendanceChildDedicationChildSchema = z.object({
+  name: z.string().trim().min(1, 'Child name is required').max(160),
+  gender: z.enum(['male', 'female'], { message: 'Choose the child gender' }),
+})
+export type AttendanceChildDedicationChild = z.infer<
+  typeof attendanceChildDedicationChildSchema
+>
+
+export const attendanceChildDedicationSchema = z.object({
+  id: uuidSchema.optional(),
+  date_of_birth: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date of birth must be YYYY-MM-DD'),
+  father_is_member: z.boolean().default(false),
+  father_person: uuidSchema.nullable().optional(),
+  father_name: z.string().trim().max(200).default(''),
+  mother_is_member: z.boolean().default(false),
+  mother_person: uuidSchema.nullable().optional(),
+  mother_name: z.string().trim().max(200).default(''),
+  children: z
+    .array(attendanceChildDedicationChildSchema)
+    .min(1, 'Add at least one child')
+    .max(10, 'Add up to 10 children per dedication record'),
+})
+export type AttendanceChildDedication = z.infer<typeof attendanceChildDedicationSchema>
+
 const blessingCount = z.number().int().min(0).max(100_000).nullable().optional()
 
 export const attendanceSheetPutSchema = z.object({
@@ -219,6 +247,8 @@ export const attendanceSheetPutSchema = z.object({
   special_note: z.string().trim().max(500).nullable().optional(),
   /** Children dedicated during the Sunday service this sheet records (0266). */
   child_dedication_count: z.number().int().min(0).max(100_000).optional(),
+  /** Structured child dedications for the Devotional service (0289). */
+  child_dedications: z.array(attendanceChildDedicationSchema).max(100).optional(),
   bible_study_submitted: z.boolean().optional(),
   teachers_conference_submitted: z.boolean().optional(),
   blessings: z

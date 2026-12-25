@@ -42,20 +42,17 @@ describe('Phase 3 attendance report additions', () => {
 
   it('captures child dedications on the weekly Sunday sheet and printout', () => {
     const schema = codeOf('packages/shared/src/schemas/attendance-weekly.ts')
-    assert.match(schema, /child_dedication_count: z\.number\(\)\.int\(\)\.min\(0\)/)
+    assert.match(schema, /child_dedications?:/)
     const page = codeOf('apps/web/pages/attendance/weekly/index.vue')
-    assert.match(page, /const childDedications = ref\(''\)/)
-    assert.match(page, /sheet\.child_dedication_count/)
-    assert.match(
-      page,
-      /child_dedication_count: numOrNull\(childDedications\.value\) \?\? 0/,
-    )
+    assert.match(page, /const childDedications = ref<ChildDedicationEntry\[\]>\(\[\]\)/)
+    assert.match(page, /sheet\.child_dedications/)
+    assert.match(page, /child_dedications: childDedicationPayload\(\)/)
     assert.match(page, /data-testid="child-dedications"/)
-    assert.match(page, /Children dedicated this Sunday/)
+    assert.match(page, /Date of birth/)
     const put = codeOf('apps/web/server/api/attendance/sheets/index.put.ts')
-    assert.match(put, /sheetBody\.child_dedication_count = form\.child_dedication_count/)
+    assert.match(put, /sheetBody\.child_dedications = form\.child_dedications/)
     const print = codeOf('apps/web/pages/attendance/weekly/print.vue')
-    assert.match(print, /Child dedications:/)
+    assert.match(print, /Child dedications/)
   })
 
   it('adds child dedications, Extended Sunday School and combined classes to the Attendance report', () => {
