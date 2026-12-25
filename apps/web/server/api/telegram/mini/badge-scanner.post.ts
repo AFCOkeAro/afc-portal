@@ -395,6 +395,7 @@ export default defineEventHandler(async (event) => {
     }
     const scannedAt = new Date().toISOString()
     let autoAllocated = false
+    let roomAllocationMessage: string | null = null
     if (effectiveAccommodation === true) {
       const auto = await autoAllocateRoomForRegistration(
         event,
@@ -405,6 +406,7 @@ export default defineEventHandler(async (event) => {
         },
       )
       autoAllocated = auto.allocated
+      roomAllocationMessage = auto.message ?? null
     }
     const session = await recordSession(row)
     const badgePrint = await queueTelegramBadgePrint(
@@ -443,6 +445,7 @@ export default defineEventHandler(async (event) => {
         accommodation_needed: effectiveAccommodation,
         room,
         auto_allocated: autoAllocated,
+        room_allocation_message: roomAllocationMessage,
         badge_print: badgePrint,
         session,
       },
@@ -469,6 +472,7 @@ export default defineEventHandler(async (event) => {
     throwStoreUnavailable(error, 'event_store', '0021')
   }
   let autoAllocated = false
+  let roomAllocationMessage: string | null = null
   if (effectiveAccommodation === true) {
     const auto = await autoAllocateRoomForRegistration(
       event,
@@ -479,6 +483,7 @@ export default defineEventHandler(async (event) => {
       },
     )
     autoAllocated = auto.allocated
+    roomAllocationMessage = auto.message ?? null
   }
   const session = await recordSession(row)
   const room =
@@ -517,6 +522,7 @@ export default defineEventHandler(async (event) => {
       accommodation_needed: effectiveAccommodation,
       room,
       auto_allocated: autoAllocated,
+      room_allocation_message: roomAllocationMessage,
       badge_print: badgePrint,
       session,
     },

@@ -2565,7 +2565,7 @@ async function manualCheckIn(registration: RegistrationRow): Promise<void> {
   try {
     const result = await api.post<{
       data: Record<string, unknown>
-      meta: { already?: boolean }
+      meta: { already?: boolean; room_allocation_message?: string | null }
     }>(`/api/events/${id}/check-in`, {
       registration_id: registration.id,
     })
@@ -2583,11 +2583,14 @@ async function manualCheckIn(registration: RegistrationRow): Promise<void> {
           : 'could not queue badge print'
       }.`
     }
+    const roomNote = result.meta?.room_allocation_message
+      ? ` Room: ${result.meta.room_allocation_message}`
+      : ''
     registrationActionMessage.value = `${
       result.meta?.already
         ? `${displayName || 'Registrant'} is already checked in.`
         : `${displayName || 'Registrant'} checked in manually.`
-    }${badgeNote}`
+    }${roomNote}${badgeNote}`
     await Promise.all([refresh(), loadRollups()])
   } catch (cause) {
     registrationActionError.value =
@@ -2799,6 +2802,8 @@ async function checkIn(): Promise<void> {
           building: string | null
           notes: string | null
         } | null
+        auto_allocated?: boolean
+        room_allocation_message?: string | null
         session?: {
           id: string
           name: string | null
@@ -2848,7 +2853,9 @@ async function checkIn(): Promise<void> {
     const room = result.meta.room
     const roomText = room
       ? ` Room: ${room.name}${room.room_code ? ` (${room.room_code})` : ''}${room.building ? ` · ${room.building}` : ''}.`
-      : ''
+      : result.meta.room_allocation_message
+        ? ` Room not allocated: ${result.meta.room_allocation_message}`
+        : ''
     const sessionInfo = result.meta.session
     let checkinSummary = result.meta.already
       ? 'Already checked in — no change made.'

@@ -519,11 +519,13 @@ export default defineEventHandler(async (event) => {
   if (alreadyAttended) {
     let room = null
     let autoAllocated = false
+    let roomAllocationMessage: string | null = null
     if (effectiveAccommodation === true) {
       const auto = await autoAllocateRoomForRegistration(event, id, String(row.id), {
         allocatedBy: device ? null : scope.session.user.id,
       })
       autoAllocated = auto.allocated
+      roomAllocationMessage = auto.message ?? null
       room = await roomForRegistration(event, String(row.id))
     }
     const session =
@@ -544,6 +546,7 @@ export default defineEventHandler(async (event) => {
         device: device?.label ?? null,
         room,
         auto_allocated: autoAllocated,
+        room_allocation_message: roomAllocationMessage,
         session,
       },
     }
@@ -681,11 +684,13 @@ export default defineEventHandler(async (event) => {
         : null
     let room = null
     let autoAllocated = false
+    let roomAllocationMessage: string | null = null
     if (effectiveAccommodation === true) {
       const auto = await autoAllocateRoomForRegistration(event, id, String(row.id), {
         allocatedBy: device ? null : scope.session.user.id,
       })
       autoAllocated = auto.allocated
+      roomAllocationMessage = auto.message ?? null
       room = await roomForRegistration(event, String(row.id))
     }
     return {
@@ -702,6 +707,7 @@ export default defineEventHandler(async (event) => {
         device: device?.label ?? station?.label ?? null,
         room,
         auto_allocated: autoAllocated,
+        room_allocation_message: roomAllocationMessage,
         session,
       },
     }
