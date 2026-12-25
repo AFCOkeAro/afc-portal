@@ -948,352 +948,372 @@ async function notifyRooms(roomId?: string): Promise<void> {
         </div>
       </UCard>
 
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 class="text-base font-semibold">Rooms and allocation</h2>
-          <p class="text-xs text-gray-500">
-            Match by gender, age group and registration type. Capacity is enforced again
-            on the server.
-          </p>
-        </div>
-        <div class="flex flex-wrap gap-2">
-          <UButton
-            color="neutral"
-            variant="outline"
-            label="Send room details"
-            icon="i-lucide-send"
-            :loading="busy"
-            :disabled="data.summary.allocated === 0"
-            @click="notifyRooms()"
-          />
-          <UButton label="Add room" icon="i-lucide-plus" @click="openCreateRoom()" />
-        </div>
-      </div>
-
-      <EmptyState
-        v-if="data.rooms.length === 0"
-        title="No rooms yet"
-        description="Add the first room with its gender, age group, registration type and capacity."
-      >
-        <UButton class="mt-4" label="Add room" @click="openCreateRoom()" />
-      </EmptyState>
-
-      <template v-else>
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div
-            class="inline-flex rounded-lg border border-gray-200 bg-white p-1 dark:border-gray-800 dark:bg-gray-900"
-            role="group"
-            aria-label="Room view"
-          >
-            <UButton
-              size="xs"
-              :color="roomView === 'cards' ? 'primary' : 'neutral'"
-              :variant="roomView === 'cards' ? 'solid' : 'ghost'"
-              icon="i-lucide-layout-grid"
-              label="Cards"
-              @click="roomView = 'cards'"
-            />
-            <UButton
-              size="xs"
-              :color="roomView === 'table' ? 'primary' : 'neutral'"
-              :variant="roomView === 'table' ? 'solid' : 'ghost'"
-              icon="i-lucide-table"
-              label="Table"
-              @click="roomView = 'table'"
-            />
-          </div>
-          <UButton label="Add room" icon="i-lucide-plus" @click="openCreateRoom()" />
-        </div>
-
-        <div v-if="roomView === 'cards'" class="space-y-3">
-          <UCard v-for="room in data.rooms" :key="room.id">
-            <div
-              class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between"
-            >
-              <div>
-                <div class="flex flex-wrap items-center gap-2">
-                  <h3 class="text-base font-semibold">{{ room.name }}</h3>
-                  <UBadge v-if="room.room_code" color="neutral" variant="subtle">
-                    Code {{ room.room_code }}
-                  </UBadge>
-                  <UBadge color="neutral" variant="subtle">
-                    {{ genderLabel(room.gender) }} · {{ ageLabel(room.age_group) }}
-                  </UBadge>
-                  <UBadge color="neutral" variant="subtle">
-                    {{ roomCategoryLabel(room) }}
-                  </UBadge>
-                  <UBadge v-if="room.building" color="neutral" variant="subtle">
-                    {{ room.building }}
-                  </UBadge>
-                  <UBadge
-                    v-for="departmentName in roomDepartmentNames(room)"
-                    :key="departmentName"
-                    color="primary"
-                    variant="subtle"
-                  >
-                    {{ departmentName }}
-                  </UBadge>
-                </div>
-                <p class="mt-1 text-sm text-gray-500">
-                  {{ room.allocated_count }} of {{ room.capacity }} beds allocated ·
-                  {{ room.checked_in_count }} checked in
-                  <span v-if="room.leader"> · Leader: {{ room.leader }}</span>
-                </p>
-                <div
-                  class="mt-2 h-2 w-full max-w-sm rounded bg-gray-100 dark:bg-gray-800"
-                >
-                  <div
-                    class="h-2 rounded bg-primary-700"
-                    :style="{ width: `${occupancyPct(room)}%` }"
-                  />
-                </div>
-                <p v-if="room.notes" class="mt-2 text-xs text-gray-500">
-                  Guide: {{ room.notes }}
-                </p>
-              </div>
-              <div class="flex flex-wrap gap-2">
-                <UButton
-                  size="sm"
-                  label="Allocate"
-                  icon="i-lucide-user-plus"
-                  :disabled="
-                    room.allocated_count >= room.capacity || room.status !== 'active'
-                  "
-                  @click="openAllocate(room)"
-                />
-                <UButton
-                  size="sm"
-                  color="neutral"
-                  variant="outline"
-                  icon="i-lucide-users"
-                  label="Move selected"
-                  :disabled="room.occupants.length === 0"
-                  @click="openMoveSelected(room)"
-                />
-                <UButton
-                  size="sm"
-                  color="neutral"
-                  variant="outline"
-                  icon="i-lucide-move"
-                  label="Move all"
-                  :disabled="
-                    room.occupants.length === 0 || moveAllTargetOptions(room).length === 0
-                  "
-                  @click="openMoveAll(room)"
-                />
-                <UButton
-                  size="sm"
-                  color="neutral"
-                  variant="outline"
-                  label="Edit"
-                  @click="openEditRoom(room)"
-                />
-                <UButton
-                  size="sm"
-                  color="neutral"
-                  variant="ghost"
-                  label="Delete"
-                  :disabled="room.allocated_count > 0"
-                  @click="removeRoom(room)"
-                />
-              </div>
-            </div>
-
-            <details v-if="room.occupants.length > 0" class="mt-3">
-              <summary
-                class="cursor-pointer text-sm font-medium text-gray-600 dark:text-gray-300"
-              >
-                Occupants ({{ room.occupants.length }})
-              </summary>
-              <div class="mt-2 overflow-x-auto">
-                <table
-                  class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
-                >
-                  <thead>
-                    <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
-                      <th class="px-3 py-2 font-medium">Name</th>
-                      <th class="px-3 py-2 font-medium">Type</th>
-                      <th class="px-3 py-2 font-medium">Age</th>
-                      <th class="px-3 py-2 font-medium">Gender</th>
-                      <th class="px-3 py-2 font-medium">Status</th>
-                      <th class="px-3 py-2"><span class="sr-only">Remove</span></th>
-                    </tr>
-                  </thead>
-                  <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                    <tr v-for="occupant in room.occupants" :key="occupant.allocation_id">
-                      <td class="px-3 py-2">{{ occupant.name }}</td>
-                      <td class="px-3 py-2">
-                        {{ personCategoryLabel(occupant) }}
-                      </td>
-                      <td class="px-3 py-2">{{ ageWithYears(occupant) }}</td>
-                      <td class="px-3 py-2">
-                        {{ occupant.gender ? genderLabel(occupant.gender) : '—' }}
-                      </td>
-                      <td class="px-3 py-2">{{ occupant.registration_status }}</td>
-                      <td class="px-3 py-2 text-right">
-                        <div class="flex items-center justify-end gap-1">
-                          <USelect
-                            :model-value="''"
-                            :items="roomMoveOptions(room, occupant)"
-                            placeholder="Move to…"
-                            size="xs"
-                            class="w-36"
-                            :aria-label="`Move ${occupant.name} to another room`"
-                            @update:model-value="
-                              moveOccupant(occupant.allocation_id, String($event))
-                            "
-                          />
-                          <UButton
-                            size="xs"
-                            color="neutral"
-                            variant="ghost"
-                            label="Remove"
-                            @click="removeAllocation(occupant.allocation_id)"
-                          />
-                        </div>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </details>
-          </UCard>
-        </div>
-
-        <div
-          v-else
-          class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800"
-        >
-          <table class="min-w-full text-left text-sm">
-            <thead
-              class="bg-gray-50 text-xs uppercase tracking-wide text-gray-500 dark:bg-gray-900"
-            >
-              <tr>
-                <th class="px-3 py-2.5 font-medium">Room (name + building)</th>
-                <th class="px-3 py-2.5 font-medium">Code</th>
-                <th class="px-3 py-2.5 font-medium">Leader</th>
-                <th class="px-3 py-2.5 font-medium">Capacity / fill</th>
-                <th class="px-3 py-2.5 font-medium">Gender</th>
-                <th class="px-3 py-2.5 font-medium">Age</th>
-                <th class="px-3 py-2.5 font-medium">Dept.</th>
-                <th class="px-3 py-2.5 text-right font-medium">Actions</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-              <tr v-for="room in data.rooms" :key="`table-${room.id}`" class="align-top">
-                <td class="px-3 py-3">
-                  <p class="font-medium">{{ room.name }}</p>
-                  <p class="mt-0.5 text-xs text-gray-500">{{ room.building || '—' }}</p>
-                </td>
-                <td class="px-3 py-3 font-mono text-xs">{{ room.room_code || '—' }}</td>
-                <td class="px-3 py-3">{{ room.leader || '—' }}</td>
-                <td class="min-w-36 px-3 py-3">
-                  <div class="flex items-center justify-between gap-2 text-xs">
-                    <span class="font-medium tabular-nums">
-                      {{ room.allocated_count }} / {{ room.capacity }}
-                    </span>
-                    <span class="text-gray-500">
-                      {{ Math.max(0, room.capacity - room.allocated_count) }} free
-                    </span>
-                  </div>
-                  <div class="mt-1.5 h-1.5 w-full rounded bg-gray-100 dark:bg-gray-800">
-                    <div
-                      class="h-1.5 rounded bg-primary-700"
-                      :style="{ width: `${occupancyPct(room)}%` }"
-                    />
-                  </div>
-                </td>
-                <td class="px-3 py-3">{{ genderLabel(room.gender) }}</td>
-                <td class="px-3 py-3">{{ ageLabel(room.age_group) }}</td>
-                <td class="px-3 py-3">{{ roomDepartmentText(room) }}</td>
-                <td class="px-3 py-3 text-right">
-                  <UButton
-                    size="xs"
-                    color="neutral"
-                    variant="outline"
-                    icon="i-lucide-pencil"
-                    label="Edit room"
-                    @click="openEditRoom(room)"
-                  />
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </template>
-
-      <UCard>
-        <template #header>
-          <div class="flex flex-wrap items-end justify-between gap-3">
+      <div class="grid gap-4 lg:grid-cols-2 lg:items-start">
+        <div class="min-w-0 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 class="text-sm font-semibold">Unallocated registrations</h2>
+              <h2 class="text-base font-semibold">Rooms and allocation</h2>
               <p class="text-xs text-gray-500">
-                {{ data.unallocated.length }} people still need a room. Assign a room
-                manually now — rooms can be allocated before the event, no check-in
-                needed.
+                Match by gender, age group and registration type. Capacity is enforced
+                again on the server.
               </p>
             </div>
-            <UFormField label="Search unallocated by name">
-              <UInput
-                v-model="unallocatedSearch"
-                icon="i-lucide-search"
-                placeholder="Search unallocated…"
-                class="w-64"
-                aria-label="Search unallocated participants"
+            <div class="flex flex-wrap gap-2">
+              <UButton
+                color="neutral"
+                variant="outline"
+                label="Send room details"
+                icon="i-lucide-send"
+                :loading="busy"
+                :disabled="data.summary.allocated === 0"
+                @click="notifyRooms()"
               />
-            </UFormField>
+              <UButton label="Add room" icon="i-lucide-plus" @click="openCreateRoom()" />
+            </div>
           </div>
-        </template>
-        <p v-if="data.unallocated.length === 0" class="text-sm text-gray-500">
-          Everyone is allocated.
-        </p>
-        <p v-else-if="filteredUnallocated.length === 0" class="text-sm text-gray-500">
-          No unallocated participant matches “{{ unallocatedSearch }}”.
-        </p>
-        <div v-else class="max-h-72 overflow-y-auto">
-          <ul class="space-y-1">
-            <li
-              v-for="person in filteredUnallocated"
-              :key="person.id"
-              class="flex flex-wrap items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-gray-50 dark:hover:bg-gray-900"
-            >
-              <span>
-                <strong>{{ person.name }}</strong>
-                <span class="text-gray-500">
-                  · {{ personCategoryLabel(person) }} ·
-                  {{ ageWithYears(person) }}
-                  <span v-if="person.gender"> · {{ genderLabel(person.gender) }}</span>
-                </span>
-              </span>
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="text-xs text-gray-500">{{
-                  person.email || person.phone || ''
-                }}</span>
-                <USelect
-                  :model-value="''"
-                  :items="roomAssignOptions(person)"
-                  :placeholder="
-                    roomAssignOptions(person).length > 0
-                      ? 'Assign room…'
-                      : 'No matching room'
-                  "
-                  :disabled="roomAssignOptions(person).length === 0 || busy"
+
+          <EmptyState
+            v-if="data.rooms.length === 0"
+            title="No rooms yet"
+            description="Add the first room with its gender, age group, registration type and capacity."
+          >
+            <UButton class="mt-4" label="Add room" @click="openCreateRoom()" />
+          </EmptyState>
+
+          <template v-else>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div
+                class="inline-flex rounded-lg border border-gray-200 bg-white p-1 dark:border-gray-800 dark:bg-gray-900"
+                role="group"
+                aria-label="Room view"
+              >
+                <UButton
                   size="xs"
-                  class="w-44"
-                  :aria-label="`Assign a room to ${person.name}`"
-                  @update:model-value="assignRoomToPerson(person.id, String($event))"
+                  :color="roomView === 'cards' ? 'primary' : 'neutral'"
+                  :variant="roomView === 'cards' ? 'solid' : 'ghost'"
+                  icon="i-lucide-layout-grid"
+                  label="Cards"
+                  @click="roomView = 'cards'"
                 />
-                <p
-                  v-if="roomAssignOptions(person).length === 0"
-                  class="w-full rounded bg-amber-50 px-2 py-1 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                <UButton
+                  size="xs"
+                  :color="roomView === 'table' ? 'primary' : 'neutral'"
+                  :variant="roomView === 'table' ? 'solid' : 'ghost'"
+                  icon="i-lucide-table"
+                  label="Table"
+                  @click="roomView = 'table'"
+                />
+              </div>
+              <UButton label="Add room" icon="i-lucide-plus" @click="openCreateRoom()" />
+            </div>
+
+            <div v-if="roomView === 'cards'" class="space-y-3">
+              <UCard v-for="room in data.rooms" :key="room.id">
+                <div
+                  class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between"
                 >
-                  {{ roomAssignReason(person) }}
+                  <div>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <h3 class="text-base font-semibold">{{ room.name }}</h3>
+                      <UBadge v-if="room.room_code" color="neutral" variant="subtle">
+                        Code {{ room.room_code }}
+                      </UBadge>
+                      <UBadge color="neutral" variant="subtle">
+                        {{ genderLabel(room.gender) }} · {{ ageLabel(room.age_group) }}
+                      </UBadge>
+                      <UBadge color="neutral" variant="subtle">
+                        {{ roomCategoryLabel(room) }}
+                      </UBadge>
+                      <UBadge v-if="room.building" color="neutral" variant="subtle">
+                        {{ room.building }}
+                      </UBadge>
+                      <UBadge
+                        v-for="departmentName in roomDepartmentNames(room)"
+                        :key="departmentName"
+                        color="primary"
+                        variant="subtle"
+                      >
+                        {{ departmentName }}
+                      </UBadge>
+                    </div>
+                    <p class="mt-1 text-sm text-gray-500">
+                      {{ room.allocated_count }} of {{ room.capacity }} beds allocated ·
+                      {{ room.checked_in_count }} checked in
+                      <span v-if="room.leader"> · Leader: {{ room.leader }}</span>
+                    </p>
+                    <div
+                      class="mt-2 h-2 w-full max-w-sm rounded bg-gray-100 dark:bg-gray-800"
+                    >
+                      <div
+                        class="h-2 rounded bg-primary-700"
+                        :style="{ width: `${occupancyPct(room)}%` }"
+                      />
+                    </div>
+                    <p v-if="room.notes" class="mt-2 text-xs text-gray-500">
+                      Guide: {{ room.notes }}
+                    </p>
+                  </div>
+                  <div class="flex flex-wrap gap-2">
+                    <UButton
+                      size="sm"
+                      label="Allocate"
+                      icon="i-lucide-user-plus"
+                      :disabled="
+                        room.allocated_count >= room.capacity || room.status !== 'active'
+                      "
+                      @click="openAllocate(room)"
+                    />
+                    <UButton
+                      size="sm"
+                      color="neutral"
+                      variant="outline"
+                      icon="i-lucide-users"
+                      label="Move selected"
+                      :disabled="room.occupants.length === 0"
+                      @click="openMoveSelected(room)"
+                    />
+                    <UButton
+                      size="sm"
+                      color="neutral"
+                      variant="outline"
+                      icon="i-lucide-move"
+                      label="Move all"
+                      :disabled="
+                        room.occupants.length === 0 ||
+                        moveAllTargetOptions(room).length === 0
+                      "
+                      @click="openMoveAll(room)"
+                    />
+                    <UButton
+                      size="sm"
+                      color="neutral"
+                      variant="outline"
+                      label="Edit"
+                      @click="openEditRoom(room)"
+                    />
+                    <UButton
+                      size="sm"
+                      color="neutral"
+                      variant="ghost"
+                      label="Delete"
+                      :disabled="room.allocated_count > 0"
+                      @click="removeRoom(room)"
+                    />
+                  </div>
+                </div>
+
+                <details v-if="room.occupants.length > 0" class="mt-3">
+                  <summary
+                    class="cursor-pointer text-sm font-medium text-gray-600 dark:text-gray-300"
+                  >
+                    Occupants ({{ room.occupants.length }})
+                  </summary>
+                  <div class="mt-2 overflow-x-auto">
+                    <table
+                      class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
+                    >
+                      <thead>
+                        <tr
+                          class="text-left text-xs uppercase tracking-wide text-gray-500"
+                        >
+                          <th class="px-3 py-2 font-medium">Name</th>
+                          <th class="px-3 py-2 font-medium">Type</th>
+                          <th class="px-3 py-2 font-medium">Age</th>
+                          <th class="px-3 py-2 font-medium">Gender</th>
+                          <th class="px-3 py-2 font-medium">Status</th>
+                          <th class="px-3 py-2"><span class="sr-only">Remove</span></th>
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                        <tr
+                          v-for="occupant in room.occupants"
+                          :key="occupant.allocation_id"
+                        >
+                          <td class="px-3 py-2">{{ occupant.name }}</td>
+                          <td class="px-3 py-2">
+                            {{ personCategoryLabel(occupant) }}
+                          </td>
+                          <td class="px-3 py-2">{{ ageWithYears(occupant) }}</td>
+                          <td class="px-3 py-2">
+                            {{ occupant.gender ? genderLabel(occupant.gender) : '—' }}
+                          </td>
+                          <td class="px-3 py-2">{{ occupant.registration_status }}</td>
+                          <td class="px-3 py-2 text-right">
+                            <div class="flex items-center justify-end gap-1">
+                              <USelect
+                                :model-value="''"
+                                :items="roomMoveOptions(room, occupant)"
+                                placeholder="Move to…"
+                                size="xs"
+                                class="w-36"
+                                :aria-label="`Move ${occupant.name} to another room`"
+                                @update:model-value="
+                                  moveOccupant(occupant.allocation_id, String($event))
+                                "
+                              />
+                              <UButton
+                                size="xs"
+                                color="neutral"
+                                variant="ghost"
+                                label="Remove"
+                                @click="removeAllocation(occupant.allocation_id)"
+                              />
+                            </div>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
+              </UCard>
+            </div>
+
+            <div
+              v-else
+              class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800"
+            >
+              <table class="min-w-full text-left text-sm">
+                <thead
+                  class="bg-gray-50 text-xs uppercase tracking-wide text-gray-500 dark:bg-gray-900"
+                >
+                  <tr>
+                    <th class="px-3 py-2.5 font-medium">Room (name + building)</th>
+                    <th class="px-3 py-2.5 font-medium">Code</th>
+                    <th class="px-3 py-2.5 font-medium">Leader</th>
+                    <th class="px-3 py-2.5 font-medium">Capacity / fill</th>
+                    <th class="px-3 py-2.5 font-medium">Gender</th>
+                    <th class="px-3 py-2.5 font-medium">Age</th>
+                    <th class="px-3 py-2.5 font-medium">Dept.</th>
+                    <th class="px-3 py-2.5 text-right font-medium">Actions</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                  <tr
+                    v-for="room in data.rooms"
+                    :key="`table-${room.id}`"
+                    class="align-top"
+                  >
+                    <td class="px-3 py-3">
+                      <p class="font-medium">{{ room.name }}</p>
+                      <p class="mt-0.5 text-xs text-gray-500">
+                        {{ room.building || '—' }}
+                      </p>
+                    </td>
+                    <td class="px-3 py-3 font-mono text-xs">
+                      {{ room.room_code || '—' }}
+                    </td>
+                    <td class="px-3 py-3">{{ room.leader || '—' }}</td>
+                    <td class="min-w-36 px-3 py-3">
+                      <div class="flex items-center justify-between gap-2 text-xs">
+                        <span class="font-medium tabular-nums">
+                          {{ room.allocated_count }} / {{ room.capacity }}
+                        </span>
+                        <span class="text-gray-500">
+                          {{ Math.max(0, room.capacity - room.allocated_count) }} free
+                        </span>
+                      </div>
+                      <div
+                        class="mt-1.5 h-1.5 w-full rounded bg-gray-100 dark:bg-gray-800"
+                      >
+                        <div
+                          class="h-1.5 rounded bg-primary-700"
+                          :style="{ width: `${occupancyPct(room)}%` }"
+                        />
+                      </div>
+                    </td>
+                    <td class="px-3 py-3">{{ genderLabel(room.gender) }}</td>
+                    <td class="px-3 py-3">{{ ageLabel(room.age_group) }}</td>
+                    <td class="px-3 py-3">{{ roomDepartmentText(room) }}</td>
+                    <td class="px-3 py-3 text-right">
+                      <UButton
+                        size="xs"
+                        color="neutral"
+                        variant="outline"
+                        icon="i-lucide-pencil"
+                        label="Edit room"
+                        @click="openEditRoom(room)"
+                      />
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </template>
+        </div>
+
+        <UCard class="min-w-0">
+          <template #header>
+            <div class="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h2 class="text-sm font-semibold">Unallocated registrations</h2>
+                <p class="text-xs text-gray-500">
+                  {{ data.unallocated.length }} people still need a room. Assign a room
+                  manually now — rooms can be allocated before the event, no check-in
+                  needed.
                 </p>
               </div>
-            </li>
-          </ul>
-        </div>
-      </UCard>
+              <UFormField label="Search unallocated by name">
+                <UInput
+                  v-model="unallocatedSearch"
+                  icon="i-lucide-search"
+                  placeholder="Search unallocated…"
+                  class="w-64"
+                  aria-label="Search unallocated participants"
+                />
+              </UFormField>
+            </div>
+          </template>
+          <p v-if="data.unallocated.length === 0" class="text-sm text-gray-500">
+            Everyone is allocated.
+          </p>
+          <p v-else-if="filteredUnallocated.length === 0" class="text-sm text-gray-500">
+            No unallocated participant matches “{{ unallocatedSearch }}”.
+          </p>
+          <div v-else class="max-h-72 overflow-y-auto">
+            <ul class="space-y-1">
+              <li
+                v-for="person in filteredUnallocated"
+                :key="person.id"
+                class="flex flex-wrap items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-gray-50 dark:hover:bg-gray-900"
+              >
+                <span>
+                  <strong>{{ person.name }}</strong>
+                  <span class="text-gray-500">
+                    · {{ personCategoryLabel(person) }} ·
+                    {{ ageWithYears(person) }}
+                    <span v-if="person.gender"> · {{ genderLabel(person.gender) }}</span>
+                  </span>
+                </span>
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-xs text-gray-500">{{
+                    person.email || person.phone || ''
+                  }}</span>
+                  <USelect
+                    :model-value="''"
+                    :items="roomAssignOptions(person)"
+                    :placeholder="
+                      roomAssignOptions(person).length > 0
+                        ? 'Assign room…'
+                        : 'No matching room'
+                    "
+                    :disabled="roomAssignOptions(person).length === 0 || busy"
+                    size="xs"
+                    class="w-44"
+                    :aria-label="`Assign a room to ${person.name}`"
+                    @update:model-value="assignRoomToPerson(person.id, String($event))"
+                  />
+                  <p
+                    v-if="roomAssignOptions(person).length === 0"
+                    class="w-full rounded bg-amber-50 px-2 py-1 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                  >
+                    {{ roomAssignReason(person) }}
+                  </p>
+                </div>
+              </li>
+            </ul>
+          </div>
+        </UCard>
+      </div>
     </template>
 
     <!-- Room form -->
