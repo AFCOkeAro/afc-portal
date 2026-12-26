@@ -1,6 +1,6 @@
 import type { H3Event } from 'h3'
 import { directusFetch } from './directus'
-import { can, findScopedItem, type PortalScope } from './portal'
+import { can, type PortalScope } from './portal'
 
 /**
  * Event collaborators (AFC-880): per-event delegation with per-area grants.
@@ -170,6 +170,12 @@ export async function collaboratorHasArea(
  * Require one collaborator area WITABLE on an event, unless the caller's
  * role already grants the fallback action. Read-only collaborators are
  * refused with organiser_area_read_only.
+ *
+ * The collaborator row is checked before any caller-scoped event read:
+ * member-only organisers have no staff role and can fail a role-scoped
+ * Directus events read, which previously made their granted area
+ * unreachable. The collaborator lookup itself is read with the server token
+ * after the session identifiers are resolved and still fails closed.
  */
 export async function requireEventArea(
   event: H3Event,
@@ -179,15 +185,6 @@ export async function requireEventArea(
   fallback: { collection: string; action: 'create' | 'read' | 'update' | 'delete' },
 ): Promise<void> {
   if (can(scope, fallback.collection, fallback.action)) return
-  try {
-    await findScopedItem(event, scope, 'events', eventId, { fields: ['id'] })
-  } catch {
-    throw createError({
-      statusCode: 403,
-      statusMessage: `Your role cannot change ${area} on this event`,
-      data: { code: 'forbidden', area },
-    })
-  }
   const access = await collaboratorAccess(event, scope, eventId)
   if (!access.areas.includes(area)) {
     throw createError({

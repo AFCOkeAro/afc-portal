@@ -8,7 +8,7 @@ import {
   requireCan,
   type PortalScope,
 } from './portal'
-import { requireEventArea } from './event-access'
+import { collaboratorHasArea, requireEventArea } from './event-access'
 import {
   eligibilityIssuesForRoom,
   eventEligibilityDate,
@@ -199,10 +199,15 @@ export async function loadAccommodation(
     })
   }
 
-  // Read the event through the server token but keep the caller's scope
-  // predicate. A role's event read policy may not list newer columns such as
-  // is_residential; using the caller token here made the whole Accommodation
-  // tab fail with "Directus request to /items/events failed".
+  // Read the event through the server token. Staff keep their scope
+  // predicate; a granted event organiser may sit outside their branch hints
+  // and is authorized by the collaborator gate above.
+  const organiserAssigned = await collaboratorHasArea(
+    event,
+    scope,
+    eventId,
+    'registration',
+  )
   const eventRow = await findScopedItem<{
     id: string
     title: string
@@ -210,7 +215,7 @@ export async function loadAccommodation(
     start_at?: string | null
   }>(event, { ...scope, token }, 'events', eventId, {
     fields: ['id', 'title', 'is_residential', 'start_at'],
-    scope: eventScopeFilter(scope),
+    scope: organiserAssigned ? {} : eventScopeFilter(scope),
   })
   const referenceDate =
     typeof eventRow.start_at === 'string' && !Number.isNaN(Date.parse(eventRow.start_at))
@@ -264,7 +269,7 @@ export async function loadAccommodation(
       ],
       sort: 'registrant_last_name,registrant_first_name',
     }),
-    listItems<{ id: string; name: string }>(event, scope, 'departments', {
+    listItems<{ id: string; name: string }>(event, { ...scope, token }, 'departments', {
       fields: ['id', 'name'],
       limit: -1,
     }).catch(() => ({ data: [], meta: { total: 0, page: 1, limit: 0 } })),
