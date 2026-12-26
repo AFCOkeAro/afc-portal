@@ -98,10 +98,31 @@ const codeStyle = computed(() => ({
   width: `${qrSizeMm.value}mm`,
   fontSize: `${Math.max(1.4, Math.min(2, qrSizeMm.value / 10))}mm`,
 }))
+const nameBox = computed(() => {
+  const width = widthMm.value
+  const configuredX = Math.max(0, Number(props.nameX) || 0)
+  const nameY = Math.max(0, Number(props.nameY) || 0)
+  const qrX = Math.max(0, Number(props.qrX) || 0)
+  const qrY = Math.max(0, Number(props.qrY) || 0)
+  const qrRight = qrX + qrSizeMm.value
+  const qrBottom = qrY + qrSizeMm.value
+  // A name block starting inside the QR band must sit to the right of the
+  // QR artwork; wrapping then keeps every line inside the label and clear of
+  // the QR code instead of overprinting into it.
+  const x =
+    props.showQr && props.ticketCode && nameY < qrBottom && configuredX < qrRight + 1
+      ? qrRight + 1
+      : configuredX
+  return {
+    x,
+    y: nameY,
+    width: Math.max(8, width - x - 1.5),
+  }
+})
 const nameStyle = computed(() => ({
-  left: `${Math.max(0, Number(props.nameX) || 0)}mm`,
-  top: `${Math.max(0, Number(props.nameY) || 0)}mm`,
-  width: `${Math.max(8, widthMm.value - Math.max(0, Number(props.nameX) || 0) - 1.5)}mm`,
+  left: `${nameBox.value.x}mm`,
+  top: `${nameBox.value.y}mm`,
+  width: `${nameBox.value.width}mm`,
   fontSize: `${fontMm.value}mm`,
   fontFamily: fontFamilyCss.value,
   fontWeight: props.nameBold ? 700 : 400,
@@ -236,6 +257,7 @@ const renderedExtraLines = computed(() =>
   margin: 0;
   line-height: 1.08;
   word-break: break-word;
+  overflow-wrap: anywhere;
 }
 .badge-layout__detail {
   margin: 0.8mm 0 0;
@@ -243,6 +265,7 @@ const renderedExtraLines = computed(() =>
   font-weight: 600;
   line-height: 1.15;
   word-break: break-word;
+  overflow-wrap: anywhere;
 }
 .badge-layout__extra {
   position: absolute;
