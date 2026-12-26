@@ -88,7 +88,7 @@ describe('Speaker registration link: guests and assistants', () => {
     assert.match(route, /source: 'speaker_guest'/)
     assert.match(
       route,
-      /if \(registrationRole === 'speaker'\) \{\s*await directusFetch\(event, '\/items\/event_speakers'/,
+      /if \(registrationRole === 'speaker'\) \{[\s\S]*?\/items\/event_speakers/,
     )
     assert.match(route, /findExistingSpeakerRegistration/)
     assert.match(route, /registration_role: registrationRole/)

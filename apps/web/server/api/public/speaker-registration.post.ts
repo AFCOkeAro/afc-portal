@@ -1,6 +1,6 @@
 import { createError, defineEventHandler, readBody, setHeader } from 'h3'
 import { createHash } from 'node:crypto'
-import { normalizePhoneE164 } from '@afc/shared'
+import { normalizeEmail, normalizePhoneDigits, normalizePhoneE164 } from '@afc/shared'
 import { directusFetch } from '../../utils/directus'
 import {
   resolveTicketWhatsappRecipient,
@@ -53,13 +53,17 @@ function splitName(full: string): { first: string; last: string } {
 /**
  * POST /api/public/speaker-registration — private speaker/guest sign-up.
  *
- * A speaker or guest is not a member: this route never writes `people` and
- * never asks for the membership form. A speaker writes one event_registrations
- * row with `person = NULL` and `source = 'speaker'`, then one event_speakers
- * row carrying the contact facts and the pending status the programme team
- * moves to booked. A guest/assistant writes only an event_registrations row
- * with participant_category `guest` and source `speaker_guest`; a speaker may
- * also add one companion guest/assistant in the same submit.
+ * A speaker or guest never creates a People record here: if the submitted
+ * name + contact uniquely match an existing directory person, both the event
+ * registration and speaker booking link that profile instead of creating a
+ * duplicate external identity. An existing non-cancelled event registration
+ * for that person is reused and moved to speaker/guest rather than booking
+ * the same person twice. Unmatched speakers stay external (person NULL,
+ * source 'speaker') with one event_speakers row carrying contact facts and
+ * the pending status the programme team moves to booked. A guest/assistant
+ * writes an event_registrations row with participant_category `guest` and
+ * source `speaker_guest`; a speaker may also add one companion guest in the
+ * same submit.
  *
  * The link token is verified against the event id before any write. The body
  * is projected onto an explicit allowlist; no other field can be set.
@@ -228,9 +232,19 @@ export default defineEventHandler(async (event) => {
     })
   }
 
+  // Resolve an existing directory person before any write: a speaker who is
+  // already in People is linked to that profile rather than left external.
+  const registrationSource = registrationRole === 'guest' ? 'speaker_guest' : 'speaker'
+  const personId = await resolveExistingSpeakerPerson(
+    event,
+    serverToken,
+    name,
+    email,
+    phone,
+  )
+
   // One registration per contact per role per event. A repeat submit returns
   // the existing row instead of creating a second speaker/guest or ticket.
-  const registrationSource = registrationRole === 'guest' ? 'speaker_guest' : 'speaker'
   const existing = await findExistingSpeakerRegistration(
     event,
     serverToken,
@@ -240,6 +254,13 @@ export default defineEventHandler(async (event) => {
     phone,
   )
   if (existing) {
+    if (personId && existing.person !== personId) {
+      await directusFetch(event, `/items/event_registrations/${existing.id}`, {
+        method: 'PATCH',
+        accessToken: serverToken,
+        body: { person: personId, gender: sex },
+      }).catch(() => null)
+    }
     return {
       data: {
         registered: true,
@@ -253,34 +274,29 @@ export default defineEventHandler(async (event) => {
   }
 
   const names = splitName(name)
-  const baseRegistration = {
-    event: row.id,
-    person: null,
-    registrant_first_name: names.first,
-    registrant_last_name: names.last,
+  const registration = await saveSpeakerRegistration(event, serverToken, {
+    eventId: row.id,
+    branchId: row.branch ?? null,
+    fullName: name,
     email,
     phone,
-    branch: row.branch ?? null,
-    registration_status: 'confirmed',
-  }
-  const created = await directusFetch<{
-    data: { id: string; ticket_code: string | null }
-  }>(event, '/items/event_registrations', {
-    method: 'POST',
-    accessToken: serverToken,
-    body:
-      registrationRole === 'guest'
-        ? {
-            ...baseRegistration,
-            participant_category: 'guest',
-            source: 'speaker_guest',
-          }
-        : {
-            ...baseRegistration,
-            participant_category: 'speaker',
-            source: 'speaker',
-          },
+    sex,
+    personId,
+    registrationRole,
   })
+  const created = { data: registration }
+  if (registration.already_registered) {
+    return {
+      data: {
+        registered: true,
+        already_registered: true,
+        registration_role: registrationRole,
+        ticket_code: registration.ticket_code,
+        guest: null,
+        whatsapp: null,
+      },
+    }
+  }
 
   let zone: string | null = null
   if (row.branch) {
@@ -296,22 +312,38 @@ export default defineEventHandler(async (event) => {
   }
 
   if (registrationRole === 'speaker') {
-    await directusFetch(event, '/items/event_speakers', {
-      method: 'POST',
-      accessToken: serverToken,
-      body: {
-        event: row.id,
-        branch: row.branch ?? null,
-        zone,
-        person: null,
-        external_name: name,
-        email,
-        phone,
-        sex,
-        status: 'pending',
-        registration: created.data.id,
-      },
-    })
+    const existingBooking = personId
+      ? await findSpeakerBookingForPerson(event, serverToken, row.id, personId)
+      : null
+    if (existingBooking) {
+      await directusFetch(event, `/items/event_speakers/${existingBooking.id}`, {
+        method: 'PATCH',
+        accessToken: serverToken,
+        body: {
+          email,
+          phone,
+          sex,
+          registration: created.data.id,
+        },
+      })
+    } else {
+      await directusFetch(event, '/items/event_speakers', {
+        method: 'POST',
+        accessToken: serverToken,
+        body: {
+          event: row.id,
+          branch: row.branch ?? null,
+          zone,
+          person: personId,
+          external_name: personId ? null : name,
+          email,
+          phone,
+          sex,
+          status: 'pending',
+          registration: created.data.id,
+        },
+      })
+    }
   }
 
   let guest: {
@@ -322,6 +354,13 @@ export default defineEventHandler(async (event) => {
     whatsapp: { outcome: string; reason: string | null } | null
   } | null = null
   if (withGuest) {
+    const guestPersonId = await resolveExistingSpeakerPerson(
+      event,
+      serverToken,
+      guestName,
+      guestEmail,
+      guestPhone ?? '',
+    )
     const existingGuest = await findExistingSpeakerRegistration(
       event,
       serverToken,
@@ -331,6 +370,13 @@ export default defineEventHandler(async (event) => {
       guestPhone ?? '',
     )
     if (existingGuest) {
+      if (guestPersonId && existingGuest.person !== guestPersonId) {
+        await directusFetch(event, `/items/event_registrations/${existingGuest.id}`, {
+          method: 'PATCH',
+          accessToken: serverToken,
+          body: { person: guestPersonId, gender: guestSex },
+        }).catch(() => null)
+      }
       guest = {
         id: existingGuest.id,
         name: guestName,
@@ -339,30 +385,21 @@ export default defineEventHandler(async (event) => {
         whatsapp: null,
       }
     } else {
-      const guestNames = splitName(guestName)
-      const guestCreated = await directusFetch<{
-        data: { id: string; ticket_code: string | null }
-      }>(event, '/items/event_registrations', {
-        method: 'POST',
-        accessToken: serverToken,
-        body: {
-          event: row.id,
-          person: null,
-          registrant_first_name: guestNames.first,
-          registrant_last_name: guestNames.last,
-          email: guestEmail,
-          phone: guestPhone,
-          branch: row.branch ?? null,
-          registration_status: 'confirmed',
-          participant_category: 'guest',
-          source: 'speaker_guest',
-        },
+      const guestSaved = await saveSpeakerRegistration(event, serverToken, {
+        eventId: row.id,
+        branchId: row.branch ?? null,
+        fullName: guestName,
+        email: guestEmail,
+        phone: guestPhone ?? '',
+        sex: guestSex,
+        personId: guestPersonId,
+        registrationRole: 'guest',
       })
       guest = {
-        id: guestCreated.data.id,
+        id: guestSaved.id,
         name: guestName,
-        ticket_code: guestCreated.data.ticket_code,
-        already_registered: false,
+        ticket_code: guestSaved.ticket_code,
+        already_registered: guestSaved.already_registered,
         whatsapp: null,
       }
     }
@@ -422,6 +459,251 @@ export default defineEventHandler(async (event) => {
   }
 })
 
+interface SpeakerPersonCandidate {
+  id: string
+  first_name: string | null
+  last_name: string | null
+  other_names?: string | null
+  preferred_name?: string | null
+  email: string | null
+  phone: string | null
+  gender?: string | null
+}
+
+interface SpeakerRegistrationRecord {
+  id: string
+  ticket_code: string | null
+  source: string | null
+  registration_status: string | null
+}
+
+interface SavedSpeakerRegistration {
+  id: string
+  ticket_code: string | null
+  already_registered: boolean
+}
+
+function nameTokens(value: unknown): string[] {
+  return String(value ?? '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+}
+
+function speakerNameMatchesPerson(
+  person: SpeakerPersonCandidate,
+  fullName: string,
+): boolean {
+  const wanted = nameTokens(fullName)
+  if (wanted.length === 0) return false
+  const have = new Set(
+    [
+      person.first_name,
+      person.last_name,
+      person.other_names,
+      person.preferred_name,
+    ].flatMap((part) => nameTokens(part)),
+  )
+  return wanted.every((token) => have.has(token))
+}
+
+function speakerContactMatchesPerson(
+  person: SpeakerPersonCandidate,
+  email: string,
+  phone: string,
+): boolean {
+  const wantedEmail = normalizeEmail(email)
+  if (wantedEmail !== '' && normalizeEmail(person.email) === wantedEmail) return true
+  const wantedPhone = normalizePhoneDigits(phone)
+  const personPhone = normalizePhoneDigits(person.phone)
+  return (
+    wantedPhone.length >= 7 &&
+    personPhone.length >= 7 &&
+    wantedPhone.slice(-10) === personPhone.slice(-10)
+  )
+}
+
+/**
+ * Find the one existing directory person whose name tokens and verified
+ * contact match the speaker submission. Shared family contacts can return
+ * several candidates; only a single name+contact match links, so a sibling
+ * is never silently attached to the wrong profile.
+ */
+async function resolveExistingSpeakerPerson(
+  event: Parameters<typeof directusFetch>[0],
+  serverToken: string,
+  fullName: string,
+  email: string,
+  phone: string,
+): Promise<string | null> {
+  const clauses: Record<string, unknown>[] = []
+  if (normalizeEmail(email) !== '') {
+    clauses.push({ email: { _icontains: normalizeEmail(email) } })
+  }
+  const digits = normalizePhoneDigits(phone)
+  if (digits.length >= 7) {
+    clauses.push({ phone: { _icontains: digits.slice(-7) } })
+  }
+  if (clauses.length === 0) return null
+  const response = await directusFetch<{ data: SpeakerPersonCandidate[] }>(
+    event,
+    '/items/people',
+    {
+      accessToken: serverToken,
+      query: {
+        filter: JSON.stringify({ _or: clauses }),
+        fields: 'id,first_name,last_name,other_names,preferred_name,email,phone,gender',
+        limit: 20,
+      },
+    },
+  ).catch(() => ({ data: [] as SpeakerPersonCandidate[] }))
+  const matches = (response.data ?? []).filter(
+    (person) =>
+      speakerNameMatchesPerson(person, fullName) &&
+      speakerContactMatchesPerson(person, email, phone),
+  )
+  return matches.length === 1 ? matches[0]!.id : null
+}
+
+async function findEventRegistrationForPerson(
+  event: Parameters<typeof directusFetch>[0],
+  serverToken: string,
+  eventId: string,
+  personId: string,
+): Promise<SpeakerRegistrationRecord | null> {
+  const response = await directusFetch<{ data: SpeakerRegistrationRecord[] }>(
+    event,
+    '/items/event_registrations',
+    {
+      accessToken: serverToken,
+      query: {
+        filter: {
+          event: { _eq: eventId },
+          person: { _eq: personId },
+          registration_status: { _neq: 'cancelled' },
+        },
+        sort: 'created_at',
+        limit: 1,
+        fields: 'id,ticket_code,source,registration_status',
+      },
+    },
+  ).catch(() => ({ data: [] as SpeakerRegistrationRecord[] }))
+  return response.data?.[0] ?? null
+}
+
+/**
+ * Create or reuse the event seat for a speaker/guest. An existing live
+ * registration (for example, the person already signed up as a participant)
+ * is updated to the speaker/guest category and linked to their People record
+ * instead of creating a second seat for the same event.
+ */
+async function saveSpeakerRegistration(
+  event: Parameters<typeof directusFetch>[0],
+  serverToken: string,
+  input: {
+    eventId: string
+    branchId: string | null
+    fullName: string
+    email: string
+    phone: string
+    sex: string
+    personId: string | null
+    registrationRole: 'speaker' | 'guest'
+  },
+): Promise<SavedSpeakerRegistration> {
+  const source = input.registrationRole === 'guest' ? 'speaker_guest' : 'speaker'
+  if (input.personId) {
+    const existing = await findEventRegistrationForPerson(
+      event,
+      serverToken,
+      input.eventId,
+      input.personId,
+    )
+    if (existing) {
+      if (existing.source === source) {
+        return {
+          id: existing.id,
+          ticket_code: existing.ticket_code,
+          already_registered: true,
+        }
+      }
+      await directusFetch(event, `/items/event_registrations/${existing.id}`, {
+        method: 'PATCH',
+        accessToken: serverToken,
+        body: {
+          person: input.personId,
+          gender: input.sex,
+          participant_category: input.registrationRole,
+          source,
+          registration_status:
+            existing.registration_status === 'attended' ? 'attended' : 'confirmed',
+        },
+      })
+      return {
+        id: existing.id,
+        ticket_code: existing.ticket_code,
+        already_registered: false,
+      }
+    }
+  }
+  const names = splitName(input.fullName)
+  const baseRegistration = {
+    event: input.eventId,
+    person: input.personId,
+    gender: input.sex,
+    registrant_first_name: names.first,
+    registrant_last_name: names.last,
+    email: input.email,
+    phone: input.phone,
+    branch: input.branchId,
+    registration_status: 'confirmed',
+  }
+  const created = await directusFetch<{
+    data: { id: string; ticket_code: string | null }
+  }>(event, '/items/event_registrations', {
+    method: 'POST',
+    accessToken: serverToken,
+    body:
+      input.registrationRole === 'guest'
+        ? {
+            ...baseRegistration,
+            participant_category: 'guest',
+            source: 'speaker_guest',
+          }
+        : {
+            ...baseRegistration,
+            participant_category: 'speaker',
+            source: 'speaker',
+          },
+  })
+  return {
+    id: created.data.id,
+    ticket_code: created.data.ticket_code,
+    already_registered: false,
+  }
+}
+
+async function findSpeakerBookingForPerson(
+  event: Parameters<typeof directusFetch>[0],
+  serverToken: string,
+  eventId: string,
+  personId: string,
+): Promise<{ id: string } | null> {
+  const response = await directusFetch<{ data: Array<{ id: string }> }>(
+    event,
+    '/items/event_speakers',
+    {
+      accessToken: serverToken,
+      query: {
+        filter: { event: { _eq: eventId }, person: { _eq: personId } },
+        fields: 'id',
+        limit: 1,
+      },
+    },
+  ).catch(() => ({ data: [] as Array<{ id: string }> }))
+  return response.data?.[0] ?? null
+}
+
 async function findExistingSpeakerRegistration(
   event: Parameters<typeof directusFetch>[0],
   serverToken: string,
@@ -429,9 +711,13 @@ async function findExistingSpeakerRegistration(
   source: string,
   email: string,
   phone: string,
-): Promise<{ id: string; ticket_code: string | null } | null> {
+): Promise<{
+  id: string
+  ticket_code: string | null
+  person: string | null
+} | null> {
   const response = await directusFetch<{
-    data: Array<{ id: string; ticket_code: string | null }>
+    data: Array<{ id: string; ticket_code: string | null; person: string | null }>
   }>(event, '/items/event_registrations', {
     accessToken: serverToken,
     query: {
@@ -441,7 +727,7 @@ async function findExistingSpeakerRegistration(
         _or: [{ email: { _eq: email } }, { phone: { _eq: phone } }],
       },
       limit: 1,
-      fields: 'id,ticket_code',
+      fields: 'id,ticket_code,person',
     },
   })
   return response.data?.[0] ?? null
