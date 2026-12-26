@@ -1074,6 +1074,7 @@ function afc_handle_ystc_register() {
 		'event'                    => $event_id,
 		'registrant_first_name'    => $first,
 		'registrant_last_name'     => $last,
+		'gender'                   => $gender,
 		'email'                    => $email,
 		'phone'                    => $phone,
 		'date_of_birth'            => $dob,
