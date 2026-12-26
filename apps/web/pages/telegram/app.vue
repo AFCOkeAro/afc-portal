@@ -501,7 +501,19 @@ interface MiniScannerBadgePrint {
   held_for_room?: boolean
   error?: string
 }
+interface MiniScannerRoom {
+  id: string
+  name: string
+  room_code?: string | null
+  building?: string | null
+  capacity?: number | null
+  allocated_count?: number | null
+  free_beds?: number | null
+  gender?: string | null
+  age_group?: string | null
+}
 interface MiniScannerResult {
+  registration?: string
   attendee_name: string
   ticket_code: string | null
   result: string
@@ -509,7 +521,12 @@ interface MiniScannerResult {
   scanned_at: string
   scanned_by_name: string
   accommodation_needed?: boolean | null
-  room?: { name?: string; room_code?: string | null } | null
+  room?: {
+    id?: string
+    name?: string
+    room_code?: string | null
+    building?: string | null
+  } | null
   auto_allocated?: boolean
   room_allocation_message?: string | null
   badge_print?: MiniScannerBadgePrint | null
@@ -542,8 +559,13 @@ const scannerEvents = ref<MiniScannerEvent[]>([])
 const scannerEventId = ref('')
 const scannerSessions = ref<MiniScannerSession[]>([])
 const scannerSessionId = ref('')
+const scannerRooms = ref<MiniScannerRoom[]>([])
+const scannerRoomId = ref('')
 const scannerScans = ref<MiniScannerScan[]>([])
 const scannerBusy = ref(false)
+const scannerActionBusy = ref(false)
+const scannerActionMessage = ref('')
+const scannerActionError = ref('')
 const scannerResult = ref<MiniScannerResult | null>(null)
 const scannerPending = ref<MiniScannerPending | null>(null)
 const scannerTicket = ref('')
@@ -569,6 +591,7 @@ async function loadBadgeScanner(): Promise<void> {
         events: MiniScannerEvent[]
         scans: MiniScannerScan[]
         sessions?: MiniScannerSession[]
+        rooms?: MiniScannerRoom[]
       }
     }>
     let res = await fetcher('/api/telegram/mini/badge-scanner', {
@@ -590,12 +613,34 @@ async function loadBadgeScanner(): Promise<void> {
     }
     scannerScans.value = res.data.scans ?? []
     scannerSessions.value = res.data.sessions ?? []
+    scannerRooms.value = res.data.rooms ?? []
+    if (
+      scannerRoomId.value &&
+      !scannerRooms.value.some((room) => room.id === scannerRoomId.value)
+    ) {
+      scannerRoomId.value = ''
+    }
     restoreScannerSessionLock()
   } catch (cause) {
     scannerError.value = submitErrorText(cause)
   } finally {
     scannerLoading.value = false
   }
+}
+
+function changeScannerEvent(): void {
+  scannerActionMessage.value = ''
+  scannerActionError.value = ''
+  scannerRoomId.value = ''
+  scannerResult.value = null
+  void loadBadgeScanner()
+}
+
+function scannerRoomLabel(room: MiniScannerRoom): string {
+  const code = room.room_code ? ` (${room.room_code})` : ''
+  const building = room.building ? ` · ${room.building}` : ''
+  const free = typeof room.free_beds === 'number' ? ` — ${room.free_beds} free` : ''
+  return `${room.name}${code}${building}${free}`
 }
 
 function scannerSessionLockKey(eventId: string): string {
@@ -667,6 +712,9 @@ async function submitBadgeScan(
   scannerBusy.value = true
   scannerError.value = ''
   scannerResult.value = null
+  scannerActionMessage.value = ''
+  scannerActionError.value = ''
+  scannerRoomId.value = ''
   const postScan = (
     body: Record<string, unknown>,
   ): Promise<{
@@ -744,6 +792,105 @@ async function answerScannerAccommodation(needed: boolean): Promise<void> {
 function cancelScannerAccommodation(): void {
   scannerPending.value = null
   scannerError.value = ''
+}
+
+async function reprintScannerBadge(): Promise<void> {
+  const result = scannerResult.value
+  if (!result?.registration || scannerActionBusy.value) return
+  scannerActionBusy.value = true
+  scannerActionMessage.value = ''
+  scannerActionError.value = ''
+  try {
+    const response = await (
+      $fetch as unknown as (
+        url: string,
+        options: {
+          method: 'POST'
+          headers: Record<string, string>
+          body: Record<string, unknown>
+        },
+      ) => Promise<{
+        data: {
+          message?: string
+          status?: string | null
+          duplicate?: boolean
+        }
+      }>
+    )('/api/telegram/mini/badge-scanner/reprint', {
+      method: 'POST',
+      headers: miniHeaders.value,
+      body: {
+        event: scannerEventId.value,
+        registration_id: result.registration,
+      },
+    })
+    const message =
+      response.data?.message ??
+      (response.data?.duplicate
+        ? `Badge already ${response.data?.status ?? 'queued'} in the print queue.`
+        : 'Badge queued for reprint.')
+    await loadBadgeScanner()
+    scannerActionMessage.value = message
+  } catch (cause) {
+    scannerActionError.value = submitErrorText(cause)
+  } finally {
+    scannerActionBusy.value = false
+  }
+}
+
+async function allocateScannerRoom(): Promise<void> {
+  const result = scannerResult.value
+  const roomId = scannerRoomId.value
+  if (!result?.registration || !roomId || scannerActionBusy.value) return
+  scannerActionBusy.value = true
+  scannerActionMessage.value = ''
+  scannerActionError.value = ''
+  try {
+    const response = await (
+      $fetch as unknown as (
+        url: string,
+        options: {
+          method: 'POST'
+          headers: Record<string, string>
+          body: Record<string, unknown>
+        },
+      ) => Promise<{
+        data: {
+          message?: string
+          room?: {
+            id: string
+            name: string
+            room_code?: string | null
+            building?: string | null
+          }
+        }
+      }>
+    )('/api/telegram/mini/badge-scanner/room', {
+      method: 'POST',
+      headers: miniHeaders.value,
+      body: {
+        event: scannerEventId.value,
+        registration_id: result.registration,
+        room_id: roomId,
+      },
+    })
+    if (response.data?.room && scannerResult.value) {
+      scannerResult.value = {
+        ...scannerResult.value,
+        room: response.data.room,
+        auto_allocated: false,
+        room_allocation_message: null,
+      }
+    }
+    const message = response.data?.message ?? 'Room allocation updated.'
+    await loadBadgeScanner()
+    scannerActionMessage.value = message
+    scannerRoomId.value = ''
+  } catch (cause) {
+    scannerActionError.value = submitErrorText(cause)
+  } finally {
+    scannerActionBusy.value = false
+  }
 }
 
 function scannerBadgePrintMessage(print: MiniScannerBadgePrint): string {
@@ -7319,7 +7466,7 @@ onMounted(async () => {
                     v-model="scannerEventId"
                     :class="inputClass"
                     class="mt-1"
-                    @change="loadBadgeScanner()"
+                    @change="changeScannerEvent()"
                   >
                     <option v-if="scannerEvents.length === 0" value="">
                       No events in your scope
@@ -7535,6 +7682,61 @@ onMounted(async () => {
                   {{ formatDateTime(scannerResult.scanned_at) }}
                 </p>
                 <p class="text-xs">Scanned by {{ scannerResult.scanned_by_name }}</p>
+                <div
+                  v-if="scannerResult.registration"
+                  class="mt-3 space-y-2 border-t border-green-200 pt-3 dark:border-green-900"
+                >
+                  <div class="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      class="min-h-10 rounded-lg border border-green-700/30 bg-white px-3 text-xs font-semibold text-green-900 disabled:opacity-60 dark:bg-green-950/40 dark:text-green-100"
+                      :disabled="scannerActionBusy"
+                      @click="reprintScannerBadge()"
+                    >
+                      {{ scannerActionBusy ? 'Working…' : 'Reprint badge' }}
+                    </button>
+                  </div>
+                  <div
+                    v-if="scannerRooms.length > 0"
+                    class="flex flex-wrap items-center gap-2"
+                  >
+                    <select
+                      v-model="scannerRoomId"
+                      :class="inputClass"
+                      class="min-w-[12rem] flex-1"
+                      aria-label="Choose room for this attendee"
+                    >
+                      <option value="">Choose room…</option>
+                      <option
+                        v-for="room in scannerRooms"
+                        :key="room.id"
+                        :value="room.id"
+                      >
+                        {{ scannerRoomLabel(room) }}
+                      </option>
+                    </select>
+                    <button
+                      type="button"
+                      class="min-h-10 rounded-lg bg-green-800 px-3 text-xs font-semibold text-white disabled:opacity-60"
+                      :disabled="!scannerRoomId || scannerActionBusy"
+                      @click="allocateScannerRoom()"
+                    >
+                      {{ scannerResult.room ? 'Change room' : 'Allocate room' }}
+                    </button>
+                  </div>
+                  <p
+                    v-if="scannerActionError"
+                    class="text-xs font-medium text-red-700 dark:text-red-300"
+                  >
+                    {{ scannerActionError }}
+                  </p>
+                  <p
+                    v-if="scannerActionMessage"
+                    class="text-xs font-medium text-green-900 dark:text-green-100"
+                  >
+                    {{ scannerActionMessage }}
+                  </p>
+                </div>
               </div>
               <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
                 <h2 class="text-sm font-semibold">Recent scans</h2>

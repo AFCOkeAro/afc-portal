@@ -129,6 +129,7 @@ const checkinBadge = ref<{
   at: string
 } | null>(null)
 const queueingBadge = ref(false)
+const undoingDeskCheckin = ref(false)
 const queueBadgeMessage = ref('')
 const queueBadgeError = ref(false)
 const checkinBadgeUrl = computed(() => {
@@ -2416,6 +2417,13 @@ function registrationMenuItems(registration: RegistrationRow) {
                 void printRegistrationBadge(registration)
               },
             },
+            {
+              label: 'Undo check-in',
+              icon: 'i-lucide-undo-2',
+              onSelect: () => {
+                void undoCheckIn(registration)
+              },
+            },
             ...(registration.accommodation_needed === true
               ? [
                   {
@@ -2597,6 +2605,68 @@ async function manualCheckIn(registration: RegistrationRow): Promise<void> {
       cause instanceof ApiRequestError ? cause.message : 'Could not check in that person.'
   } finally {
     checkingInRegistrationId.value = null
+  }
+}
+
+async function undoCheckIn(registration: RegistrationRow): Promise<void> {
+  if (!canUpdateRegistrations.value || checkingInRegistrationId.value) return
+  const displayName =
+    registration.person_name ??
+    `${registration.registrant_first_name ?? ''} ${registration.registrant_last_name ?? ''}`.trim()
+  if (
+    typeof window !== 'undefined' &&
+    !window.confirm(
+      `Undo check-in for ${displayName || 'this registrant'}? They will return to Confirmed and their check-in details will be cleared.`,
+    )
+  ) {
+    return
+  }
+  checkingInRegistrationId.value = registration.id
+  registrationActionMessage.value = ''
+  registrationActionError.value = ''
+  try {
+    await api.post(`/api/events/${id}/check-in/undo`, {
+      registration_id: registration.id,
+    })
+    registrationActionMessage.value = `Check-in undone for ${displayName || 'Registrant'} — status restored to Confirmed.`
+    await Promise.all([refresh(), loadRollups()])
+  } catch (cause) {
+    registrationActionError.value =
+      cause instanceof ApiRequestError ? cause.message : 'Could not undo that check-in.'
+  } finally {
+    checkingInRegistrationId.value = null
+  }
+}
+
+async function undoDeskCheckIn(): Promise<void> {
+  const badge = checkinBadge.value
+  if (!badge?.registrationId || undoingDeskCheckin.value) return
+  if (
+    typeof window !== 'undefined' &&
+    !window.confirm(
+      `Undo check-in for ${badge.name || 'this registrant'}? They will return to Confirmed and their check-in details will be cleared.`,
+    )
+  ) {
+    return
+  }
+  undoingDeskCheckin.value = true
+  checkinMessage.value = ''
+  checkinIsError.value = false
+  queueBadgeMessage.value = ''
+  queueBadgeError.value = false
+  try {
+    await api.post(`/api/events/${id}/check-in/undo`, {
+      registration_id: badge.registrationId,
+    })
+    checkinBadge.value = null
+    checkinMessage.value = `Check-in undone for ${badge.name || 'Registrant'} — status restored to Confirmed.`
+    await Promise.all([refresh(), loadRollups()])
+  } catch (cause) {
+    checkinIsError.value = true
+    checkinMessage.value =
+      cause instanceof ApiRequestError ? cause.message : 'Could not undo that check-in.'
+  } finally {
+    undoingDeskCheckin.value = false
   }
 }
 
@@ -6093,6 +6163,16 @@ watch(
                     :loading="queueingRegistrationId === registration.id"
                     @click="printRegistrationBadge(registration)"
                   />
+                  <UButton
+                    v-if="registration.registration_status === 'attended'"
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-undo-2"
+                    label="Undo check-in"
+                    :loading="checkingInRegistrationId === registration.id"
+                    @click="undoCheckIn(registration)"
+                  />
                   <UDropdownMenu
                     :items="registrationMenuItems(registration)"
                     :content="{ align: 'end' }"
@@ -6315,6 +6395,16 @@ watch(
                           label="Print badge"
                           :loading="queueingRegistrationId === registration.id"
                           @click="printRegistrationBadge(registration)"
+                        />
+                        <UButton
+                          v-if="registration.registration_status === 'attended'"
+                          size="xs"
+                          color="neutral"
+                          variant="outline"
+                          icon="i-lucide-undo-2"
+                          label="Undo check-in"
+                          :loading="checkingInRegistrationId === registration.id"
+                          @click="undoCheckIn(registration)"
                         />
                         <UDropdownMenu
                           :items="registrationMenuItems(registration)"
@@ -6922,6 +7012,16 @@ watch(
                   label="Queue badge print"
                   :loading="queueingBadge"
                   @click="queueBadgePrint"
+                />
+                <UButton
+                  v-if="checkinBadge.registrationId"
+                  size="sm"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-undo-2"
+                  label="Undo check-in"
+                  :loading="undoingDeskCheckin"
+                  @click="undoDeskCheckIn"
                 />
                 <UButton
                   size="sm"

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import EventDrivePanel from '~/components/EventDrivePanel.vue'
+import EventAccommodationPanel from '~/components/EventAccommodationPanel.vue'
 import { EXPENSE_FUNDING_SOURCES, EXPENSE_FUNDING_SOURCE_LABELS } from '@afc/shared'
 
 /**
@@ -868,6 +869,7 @@ async function saveExpenseEdit(): Promise<void> {
 /* ---------------- registrations ---------------- */
 const regSearch = ref('')
 const regBusy = ref<string | null>(null)
+const regBadgeBusy = ref<string | null>(null)
 const regNotice = ref('')
 const regError = ref('')
 const registrations = computed<OrgRegistration[]>(
@@ -920,6 +922,31 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
     regError.value = cause instanceof Error ? cause.message : 'Could not update check-in'
   } finally {
     regBusy.value = null
+  }
+}
+
+async function reprintBadge(row: OrgRegistration): Promise<void> {
+  if (!canWrite('registration') || regBadgeBusy.value) return
+  regBadgeBusy.value = row.id
+  regNotice.value = ''
+  regError.value = ''
+  try {
+    const result = await api.post<{
+      data: { status: string }
+      meta?: { duplicate?: boolean }
+    }>(`/api/organiser/events/${id}/registrations/${row.id}/badge-reprint`, {
+      reprint: true,
+    })
+    const name = fullName(row.registrant_first_name, row.registrant_last_name)
+    regNotice.value = result.meta?.duplicate
+      ? `${name}: badge already ${result.data.status} in the print queue.`
+      : `${name}: badge queued for reprint.`
+    await refresh()
+  } catch (cause) {
+    regError.value =
+      cause instanceof Error ? cause.message : 'Could not reprint that badge'
+  } finally {
+    regBadgeBusy.value = null
   }
 }
 </script>
@@ -1829,31 +1856,51 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
                     </UBadge>
                   </td>
                   <td v-if="canWrite('registration')" class="px-2 py-2">
-                    <UButton
-                      size="xs"
-                      :color="
-                        r.registration_status === 'attended' ? 'neutral' : 'primary'
-                      "
-                      variant="outline"
-                      :icon="
-                        r.registration_status === 'attended'
-                          ? 'i-lucide-undo-2'
-                          : 'i-lucide-check'
-                      "
-                      :label="
-                        r.registration_status === 'attended'
-                          ? 'Undo check-in'
-                          : 'Check in'
-                      "
-                      :loading="regBusy === r.id"
-                      @click="toggleCheckIn(r)"
-                    />
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <UButton
+                        size="xs"
+                        :color="
+                          r.registration_status === 'attended' ? 'neutral' : 'primary'
+                        "
+                        variant="outline"
+                        :icon="
+                          r.registration_status === 'attended'
+                            ? 'i-lucide-undo-2'
+                            : 'i-lucide-check'
+                        "
+                        :label="
+                          r.registration_status === 'attended'
+                            ? 'Undo check-in'
+                            : 'Check in'
+                        "
+                        :loading="regBusy === r.id"
+                        @click="toggleCheckIn(r)"
+                      />
+                      <UButton
+                        v-if="r.registration_status === 'attended'"
+                        size="xs"
+                        color="neutral"
+                        variant="outline"
+                        icon="i-lucide-printer"
+                        label="Reprint badge"
+                        :loading="regBadgeBusy === r.id"
+                        @click="reprintBadge(r)"
+                      />
+                    </div>
                   </td>
                 </tr>
               </tbody>
             </table>
           </div>
         </UCard>
+        <EventAccommodationPanel
+          v-if="
+            canWrite('registration') &&
+            event?.is_residential &&
+            event.event_mode !== 'virtual'
+          "
+          class="mt-4"
+        />
       </template>
 
       <!-- SESSION MODAL -->

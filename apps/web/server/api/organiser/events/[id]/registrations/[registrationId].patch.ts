@@ -60,6 +60,7 @@ export default defineEventHandler(async (event) => {
   } else if (existing.data.registration_status === 'attended') {
     body.checked_in_at = null
     body.check_in_method = null
+    body.check_in_device = null
     body.checked_in_by = null
   }
   const updated = await organiserFetch<{ data: Record<string, unknown> }>(

@@ -54,6 +54,24 @@ interface ScanRow {
   scanned_at?: string | null
 }
 
+interface RoomRow {
+  id: string
+  name?: string | null
+  room_code?: string | null
+  building?: string | null
+  capacity?: number | null
+  status?: string | null
+  gender?: string | null
+  age_group?: string | null
+  participant_category?: string | null
+  participant_categories?: unknown
+}
+
+interface RoomAllocationRow {
+  room: string
+  status?: string | null
+}
+
 /**
  * GET /api/telegram/mini/badge-scanner — events in the linked user's scope
  * plus the recent scan table for the selected event. Gated on the same
@@ -133,32 +151,87 @@ export default defineEventHandler(async (event) => {
 
   let scans: Array<Record<string, unknown>> = []
   let sessions: Array<Record<string, unknown>> = []
+  let rooms: Array<Record<string, unknown>> = []
   if (selectedEvent && events.some((row) => row.id === selectedEvent)) {
-    const [scanRows, sessionRows, checkinWindow] = await Promise.all([
-      directusFetch<{ data: ScanRow[] }>(event, '/items/event_scan_events', {
-        accessToken: token,
-        query: {
-          filter: { event: { _eq: selectedEvent } },
-          fields: SCAN_FIELDS,
-          sort: ['-scanned_at'],
-          limit: 100,
-        },
-      })
-        .then((res) => res.data ?? [])
-        .catch(() => [] as ScanRow[]),
-      directusFetch<{ data: SessionRow[] }>(event, '/items/attendance_sessions', {
-        accessToken: token,
-        query: {
-          filter: { event: { _eq: selectedEvent } },
-          fields: SESSION_FIELDS,
-          sort: ['session_date', 'start_time', 'session_name'],
-          limit: -1,
-        },
-      })
-        .then((res) => res.data ?? [])
-        .catch(() => [] as SessionRow[]),
-      loadEventCheckinWindow(event, selectedEvent),
-    ])
+    const [scanRows, sessionRows, checkinWindow, roomRows, allocationRows] =
+      await Promise.all([
+        directusFetch<{ data: ScanRow[] }>(event, '/items/event_scan_events', {
+          accessToken: token,
+          query: {
+            filter: { event: { _eq: selectedEvent } },
+            fields: SCAN_FIELDS,
+            sort: ['-scanned_at'],
+            limit: 100,
+          },
+        })
+          .then((res) => res.data ?? [])
+          .catch(() => [] as ScanRow[]),
+        directusFetch<{ data: SessionRow[] }>(event, '/items/attendance_sessions', {
+          accessToken: token,
+          query: {
+            filter: { event: { _eq: selectedEvent } },
+            fields: SESSION_FIELDS,
+            sort: ['session_date', 'start_time', 'session_name'],
+            limit: -1,
+          },
+        })
+          .then((res) => res.data ?? [])
+          .catch(() => [] as SessionRow[]),
+        loadEventCheckinWindow(event, selectedEvent),
+        directusFetch<{ data: RoomRow[] }>(event, '/items/event_rooms', {
+          accessToken: token,
+          query: {
+            filter: { event: { _eq: selectedEvent }, status: { _eq: 'active' } },
+            fields:
+              'id,name,room_code,building,capacity,status,gender,age_group,participant_category,participant_categories',
+            sort: ['sort_order', 'name'],
+            limit: -1,
+          },
+        })
+          .then((res) => res.data ?? [])
+          .catch(() => [] as RoomRow[]),
+        directusFetch<{ data: RoomAllocationRow[] }>(
+          event,
+          '/items/event_room_allocations',
+          {
+            accessToken: token,
+            query: {
+              filter: { event: { _eq: selectedEvent } },
+              fields: 'room,status',
+              limit: -1,
+            },
+          },
+        )
+          .then((res) => res.data ?? [])
+          .catch(() => [] as RoomAllocationRow[]),
+      ])
+    // Keep room counts on the same live-allocation rule the server enforces
+    // (cancelled rows do not hold a bed).
+    const occupiedByRoom = new Map<string, number>()
+    for (const row of allocationRows) {
+      if (String(row.status ?? 'allocated') === 'cancelled') continue
+      const key = String(row.room)
+      occupiedByRoom.set(key, (occupiedByRoom.get(key) ?? 0) + 1)
+    }
+    rooms = roomRows.map((row) => {
+      const capacity = Number(row.capacity ?? 0)
+      const allocated = occupiedByRoom.get(String(row.id)) ?? 0
+      return {
+        id: String(row.id),
+        name: String(row.name ?? 'Room'),
+        room_code: row.room_code ?? null,
+        building: row.building ?? null,
+        capacity,
+        allocated_count: allocated,
+        free_beds: capacity > 0 ? Math.max(0, capacity - allocated) : null,
+        gender: row.gender ?? null,
+        age_group: row.age_group ?? null,
+        participant_category: row.participant_category ?? null,
+        participant_categories: Array.isArray(row.participant_categories)
+          ? row.participant_categories.map(String)
+          : [],
+      }
+    })
     scans = scanRows.map((row) => ({
       id: String(row.id),
       event: String(row.event),
@@ -206,6 +279,7 @@ export default defineEventHandler(async (event) => {
       events,
       scans,
       sessions,
+      rooms,
       scanner_name: access.recipient.name,
       role_label: access.roleLabel,
     },
