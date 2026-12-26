@@ -341,8 +341,18 @@ export function buildTspl(job, config = {}) {
     })
   }
   if (cfg.show_name !== false) {
-    const nameX = Math.max(0, Number(cfg.name_x_mm) || 0)
+    const configuredNameX = Math.max(0, Number(cfg.name_x_mm) || 0)
     const nameY = Math.max(0, Number(cfg.name_y_mm) || 0)
+    const qrX = Math.max(0, Number(cfg.qr_x_mm) || 0)
+    const qrY = Math.max(0, Number(cfg.qr_y_mm) || 0)
+    const qrRight = qrX + qrSizeMm
+    const qrBottom = qrY + qrSizeMm
+    // If the name block starts inside the QR band, keep every wrapped line to
+    // the right of the QR artwork instead of overprinting into the code.
+    const nameX =
+      cfg.show_qr !== false && ticket && nameY < qrBottom && configuredNameX < qrRight + 1
+        ? qrRight + 1
+        : configuredNameX
     const nameWidth = Math.max(8, widthMm - nameX - 1.5)
     const nameFont = String(cfg.name_font || '3')
     const nameSizeMm = NAME_FONT_MM[nameFont] ?? 4.4
