@@ -182,6 +182,39 @@ export default defineEventHandler(async (event) => {
       )
       return { data: updated }
     }
+    if (body.session !== undefined) {
+      const parsedSession = resourcePatchSchema.safeParse({ session: body.session })
+      if (!parsedSession.success) throwValidation(parsedSession.error)
+      let nextSession: string | null = null
+      if (parsedSession.data.session) {
+        const sessionRow = await findScopedItem<Record<string, unknown>>(
+          event,
+          scope,
+          'attendance_sessions',
+          parsedSession.data.session,
+          { fields: ['id', 'event'] },
+        ).catch(() => null)
+        if (!sessionRow || String(sessionRow.event) !== String(existing.event)) {
+          throw createError({
+            statusCode: 400,
+            statusMessage: 'That session is not part of this event',
+            data: {
+              code: 'validation_error',
+              fields: { session: 'Choose a session from this event' },
+            },
+          })
+        }
+        nextSession = String(sessionRow.id)
+      }
+      const updated = await updateItem<Record<string, unknown>>(
+        event,
+        scope,
+        'event_resources',
+        id,
+        { session_id: nextSession },
+      )
+      return { data: updated }
+    }
     if (current !== 'pending') {
       throw createError({
         statusCode: 400,

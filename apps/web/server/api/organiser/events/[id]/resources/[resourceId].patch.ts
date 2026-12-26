@@ -102,6 +102,34 @@ export default defineEventHandler(async (event) => {
     }
     patch.speaker = speaker
   }
+  if (body.session !== undefined) {
+    const parsedSession = resourcePatchSchema.safeParse({ session: body.session })
+    if (!parsedSession.success) throwValidation(parsedSession.error)
+    let nextSession: string | null = null
+    if (parsedSession.data.session) {
+      const sessionRow = await organiserFetch<{
+        data: { event?: string | null } | null
+      }>(
+        event,
+        `/items/attendance_sessions/${encodeURIComponent(parsedSession.data.session)}`,
+        {
+          query: { fields: 'event' },
+        },
+      ).catch(() => null)
+      if (!sessionRow?.data || String(sessionRow.data.event ?? '') !== id) {
+        throw createError({
+          statusCode: 400,
+          statusMessage: 'That session is not part of this event',
+          data: {
+            code: 'validation_error',
+            fields: { session: 'Choose a session from this event' },
+          },
+        })
+      }
+      nextSession = String(parsedSession.data.session)
+    }
+    patch.session_id = nextSession
+  }
   if (body.speaker_name_override !== undefined) {
     const raw = body.speaker_name_override
     if (raw !== null && typeof raw !== 'string') {
