@@ -89,6 +89,32 @@ const pickedName = ref('')
 const itemSaving = ref(false)
 const itemError = ref('')
 const actionError = ref('')
+const uploadProgress = ref<number | null>(null)
+const uploadLoadedBytes = ref(0)
+const uploadTotalBytes = ref(0)
+const MAX_RESOURCE_UPLOAD_BYTES = 50 * 1024 * 1024
+const RESOURCE_UPLOAD_ACCEPT =
+  '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.odp,.ods,.rtf,.txt,.csv,.jpg,.jpeg,.png,.webp,.gif,.mp4,.webm,.zip'
+
+function formatBytes(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '0 KB'
+  if (value >= 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`
+  return `${Math.max(1, Math.round(value / 1024))} KB`
+}
+
+const uploadStatusLabel = computed(() => {
+  if (uploadProgress.value === null) return ''
+  if (uploadProgress.value >= 100) return 'Saving uploaded file…'
+  return `Uploading ${uploadProgress.value}%`
+})
+
+const shareButtonLabel = computed(() => {
+  if (!itemSaving.value) return 'Share resource'
+  if (uploadProgress.value !== null) {
+    return uploadProgress.value >= 100 ? 'Saving…' : `Uploading ${uploadProgress.value}%`
+  }
+  return 'Sharing…'
+})
 
 function kindLabel(kind: string): string {
   return KIND_LABELS[kind] ?? kind
@@ -164,6 +190,97 @@ function pickFile(target: EventTarget | null): void {
   const first = files && files.length > 0 ? files[0] : null
   pickedFile.value = first
   pickedName.value = first?.name ?? ''
+  uploadProgress.value = null
+  uploadLoadedBytes.value = 0
+  uploadTotalBytes.value = first?.size ?? 0
+  itemError.value = ''
+}
+
+interface ResourceUploadPayload {
+  data?: { id?: string; message?: string; fields?: Record<string, string> }
+  statusMessage?: string
+  message?: string
+}
+
+/** Upload with real browser progress events instead of an indeterminate spin. */
+function uploadResourceFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    uploadProgress.value = 0
+    uploadLoadedBytes.value = 0
+    uploadTotalBytes.value = file.size
+    xhr.open('POST', `/api/events/${encodeURIComponent(props.eventId)}/resources/upload`)
+    xhr.withCredentials = true
+    xhr.setRequestHeader('Accept', 'application/json')
+    xhr.timeout = 15 * 60 * 1000
+    xhr.upload.onprogress = (event: ProgressEvent) => {
+      if (!event.lengthComputable || event.total <= 0) return
+      uploadLoadedBytes.value = event.loaded
+      uploadTotalBytes.value = event.total
+      uploadProgress.value = Math.min(99, Math.round((event.loaded / event.total) * 100))
+    }
+    xhr.upload.onload = () => {
+      uploadLoadedBytes.value = file.size
+      if (uploadTotalBytes.value <= 0) uploadTotalBytes.value = file.size
+      uploadProgress.value = 100
+    }
+    xhr.onload = () => {
+      let payload: ResourceUploadPayload | null = null
+      try {
+        payload = JSON.parse(xhr.responseText) as ResourceUploadPayload
+      } catch {
+        payload = null
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        const id = payload?.data?.id
+        if (id) {
+          resolve(String(id))
+          return
+        }
+        reject(new Error('The upload response did not include a file id. Try again.'))
+        return
+      }
+      if (xhr.status === 401) {
+        reject(new Error('Your session has ended. Sign in again and retry the upload.'))
+        return
+      }
+      if (xhr.status === 403) {
+        reject(new Error('You do not have permission to upload resources on this event.'))
+        return
+      }
+      if (xhr.status === 413) {
+        reject(new Error('That file is too large. Maximum upload size is 50 MB.'))
+        return
+      }
+      if (xhr.status >= 500) {
+        reject(new Error('The upload failed on the server. Try again in a moment.'))
+        return
+      }
+      const fieldMessage = payload?.data?.fields
+        ? Object.values(payload.data.fields)[0]
+        : undefined
+      const message =
+        fieldMessage ||
+        payload?.data?.message ||
+        payload?.statusMessage ||
+        payload?.message
+      reject(
+        new Error(
+          typeof message === 'string' && message.trim()
+            ? message
+            : 'Could not upload that file — check the type and try again.',
+        ),
+      )
+    }
+    xhr.onerror = () =>
+      reject(new Error('Upload interrupted — check your connection and try again.'))
+    xhr.ontimeout = () =>
+      reject(new Error('Upload timed out — check your connection and try again.'))
+    xhr.onabort = () => reject(new Error('Upload cancelled.'))
+    const uploadBody = new FormData()
+    uploadBody.append('file', file)
+    xhr.send(uploadBody)
+  })
 }
 
 async function loadSessions(): Promise<void> {
@@ -206,21 +323,26 @@ async function addItem(): Promise<void> {
     itemError.value = 'Choose a file to upload.'
     return
   }
+  if (
+    newItem.value.source_type === 'upload' &&
+    pickedFile.value &&
+    pickedFile.value.size > MAX_RESOURCE_UPLOAD_BYTES
+  ) {
+    itemError.value = 'That file is larger than 50 MB.'
+    return
+  }
   itemSaving.value = true
   itemError.value = ''
   try {
     let fileId: string | undefined
     if (newItem.value.source_type === 'upload' && pickedFile.value) {
-      const uploadBody = new FormData()
-      uploadBody.append('file', pickedFile.value)
       try {
-        const uploaded = await api.post<{ data: { id: string } }>(
-          `/api/events/${props.eventId}/resources/upload`,
-          uploadBody,
-        )
-        fileId = uploaded.data.id
-      } catch {
-        itemError.value = 'Could not upload that file — check the type and try again'
+        fileId = await uploadResourceFile(pickedFile.value)
+      } catch (cause) {
+        itemError.value =
+          cause instanceof Error
+            ? cause.message
+            : 'Could not upload that file — check the type and try again.'
         return
       }
     }
@@ -254,6 +376,9 @@ async function addItem(): Promise<void> {
       (cause as { message?: string }).message ?? 'Could not share the resource'
   } finally {
     itemSaving.value = false
+    uploadProgress.value = null
+    uploadLoadedBytes.value = 0
+    uploadTotalBytes.value = 0
   }
 }
 
@@ -598,10 +723,48 @@ onMounted(() => {
           <UInput v-model="newItem.url" placeholder="https://…" class="w-full" />
         </UFormField>
         <UFormField v-else label="File" class="sm:col-span-2">
-          <input type="file" class="text-sm" @change="pickFile($event.target)" />
-          <p v-if="pickedName !== ''" class="mt-1 text-xs text-gray-500">
-            {{ pickedName }}
+          <input
+            type="file"
+            class="text-sm"
+            :accept="RESOURCE_UPLOAD_ACCEPT"
+            :disabled="itemSaving"
+            @change="pickFile($event.target)"
+          />
+          <p class="mt-1 text-xs text-gray-500">
+            PDF, Word, PowerPoint, Excel, CSV, text, images, MP4/WebM or ZIP — up to 50
+            MB.
           </p>
+          <p v-if="pickedName !== ''" class="mt-1 text-xs text-gray-500">
+            {{ pickedName }} · {{ formatBytes(pickedFile?.size ?? 0) }}
+          </p>
+          <div
+            v-if="uploadProgress !== null"
+            class="mt-3"
+            role="status"
+            aria-live="polite"
+          >
+            <div
+              class="flex items-center justify-between gap-2 text-xs text-gray-600 dark:text-gray-300"
+            >
+              <span>{{ uploadStatusLabel }}</span>
+              <span v-if="uploadTotalBytes > 0">
+                {{ formatBytes(uploadLoadedBytes) }} / {{ formatBytes(uploadTotalBytes) }}
+              </span>
+            </div>
+            <div
+              class="mt-1 h-2 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-gray-800"
+              role="progressbar"
+              aria-label="Resource upload progress"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              :aria-valuenow="uploadProgress"
+            >
+              <div
+                class="h-full rounded-full bg-primary-600 transition-[width] duration-200"
+                :style="{ width: `${uploadProgress}%` }"
+              />
+            </div>
+          </div>
         </UFormField>
         <UFormField label="Who can see it">
           <USelect
@@ -622,6 +785,19 @@ onMounted(() => {
             />
           </div>
         </div>
+        <UFormField label="Session (optional)" class="sm:col-span-2">
+          <USelect
+            v-model="newItem.session"
+            :items="[
+              { label: 'Event-wide (all sessions)', value: '' },
+              ...sessionOptions.map((row: SessionOption) => ({
+                label: row.name,
+                value: row.id,
+              })),
+            ]"
+            class="w-full"
+          />
+        </UFormField>
         <UFormField label="Shared by (speaker)" class="sm:col-span-2">
           <USelect
             v-model="newItem.speaker"
@@ -638,9 +814,10 @@ onMounted(() => {
       </div>
       <UButton
         class="mt-3"
-        label="Share resource"
+        :label="shareButtonLabel"
         icon="i-lucide-plus"
-        :loading="itemSaving"
+        :loading="itemSaving && uploadProgress === null"
+        :disabled="itemSaving"
         @click="addItem"
       />
       <p v-if="itemError !== ''" class="mt-2 text-sm text-red-600">{{ itemError }}</p>

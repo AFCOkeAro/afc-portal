@@ -10,7 +10,14 @@ const ALLOWED_TYPES = new Set([
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'application/vnd.ms-excel',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'application/vnd.oasis.opendocument.presentation',
+  'application/vnd.oasis.opendocument.text',
+  'application/vnd.oasis.opendocument.spreadsheet',
+  'application/rtf',
   'text/csv',
+  'text/plain',
   'image/jpeg',
   'image/png',
   'image/webp',
@@ -77,10 +84,13 @@ export default defineEventHandler(async (event) => {
   if (!ALLOWED_TYPES.has(mime)) {
     throw createError({
       statusCode: 400,
-      statusMessage: 'Documents, spreadsheets, PDFs, images, video or zip only',
+      statusMessage:
+        'Documents, spreadsheets, presentations, PDFs, images, video or zip only',
       data: {
         code: 'validation_error',
-        fields: { file: 'Send a document, spreadsheet, PDF, image, video or zip file' },
+        fields: {
+          file: 'Send a document, spreadsheet, presentation, PDF, image, video or zip file',
+        },
       },
     })
   }
