@@ -84,6 +84,13 @@ const ROLE_OPTIONS = RESOURCE_ROLES.map((role: string) => ({
 }))
 const sessionOptions = ref<SessionOption[]>([])
 const sessionFilter = ref('')
+const sessionSelectItems = computed(() => [
+  { label: 'Event-wide (all sessions)', value: '' },
+  ...sessionOptions.value.map((row: SessionOption) => ({
+    label: row.name,
+    value: row.id,
+  })),
+])
 const pickedFile = ref<File | null>(null)
 const pickedName = ref('')
 const itemSaving = ref(false)
@@ -410,6 +417,19 @@ async function updateVisibility(item: LibraryItem, visibility: string): Promise<
   }
 }
 
+async function updateSession(item: LibraryItem, sessionId: string): Promise<void> {
+  actionError.value = ''
+  try {
+    await api.patch(`/api/events/resources/${item.id}`, {
+      session: sessionId === '' ? null : sessionId,
+    })
+    await loadLibrary()
+  } catch (cause) {
+    actionError.value =
+      (cause as { message?: string }).message ?? 'Could not change that session'
+  }
+}
+
 const editingSpeakerId = ref<string | null>(null)
 const speakerDraft = ref('')
 const speakerSavingId = ref<string | null>(null)
@@ -512,7 +532,18 @@ onMounted(() => {
           >
             {{ visibilityLabel(item) }}
           </UBadge>
-          <UBadge v-if="item.session_name" color="info" variant="subtle">{{
+          <USelect
+            v-if="props.canManage"
+            :model-value="item.session_id ?? ''"
+            :items="sessionSelectItems"
+            size="xs"
+            class="w-52"
+            :aria-label="`Session for ${item.title}`"
+            @update:model-value="
+              (value: string | number) => updateSession(item, String(value))
+            "
+          />
+          <UBadge v-else-if="item.session_name" color="info" variant="subtle">{{
             item.session_name
           }}</UBadge>
           <span class="min-w-0 flex-1 truncate font-medium">{{ item.title }}</span>
@@ -619,6 +650,17 @@ onMounted(() => {
           <UBadge v-else color="warning" variant="subtle">{{
             visibilityLabel(item)
           }}</UBadge>
+          <USelect
+            v-if="props.canManage"
+            :model-value="item.session_id ?? ''"
+            :items="sessionSelectItems"
+            size="xs"
+            class="w-52"
+            :aria-label="`Session for ${item.title}`"
+            @update:model-value="
+              (value: string | number) => updateSession(item, String(value))
+            "
+          />
           <span v-if="editingSpeakerId === item.id" class="flex items-center gap-1">
             <UInput
               v-model="speakerDraft"
@@ -786,17 +828,7 @@ onMounted(() => {
           </div>
         </div>
         <UFormField label="Session (optional)" class="sm:col-span-2">
-          <USelect
-            v-model="newItem.session"
-            :items="[
-              { label: 'Event-wide (all sessions)', value: '' },
-              ...sessionOptions.map((row: SessionOption) => ({
-                label: row.name,
-                value: row.id,
-              })),
-            ]"
-            class="w-full"
-          />
+          <USelect v-model="newItem.session" :items="sessionSelectItems" class="w-full" />
         </UFormField>
         <UFormField label="Shared by (speaker)" class="sm:col-span-2">
           <USelect

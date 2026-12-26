@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { can, getPortalScope, throwStoreUnavailable } from '../../../../utils/portal'
 import { collaboratorHasArea } from '../../../../utils/event-access'
-import { directusBaseUrl } from '../../../../utils/directus'
+import { directusFetch } from '../../../../utils/directus'
 
 const MAX_BYTES = 50 * 1024 * 1024
 const ALLOWED_TYPES = new Set([
@@ -39,9 +39,11 @@ const ALLOWED_TYPES = new Set([
  * 50 MB cap (video and zip need headroom over the 10 MB receipt cap).
  * Documents, spreadsheets, PDFs, images, video and archives only.
  *
- * Note: the upload rides the session user's Directus token, so the
- * caller's Directus role needs `create` on `directus_files` (portal
- * super_admin and the Administrator system role already hold it).
+ * Note: after the portal gate, the Directus file write uses the shared
+ * server-to-server token for the directus_files record. Uploading with the
+ * session's short-lived user
+ * token failed with 401/503 once that token expired mid-session, even
+ * though the portal access check had already passed.
  */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
@@ -103,10 +105,9 @@ export default defineEventHandler(async (event) => {
   )
   let stored: { data: { id: string } }
   try {
-    stored = await ($fetch as any)(`${directusBaseUrl(event)}/files`, {
+    stored = await directusFetch<{ data: { id: string } }>(event, '/files', {
       method: 'POST',
       body: form,
-      headers: scope.token ? { Authorization: `Bearer ${scope.token}` } : undefined,
     })
   } catch (error) {
     throwStoreUnavailable(error, 'resource file store', '0054')
