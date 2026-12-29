@@ -82,6 +82,13 @@ withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 const api = useApi()
 const permissions = usePermissions()
 const { personOptions, onPersonSearch } = usePersonSearch()
+const editAreaMembers = ref<Array<{ id: string; name: string }>>([])
+const editAreaMemberOptions = computed(() =>
+  editAreaMembers.value.map((row: { id: string; name: string }) => ({
+    label: row.name,
+    value: row.id,
+  })),
+)
 const canEditProgramme = computed(() => permissions.can('attendance_sheets', 'update'))
 const pageScope = ref({ area: '', zone: '', branch: '' })
 const dateFrom = ref('2024-01-01')
@@ -218,7 +225,10 @@ const editSecondaryLabel = computed(() => {
   return 'Second person (optional)'
 })
 const editPersonOptions = computed(() => {
-  const items = [...personOptions.value]
+  const items =
+    editAreaMemberOptions.value.length > 0
+      ? [...editAreaMemberOptions.value]
+      : [...personOptions.value]
   const row = editRow.value
   const additions: Array<{ label: string; value: string }> = []
   if (row?.primary_person && !items.some((item) => item.value === row.primary_person)) {
@@ -238,10 +248,11 @@ const editPersonOptions = computed(() => {
   }
   return [...additions, ...items]
 })
-function openEdit(row: ProgrammeReportRow): void {
+async function openEdit(row: ProgrammeReportRow): Promise<void> {
   editRow.value = row
   editError.value = ''
   editNotice.value = ''
+  editAreaMembers.value = []
   editForm.value = {
     service_date: row.service_date.slice(0, 10),
     special_program: row.special_program || 'easter_retreat',
@@ -265,6 +276,22 @@ function openEdit(row: ProgrammeReportRow): void {
     total_cost: String(row.total_cost ?? 0),
   }
   showEdit.value = true
+  if (row.branch) {
+    try {
+      const cat = await api.get<{
+        data: {
+          areaMembers?: Array<{ id: string; name: string }>
+          members?: Array<{ id: string; name: string }>
+        }
+      }>('/api/attendance/sheets/catalogues', { query: { branch: row.branch } })
+      editAreaMembers.value =
+        cat.data?.areaMembers && cat.data.areaMembers.length > 0
+          ? cat.data.areaMembers
+          : (cat.data?.members ?? [])
+    } catch {
+      editAreaMembers.value = []
+    }
+  }
 }
 async function saveEdit(): Promise<void> {
   if (!editRow.value) return

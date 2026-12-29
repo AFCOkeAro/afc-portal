@@ -24,8 +24,8 @@ export interface SpecialProgrammePeopleInput {
   createHousehold?: boolean
   householdName?: string | null
   markDeceased?: boolean
-  /** Restrict linked people to this branch (weekly branch capture). */
-  allowedBranchId?: string | null
+  /** Restrict linked people to these branches (area-allowed for wedding/funeral). */
+  allowedBranchIds?: string[] | null
 }
 
 export interface SpecialProgrammePeopleResult {
@@ -97,12 +97,13 @@ export async function applySpecialProgrammePeople(
   const now = new Date().toISOString()
   const primaryPersonRow = await fetchPerson(event, token, input.primaryPerson)
   const secondaryPersonRow = await fetchPerson(event, token, input.secondaryPerson)
-  if (input.allowedBranchId) {
+  if (input.allowedBranchIds && input.allowedBranchIds.length > 0) {
+    const allowed = new Set(input.allowedBranchIds.map(String))
     for (const row of [primaryPersonRow, secondaryPersonRow]) {
-      if (row?.branch && String(row.branch) !== String(input.allowedBranchId)) {
+      if (row?.branch && !allowed.has(String(row.branch))) {
         throw createError({
           statusCode: 422,
-          statusMessage: 'A linked person must belong to the selected branch',
+          statusMessage: 'A linked person must belong to the selected branch or its area',
           data: { code: 'special_person_branch_mismatch' },
         })
       }
