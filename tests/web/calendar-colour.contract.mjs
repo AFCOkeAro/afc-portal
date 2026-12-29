@@ -46,12 +46,14 @@ describe('AFC-853 calendar colour language', () => {
   })
 
   it('both pages show clickable legend chips with counts', () => {
-    for (const rel of [STAFF, PUBLIC]) {
-      const src = codeOf(rel)
-      assert.match(src, /CALENDAR_TYPE_META/, `${rel} renders the legend`)
-      assert.match(src, /toggleType/, `${rel} chips filter`)
-      assert.match(src, /legendCounts/, `${rel} chips carry counts`)
-    }
+    const staff = codeOf(STAFF)
+    assert.match(staff, /CALENDAR_TYPE_META/, 'staff renders the legend')
+    assert.match(staff, /toggleHidden/, 'staff chips filter')
+    assert.match(staff, /legendCounts/, 'staff chips carry counts')
+    const pub = codeOf(PUBLIC)
+    assert.match(pub, /CALENDAR_TYPE_META/, 'public renders the legend')
+    assert.match(pub, /toggleType/, 'public chips filter')
+    assert.match(pub, /legendCounts/, 'public chips carry counts')
   })
 
   it('the staff page keeps deep links and adds shortcuts', () => {

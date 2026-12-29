@@ -19,6 +19,7 @@ export const CALENDAR_ITEM_TYPES = [
   'service',
   'event',
   'programme',
+  'reminder',
   'celebration',
   'birthday',
   'anniversary',
@@ -39,6 +40,15 @@ export interface CalendarItem {
   zone: string | null
   /** Deep link the UI opens on click (US-U3 AC2). */
   href: string | null
+  /** Age being turned at this occurrence (birthdays + anniversaries).
+   * Integer only — no DOB or wedding year ever leaves the server. */
+  turning_age?: number | null
+  /** Last date of a multi-day event (same as `date` for one-day items). */
+  end_date?: string | null
+  /** 1-based day within a multi-day event. */
+  day_index?: number | null
+  /** Total days in the multi-day event. */
+  total_days?: number | null
 }
 
 export interface CalendarFeedOptions {
@@ -64,6 +74,8 @@ export interface CalendarTypeMeta {
   pill: string
   /** Solid dot for legends. */
   dot: string
+  /** Lucide icon that identifies the type on the calendar. */
+  icon: string
 }
 
 export const CALENDAR_TYPE_META: Record<CalendarItemType, CalendarTypeMeta> = {
@@ -71,41 +83,55 @@ export const CALENDAR_TYPE_META: Record<CalendarItemType, CalendarTypeMeta> = {
     label: 'Service',
     pill: 'bg-purple-100 text-purple-900 dark:bg-purple-950 dark:text-purple-200',
     dot: 'bg-purple-500',
+    icon: 'i-lucide-church',
   },
   event: {
     label: 'Event',
     pill: 'bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-200',
     dot: 'bg-blue-500',
+    icon: 'i-lucide-calendar-days',
   },
   programme: {
     label: 'Programme',
     pill: 'bg-green-100 text-green-900 dark:bg-green-950 dark:text-green-200',
     dot: 'bg-green-500',
+    icon: 'i-lucide-presentation',
+  },
+  reminder: {
+    label: 'Reminder',
+    pill: 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200',
+    dot: 'bg-amber-500',
+    icon: 'i-lucide-bell-ring',
   },
   celebration: {
     label: 'Celebration',
     pill: 'bg-pink-100 text-pink-900 dark:bg-pink-950 dark:text-pink-200',
     dot: 'bg-pink-500',
+    icon: 'i-lucide-party-popper',
   },
   birthday: {
     label: 'Birthday',
     pill: 'bg-rose-100 text-rose-900 dark:bg-rose-950 dark:text-rose-200',
     dot: 'bg-rose-500',
+    icon: 'i-lucide-cake',
   },
   anniversary: {
     label: 'Anniversary',
     pill: 'bg-orange-100 text-orange-900 dark:bg-orange-950 dark:text-orange-200',
     dot: 'bg-orange-500',
+    icon: 'i-lucide-heart',
   },
   task: {
     label: 'Task',
     pill: 'bg-cyan-100 text-cyan-900 dark:bg-cyan-950 dark:text-cyan-200',
     dot: 'bg-cyan-500',
+    icon: 'i-lucide-square-check',
   },
   marriage: {
     label: 'Marriage',
     pill: 'bg-teal-100 text-teal-900 dark:bg-teal-950 dark:text-teal-200',
     dot: 'bg-teal-500',
+    icon: 'i-lucide-heart-handshake',
   },
 }
 
@@ -128,11 +154,12 @@ const TYPE_ORDER: Record<CalendarItemType, number> = {
   service: 0,
   event: 1,
   programme: 2,
-  celebration: 3,
-  birthday: 4,
-  anniversary: 5,
-  task: 6,
-  marriage: 7,
+  reminder: 3,
+  celebration: 4,
+  birthday: 5,
+  anniversary: 6,
+  task: 7,
+  marriage: 8,
 }
 
 /**
@@ -149,6 +176,7 @@ export function combineCalendarFeed(
     ...(parts.service ?? []),
     ...(parts.event ?? []),
     ...(parts.programme ?? []),
+    ...(parts.reminder ?? []),
     ...(parts.celebration ?? []),
     ...(parts.birthday ?? []),
     ...(parts.anniversary ?? []),

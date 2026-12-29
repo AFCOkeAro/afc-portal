@@ -14,6 +14,7 @@
  */
 import { z } from 'zod'
 import { dateSchema, optionalNote, optionalText, phoneSchema, uuidSchema } from './common'
+import { householdRoleSchema } from './household-wizard'
 
 export const householdFormSchema = z.object({
   name: z.string().trim().min(1, 'Name the household').max(255),
@@ -26,10 +27,16 @@ export const householdFormSchema = z.object({
       message: 'Enter a valid phone number with country code',
     })
     .optional(),
-  wedding_date: dateSchema
-    .optional()
-    .transform((value) => (value === '' ? undefined : value)),
-  household_head: uuidSchema.optional(),
+  wedding_date: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    dateSchema.optional(),
+  ),
+  household_head: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    uuidSchema.optional(),
+  ),
+  /** Single-parent household tag (board Dec 2026). */
+  single_parent: z.boolean().optional(),
 })
 
 export type HouseholdForm = z.infer<typeof householdFormSchema>
@@ -43,11 +50,16 @@ export type HouseholdPatch = z.infer<typeof householdPatchSchema>
 
 /**
  * Link a person into a household (`people.household` M2O, data-model §2.3).
- * The household id comes from the route; the body names exactly one person.
+ * The household id comes from the route; the body names exactly one person
+ * plus, optionally, their place in the family. A chosen role is stamped on
+ * `people.household_role` in the same write; `head_of_household` also names
+ * the row on `households.household_head`, mirroring the wizard and the
+ * Make-head action. Omit it to keep the person's current role untouched.
  * Unlink uses the same shape and clears the field server-side.
  */
 export const householdMemberLinkSchema = z.object({
   person: uuidSchema,
+  role: householdRoleSchema.optional(),
 })
 export type HouseholdMemberLink = z.infer<typeof householdMemberLinkSchema>
 
@@ -60,6 +72,7 @@ export function toHouseholdPayload(form: HouseholdForm): Record<string, unknown>
     phone: form.phone ?? null,
     wedding_date: form.wedding_date ?? null,
     household_head: form.household_head ?? null,
+    single_parent: form.single_parent === true,
     status: 'active',
   }
 }

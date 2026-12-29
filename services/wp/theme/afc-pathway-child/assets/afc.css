@@ -1,7 +1,7 @@
 /* AFC Pathway Child — app-aligned surface (AFC-1212)
    Reference: AFC Church Portal auth screen (Nuxt UI): light grey canvas,
    white bordered cards, system sans, compact labels, one primary action.
-   Brand: AFC Oke Aro — deep blue / action blue / gold, not the app's green. */
+   Brand: Apostolic Faith Church, Oke Aro — deep blue / action blue / gold, not the app's green. */
 
 :root {
   --afc-ink: #0f172a;
@@ -482,3 +482,29 @@ details.wp-block-details > .wp-block-list {
   padding: 0 16px 16px 2.1rem;
 }
 details.wp-block-details > .wp-block-list li { line-height: 1.5; }
+
+/* Turnstile recovery (mobile): the retry control is a real button, not a link
+   that relies on JavaScript back-navigation. */
+.afc-help {
+  margin: 8px 0 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: #5b5666;
+}
+.afc-link-button {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  color: #1a63b4;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* Registration: server-named invalid fields (aria-invalid set in JS). */
+.afc-field--error {
+  border-color: var(--afc-danger-600, #b91c1c) !important;
+  box-shadow: 0 0 0 1px var(--afc-danger-600, #b91c1c);
+}

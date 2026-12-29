@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { BLESSING_TYPES, COLLECTIONS } from '@afc/shared'
 import type { BlessingBreakdownRow, BlessingRow, BranchSummary } from '~/types/portal'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -20,8 +21,11 @@ function queryParam(name: string): string | null {
 const branch = ref(queryParam('branch') ?? 'all')
 const zone = ref(queryParam('zone') ?? 'all')
 const blessingType = ref(queryParam('blessing_type') ?? queryParam('type') ?? 'all')
-const period = ref(queryParam('period') ?? 'monthly')
-const dateFrom = ref(queryParam('date_from') ?? '')
+// Default window = full imported history: the backfilled blessing rows are
+// 2024-2025, so a current-month default read as blank (Dec 2026 convention:
+// defaults land on data).
+const period = ref(queryParam('period') ?? 'custom')
+const dateFrom = ref(queryParam('date_from') ?? '2024-01-01')
 const dateTo = ref(queryParam('date_to') ?? '')
 const sort = ref(queryParam('sort') ?? '-service_date')
 const compare = ref(queryParam('compare_prior_year') === 'true')
@@ -114,7 +118,9 @@ const csvHref = computed(() => {
   return `/api/blessings/reports.csv?${params.toString()}`
 })
 
-const rows = computed(() => data.value?.data ?? [])
+const rows = computed<BlessingRow[]>(
+  () => (data.value?.data as BlessingRow[] | undefined) ?? [],
+)
 const total = computed(() => data.value?.meta.total ?? 0)
 const breakdown = computed(() => data.value?.breakdown ?? [])
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / limit)))
@@ -123,6 +129,73 @@ const grandTotal = computed(() =>
     (sum: number, group: BlessingBreakdownRow) => sum + group.count,
     0,
   ),
+)
+
+const { data: pivotData } = await useAsyncData(
+  'blessings-pivot',
+  () =>
+    api.get<{ data: Array<Record<string, unknown>> }>('/api/blessings', {
+      query: { ...query.value, limit: 2000 },
+    }),
+  { watch: [query] },
+)
+const pivotRows = computed(() => pivotData.value?.data ?? [])
+
+const TYPES = [
+  { key: 'salvation', label: 'Salvation' },
+  { key: 'sanctification', label: 'Sanctification' },
+  { key: 'baptism_holy_ghost', label: 'Baptism HS' },
+  { key: 'reanointing', label: 'Re-anointing' },
+  { key: 'healing', label: 'Healing' },
+  { key: 'other', label: 'Other' },
+] as const
+
+/** Branch pivot (board request Dec 2026): one row per branch, a column per
+ * blessing type, a grand total — from the same filtered rows the CSV uses. */
+interface BlessingPivotRow {
+  branch: string
+  counts: Record<string, number>
+  total: number
+}
+
+const pivot = computed<BlessingPivotRow[]>(() => {
+  const byBranch = new Map<
+    string,
+    { branch: string; counts: Record<string, number>; total: number }
+  >()
+  for (const row of pivotRows.value as Array<Record<string, unknown>>) {
+    const key = String(row.branch ?? 'unassigned')
+    const entry = byBranch.get(key) ?? {
+      branch: String(row.branch_name ?? 'No branch'),
+      counts: {},
+      total: 0,
+    }
+    const type = String(row.blessing_type ?? 'other')
+    const value = Number(row.count ?? 0)
+    entry.counts[type] = (entry.counts[type] ?? 0) + value
+    entry.total += value
+    byBranch.set(key, entry)
+  }
+  return [...byBranch.values()].sort((a, b) => b.total - a.total)
+})
+const pivotTotal = computed(() =>
+  pivot.value.reduce((sum: number, row: BlessingPivotRow) => sum + row.total, 0),
+)
+
+/** Pivot columns (board Dec 2026): toggleable per blessing type. */
+const blessingPivotColumns: TableColumnDef<BlessingPivotRow>[] = [
+  { key: 'branch', label: 'Branch', value: (r) => r.branch },
+  ...TYPES.map((type) => ({
+    key: type.key,
+    label: type.label,
+    value: (r: BlessingPivotRow) => r.counts[type.key] ?? 0,
+  })),
+  { key: 'total', label: 'Total', value: (r) => r.total },
+]
+const { visibleKeys: blessingPivotVisibleKeys, isVisible: blessingPivotColumnVisible } =
+  useColumnVisibility('blessings-pivot', blessingPivotColumns)
+const visibleBlessingTypes = computed(() =>
+  TYPES.filter((type) => blessingPivotColumnVisible(type.key)),
 )
 
 const branchOptions = computed(() => [
@@ -155,16 +228,6 @@ const sortOptions = [
   { label: 'Smallest total', value: 'total_count' },
   { label: 'By type', value: 'blessing_type' },
 ]
-
-function typeLabel(row: BlessingRow): string {
-  if (row.blessing_type === 'other' && row.other_label) return row.other_label
-  return row.blessing_type.replace(/_/g, ' ')
-}
-
-function formatDate(value: string): string {
-  const date = new Date(`${value}T00:00:00`)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString()
-}
 </script>
 
 <template>
@@ -174,6 +237,10 @@ function formatDate(value: string): string {
       description="Salvation, sanctification, Holy-Ghost baptism, reanointing, healing and other blessings per service."
     >
       <template #actions>
+        <ColumnVisibilityMenu
+          v-model="blessingPivotVisibleKeys"
+          :columns="blessingPivotColumns"
+        />
         <UButton
           :to="csvHref"
           external
@@ -191,6 +258,7 @@ function formatDate(value: string): string {
         </PermissionGate>
       </template>
     </PageHeader>
+    <SectionHubTabs group="reports" active="/blessings" />
 
     <CustomFormRenderer module="blessings" class="mt-4" />
 
@@ -298,54 +366,86 @@ function formatDate(value: string): string {
             <tr
               class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
             >
-              <th class="px-3 py-2 font-medium">Blessing</th>
-              <th class="px-3 py-2 font-medium">Date</th>
-              <th class="px-3 py-2 font-medium">Branch</th>
-              <th class="px-3 py-2 font-medium">Count</th>
-              <th class="px-3 py-2"><span class="sr-only">Open</span></th>
+              <th
+                v-if="blessingPivotColumnVisible('branch')"
+                class="px-3 py-2 font-medium"
+              >
+                Branch
+              </th>
+              <th
+                v-for="type in visibleBlessingTypes"
+                :key="type.key"
+                class="px-3 py-2 font-medium"
+              >
+                {{ type.label }}
+              </th>
+              <th
+                v-if="blessingPivotColumnVisible('total')"
+                class="px-3 py-2 font-medium"
+              >
+                Total
+              </th>
             </tr>
           </thead>
           <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
             <tr
-              v-for="row in rows"
-              :key="row.id"
+              v-for="row in pivot"
+              :key="row.branch"
               class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
             >
-              <td class="px-3 py-3">
-                <NuxtLink
-                  :to="`/blessings/${row.id}`"
-                  class="font-medium capitalize text-gray-900 hover:text-primary-600 dark:text-white"
-                >
-                  {{ typeLabel(row) }}
-                </NuxtLink>
-                <p
-                  v-if="row.blessing_type === 'other'"
-                  class="text-xs text-gray-500 dark:text-gray-400"
-                >
-                  other blessing
-                </p>
+              <td
+                v-if="blessingPivotColumnVisible('branch')"
+                class="px-3 py-3 font-medium text-gray-900 dark:text-white"
+              >
+                {{ row.branch }}
               </td>
-              <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
-                {{ formatDate(row.service_date) }}
+              <td
+                v-for="type in visibleBlessingTypes"
+                :key="type.key"
+                class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300"
+              >
+                {{
+                  row.counts[type.key]
+                    ? row.counts[type.key].toLocaleString('en-US')
+                    : '·'
+                }}
               </td>
-              <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
-                {{ row.branch_name || '—' }}
-              </td>
-              <td class="px-3 py-3 font-medium tabular-nums">
-                {{ row.count ?? row.total_count }}
-              </td>
-              <td class="px-3 py-3 text-right">
-                <UButton
-                  :to="`/blessings/${row.id}`"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  icon="i-lucide-arrow-right"
-                  aria-label="Open blessing record"
-                />
+              <td
+                v-if="blessingPivotColumnVisible('total')"
+                class="px-3 py-3 font-semibold tabular-nums"
+              >
+                {{ row.total.toLocaleString('en-US') }}
               </td>
             </tr>
           </tbody>
+          <tfoot>
+            <tr class="border-t border-gray-200 font-semibold dark:border-gray-800">
+              <td v-if="blessingPivotColumnVisible('branch')" class="px-3 py-2">
+                All branches
+              </td>
+              <td
+                v-for="type in visibleBlessingTypes"
+                :key="type.key"
+                class="px-3 py-2 tabular-nums"
+              >
+                {{
+                  pivot
+                    .reduce(
+                      (sum: number, row: BlessingPivotRow) =>
+                        sum + (row.counts[type.key] ?? 0),
+                      0,
+                    )
+                    .toLocaleString('en-US')
+                }}
+              </td>
+              <td
+                v-if="blessingPivotColumnVisible('total')"
+                class="px-3 py-2 tabular-nums"
+              >
+                {{ pivotTotal.toLocaleString('en-US') }}
+              </td>
+            </tr>
+          </tfoot>
         </table>
       </div>
 

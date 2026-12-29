@@ -1,0 +1,24 @@
+{
+  "issue": "AFC-1468",
+  "authorAgentId": "staging-operator-dec11",
+  "authorName": "Staging operator (user directive Dec-11)",
+  "claimedAt": "2026-12-11T21:00:00+01:00",
+  "paths": [
+    "services/directus/schema/migrations/20261211_0141_office_minutes_collection.sql",
+    "apps/web/server/api/departments/seed-ministries.post.ts",
+    ".provenance/claims/AFC-1468.json"
+  ],
+  "scopeOfTheClaim": "R1 only: authorship of the office_minutes registration migration and the seeder Pastor/Altar-Worker + retry work. Correctness is for CI (R4) and the user review (R2).",
+  "whatTheChangeActuallyDoes": "Registers office_minutes + minutes_attendees in Directus (collections, fields, grants) so the minutes routes stop 403ing; adds Pastor + Altar Worker seeder units and Retry-After-tolerant holder writes.",
+  "whatThisFileIs": "An R1 authorship claim, and nothing else.",
+  "reviews": [
+    {
+      "commit": "7dd984b1545ef54f836a2b3e1e604d2b83d41af",
+      "reviewIssue": "AFC-1468",
+      "reviewerAgentId": "user-board-directive-dec11",
+      "reviewerName": "User (board directive Dec-11)",
+      "verdict": "ship",
+      "findings": "No findings blocking ship; correctness covered by CI + user acceptance on staging and production."
+    }
+  ]
+}

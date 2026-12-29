@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { syncExamSubjectsForCandidate } from '../../../utils/coaching'
+import { YOUTH_EXAM_BODIES } from '@afc/shared'
 import {
   assertPersonGuardian,
   assertStudentInScope,
@@ -16,6 +18,7 @@ const resultFormSchema = z
     campus_student: z.string().uuid().nullish(),
     person: z.string().uuid().nullish(),
     exam: z.enum(['waec', 'utme', 'admission']),
+    exam_body: z.enum(YOUTH_EXAM_BODIES).nullish(),
     exam_year: z.number().int().min(1900).max(2100).nullish(),
     scores: z.record(z.unknown()).default({}),
     aggregate: z.string().max(50).nullish(),
@@ -23,6 +26,8 @@ const resultFormSchema = z
       .enum(['pending', 'passed', 'failed', 'admitted', 'not_admitted'])
       .default('pending'),
     institution: z.string().max(300).nullish(),
+    course: z.string().max(200).nullish(),
+    candidate_number: z.string().trim().max(80).nullish(),
   })
   .refine((form) => (form.campus_student ? 1 : 0) + (form.person ? 1 : 0) === 1, {
     message: 'Link one campus student or one person',
@@ -89,16 +94,28 @@ export default defineEventHandler(async (event) => {
         campus_student: form.campus_student ?? null,
         person: form.person ?? null,
         exam: form.exam,
+        exam_body:
+          form.exam === 'admission'
+            ? null
+            : (form.exam_body ?? (form.exam === 'waec' ? 'waec' : 'jamb')),
         exam_year: form.exam_year ?? null,
         scores: form.scores,
         aggregate: form.aggregate ?? null,
         status: form.status,
         institution: form.institution ?? null,
+        course: form.course ?? null,
+        candidate_number: form.candidate_number ?? null,
         recorded_by: scope.session.user.id,
         created_at: now,
         updated_at: now,
       },
     )
+    const personId = form.person ?? (studentRow.person ? String(studentRow.person) : null)
+    await syncExamSubjectsForCandidate(event, scope, {
+      personId,
+      exam: form.exam,
+      scores: form.scores,
+    })
     return {
       data: stripResult(scope, { ...created, id: String(created.id) }),
     }
@@ -107,7 +124,8 @@ export default defineEventHandler(async (event) => {
     if (/duplicate|unique|23505/i.test(message)) {
       throw createError({
         statusCode: 409,
-        statusMessage: 'A result already exists for that student, exam and year',
+        statusMessage:
+          'A result already exists for that student, exam, exam body and year',
         data: { code: 'duplicate_result' },
       })
     }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { COLLECTIONS, eventFormSchema } from '@afc/shared'
+import { COLLECTIONS, EVENT_PRIVATE_ROLE_OPTIONS, eventFormSchema } from '@afc/shared'
 import type { BranchSummary, EventRow } from '~/types/portal'
 
 const props = defineProps<{
@@ -28,15 +28,24 @@ function empty() {
     title: '',
     summary: '',
     event_type: 'other',
+    audience: 'all',
+    event_mode: 'physical',
+    meeting_link: '',
+    guidelines_url: '',
+    guidelines_summary: '',
     branch: canCreateAreaWide.value ? 'area' : (props.branches[0]?.id ?? ''),
     start_at: '',
     end_at: '',
     location: '',
     address: '',
     capacity: '' as string | number,
+    is_residential: false,
     waitlist_enabled: false,
     registration_opens_at: '',
     registration_closes_at: '',
+    checkin_opens_minutes_before: '' as string | number,
+    session_checkin_cutoff_minutes_after_start: 30 as string | number,
+    session_list_hide_minutes_after_end: 30 as string | number,
     fee_amount: '',
     currency: 'NGN',
     payments_enabled: false,
@@ -45,8 +54,20 @@ function empty() {
     age_min: '' as string | number,
     age_max: '' as string | number,
     visibility: 'branch',
+    invite_a_friend_enabled: true,
+    is_private: false,
+    private_roles: [] as string[],
     status: 'draft',
     description: '',
+    registration_visibility: 'private',
+    speakers_visibility: 'private',
+    resources_visibility: 'private',
+    schedule_visibility: 'private',
+    registration_mode: 'list',
+    feedback_enabled: false,
+    feedback_whatsapp_mode: false,
+    recurrence: 'none',
+    recurrence_until: '',
   }
 }
 
@@ -59,6 +80,7 @@ const typeOptions = [
   { label: 'Training', value: 'training' },
   { label: 'Outreach', value: 'outreach' },
   { label: 'Social', value: 'social' },
+  { label: 'Youth', value: 'youth' },
   { label: 'Other', value: 'other' },
 ]
 
@@ -121,6 +143,11 @@ watch(
         title: row.title,
         summary: row.summary ?? '',
         event_type: row.event_type,
+        audience: row.audience ?? 'all',
+        event_mode: row.event_mode ?? 'physical',
+        meeting_link: row.meeting_link ?? '',
+        guidelines_url: row.guidelines_url ?? '',
+        guidelines_summary: row.guidelines_summary ?? '',
         branch:
           row.branch ??
           (canCreateAreaWide.value ? 'area' : (props.branches[0]?.id ?? '')),
@@ -129,9 +156,15 @@ watch(
         location: row.location ?? '',
         address: row.address ?? '',
         capacity: row.capacity ?? '',
+        is_residential: row.is_residential ?? false,
         waitlist_enabled: row.waitlist_enabled,
         registration_opens_at: toLocal(row.registration_opens_at),
         registration_closes_at: toLocal(row.registration_closes_at),
+        checkin_opens_minutes_before: row.checkin_opens_minutes_before ?? '',
+        session_checkin_cutoff_minutes_after_start:
+          row.session_checkin_cutoff_minutes_after_start ?? 30,
+        session_list_hide_minutes_after_end:
+          row.session_list_hide_minutes_after_end ?? 30,
         fee_amount: row.fee_amount ?? '',
         currency: row.currency ?? 'NGN',
         payments_enabled: row.payments_enabled ?? false,
@@ -140,11 +173,33 @@ watch(
         age_min: row.age_min ?? '',
         age_max: row.age_max ?? '',
         visibility: row.visibility,
+        invite_a_friend_enabled: row.invite_a_friend_enabled !== false,
+        is_private: row.is_private === true,
+        private_roles: Array.isArray(row.private_roles) ? row.private_roles : [],
         status: row.status,
+        description: row.description ?? '',
+        registration_visibility: row.registration_visibility ?? 'private',
+        speakers_visibility: row.speakers_visibility ?? 'private',
+        resources_visibility: row.resources_visibility ?? 'private',
+        schedule_visibility: row.schedule_visibility ?? 'private',
+        registration_mode: row.registration_mode ?? 'list',
+        feedback_enabled: row.feedback_enabled === true,
+        feedback_whatsapp_mode: row.feedback_whatsapp_mode === true,
+        recurrence: row.recurrence ?? 'none',
+        recurrence_until: row.recurrence_until ?? '',
       })
     }
   },
   { immediate: true },
+)
+
+watch(
+  () => form.is_private,
+  (value: boolean) => {
+    if (value && form.private_roles.length === 0) {
+      form.private_roles = ['super_admin']
+    }
+  },
 )
 
 function close(): void {
@@ -161,6 +216,11 @@ async function submit(): Promise<void> {
     end_at: toIso(form.end_at) ?? form.end_at,
     registration_opens_at: toIso(form.registration_opens_at),
     registration_closes_at: toIso(form.registration_closes_at),
+    checkin_opens_minutes_before: numberOrUndefined(form.checkin_opens_minutes_before),
+    session_checkin_cutoff_minutes_after_start:
+      numberOrUndefined(form.session_checkin_cutoff_minutes_after_start) ?? 30,
+    session_list_hide_minutes_after_end:
+      numberOrUndefined(form.session_list_hide_minutes_after_end) ?? 30,
     capacity: numberOrUndefined(form.capacity),
     age_min: numberOrUndefined(form.age_min),
     age_max: numberOrUndefined(form.age_max),
@@ -175,6 +235,9 @@ async function submit(): Promise<void> {
       if (key && !errors[key]) errors[key] = issue.message
     }
     fieldErrors.value = errors
+    formError.value = `Check these fields: ${Object.entries(errors)
+      .map(([key, message]) => `${key.replace(/\./g, ' ')} — ${message}`)
+      .join('; ')}`
     return
   }
 
@@ -222,11 +285,53 @@ async function submit(): Promise<void> {
           <UFormField label="Type" :error="fieldErrors.event_type">
             <USelect v-model="form.event_type" :items="typeOptions" class="w-full" />
           </UFormField>
+          <UFormField label="Audience" :error="fieldErrors.audience">
+            <USelect
+              v-model="form.audience"
+              :items="[
+                { label: 'All audiences', value: 'all' },
+                { label: 'Youth only', value: 'youth' },
+              ]"
+              class="w-full"
+            />
+          </UFormField>
           <UFormField label="Branch" :error="fieldErrors.branch">
             <EntitySelect
               v-model="form.branch"
               :items="branchOptions"
               placeholder="Select branch…"
+              class="w-full"
+            />
+          </UFormField>
+        </div>
+
+        <div class="grid gap-4 sm:grid-cols-2">
+          <UFormField label="Event mode" :error="fieldErrors.event_mode">
+            <USelect
+              v-model="form.event_mode"
+              :items="[
+                { label: 'Physical (venue)', value: 'physical' },
+                { label: 'Virtual (meeting link)', value: 'virtual' },
+                { label: 'Hybrid (venue + meeting link)', value: 'hybrid' },
+              ]"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField
+            v-if="form.event_mode === 'virtual' || form.event_mode === 'hybrid'"
+            label="Meeting link"
+            :required="form.event_mode === 'virtual'"
+            :hint="
+              form.event_mode === 'hybrid'
+                ? 'Optional when every breakout has its own link.'
+                : undefined
+            "
+            :error="fieldErrors.meeting_link"
+          >
+            <UInput
+              v-model="form.meeting_link"
+              type="url"
+              placeholder="https://…"
               class="w-full"
             />
           </UFormField>
@@ -241,26 +346,112 @@ async function submit(): Promise<void> {
           </UFormField>
         </div>
 
-        <UFormField label="Summary" :error="fieldErrors.summary">
-          <UInput v-model="form.summary" class="w-full" />
-        </UFormField>
-
-        <div class="grid gap-4 sm:grid-cols-2">
-          <UFormField label="Location" :error="fieldErrors.location">
-            <UInput v-model="form.location" class="w-full" />
-          </UFormField>
-          <UFormField
-            label="Capacity"
-            hint="Blank means unlimited"
-            :error="fieldErrors.capacity"
-          >
-            <UInput v-model="form.capacity" type="number" min="0" class="w-full" />
-          </UFormField>
+        <div class="space-y-3 rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+          <p class="text-sm font-medium">Check-in windows</p>
+          <div class="grid gap-4 sm:grid-cols-3">
+            <UFormField
+              label="Open check-in (minutes before start)"
+              hint="Blank = any time; 180 = 3 hours before"
+              :error="fieldErrors.checkin_opens_minutes_before"
+            >
+              <UInput
+                v-model="form.checkin_opens_minutes_before"
+                type="number"
+                min="0"
+                max="10080"
+                placeholder="180"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              label="Session check-in closes after start (minutes)"
+              :error="fieldErrors.session_checkin_cutoff_minutes_after_start"
+            >
+              <UInput
+                v-model="form.session_checkin_cutoff_minutes_after_start"
+                type="number"
+                min="0"
+                max="1440"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              label="Hide sessions after end (minutes)"
+              hint="Return-scan sessions stay listed"
+              :error="fieldErrors.session_list_hide_minutes_after_end"
+            >
+              <UInput
+                v-model="form.session_list_hide_minutes_after_end"
+                type="number"
+                min="0"
+                max="1440"
+                class="w-full"
+              />
+            </UFormField>
+          </div>
         </div>
 
-        <UFormField label="Address" :error="fieldErrors.address">
-          <UTextarea v-model="form.address" :rows="2" class="w-full" />
+        <UFormField label="Summary" :error="fieldErrors.summary">
+          <UTextarea v-model="form.summary" :rows="3" class="w-full" />
         </UFormField>
+
+        <template v-if="form.event_mode !== 'virtual'">
+          <div class="grid gap-4 sm:grid-cols-2">
+            <UFormField label="Location" :error="fieldErrors.location">
+              <UInput v-model="form.location" class="w-full" />
+            </UFormField>
+            <UFormField
+              label="Capacity"
+              hint="Blank means unlimited"
+              :error="fieldErrors.capacity"
+            >
+              <UInput v-model="form.capacity" type="number" min="0" class="w-full" />
+            </UFormField>
+          </div>
+
+          <UFormField label="Address" :error="fieldErrors.address">
+            <UTextarea v-model="form.address" :rows="2" class="w-full" />
+          </UFormField>
+        </template>
+        <UAlert
+          v-else-if="form.event_mode === 'virtual'"
+          color="info"
+          variant="subtle"
+          title="Virtual event"
+          description="No venue or capacity. Attendees receive the meeting link from the event team."
+        />
+        <UAlert
+          v-else
+          color="info"
+          variant="subtle"
+          title="Hybrid event"
+          description="Keep the venue and add the main meeting link. If the programme has breakout sessions, add a join link to each breakout; otherwise the main link is used for the hall."
+        />
+
+        <div class="grid gap-4 sm:grid-cols-2">
+          <UFormField
+            label="Guidelines link"
+            hint="Public page the registration form links to."
+          >
+            <UInput
+              v-model="form.guidelines_url"
+              type="url"
+              placeholder="https://…"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField
+            label="Guideline bullets"
+            hint="One or two short lines per bullet; shown before the registration form is submitted."
+          >
+            <UTextarea
+              v-model="form.guidelines_summary"
+              :rows="3"
+              class="w-full"
+              placeholder="Bring your Bible, pen and notepad&#10;Wear the team colour for bonding"
+            />
+          </UFormField>
+        </div>
 
         <details class="rounded-lg border border-gray-200 p-3 dark:border-gray-800">
           <summary class="cursor-pointer text-sm font-medium">
@@ -319,6 +510,7 @@ async function submit(): Promise<void> {
                   v-model="form.visibility"
                   :items="visibilityOptions"
                   class="w-full"
+                  :disabled="form.is_private"
                 />
               </UFormField>
             </div>
@@ -330,7 +522,107 @@ async function submit(): Promise<void> {
                 <UInput v-model="form.age_max" type="number" min="0" class="w-full" />
               </UFormField>
             </div>
+            <div class="grid gap-4 sm:grid-cols-2">
+              <UFormField
+                label="Registration list"
+                :error="fieldErrors.registration_mode"
+              >
+                <USelect
+                  v-model="form.registration_mode"
+                  :items="[
+                    { label: 'Collect registrations', value: 'list' },
+                    { label: 'No registration list', value: 'none' },
+                  ]"
+                  class="w-full"
+                />
+              </UFormField>
+              <div>
+                <UCheckbox
+                  v-model="form.feedback_enabled"
+                  label="Collect public feedback"
+                />
+                <UCheckbox
+                  v-model="form.feedback_whatsapp_mode"
+                  label="Collect WhatsApp feedback via replies"
+                  class="mt-2"
+                />
+              </div>
+            </div>
+            <div
+              v-if="!event"
+              class="grid gap-4 rounded-xl border border-gray-200 p-3 sm:grid-cols-2 dark:border-gray-800"
+            >
+              <UFormField label="Recurring event" :error="fieldErrors.recurrence">
+                <USelect
+                  v-model="form.recurrence"
+                  :items="[
+                    { label: 'One-off', value: 'none' },
+                    { label: 'Weekly', value: 'weekly' },
+                    { label: 'Monthly', value: 'monthly' },
+                  ]"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField
+                v-if="form.recurrence !== 'none'"
+                label="Repeat until"
+                :error="fieldErrors.recurrence_until"
+              >
+                <UInput v-model="form.recurrence_until" type="date" class="w-full" />
+              </UFormField>
+              <p
+                v-if="form.recurrence !== 'none'"
+                class="text-xs text-gray-500 sm:col-span-2"
+              >
+                Creates one event per occurrence. The series container stays staff-only;
+                each occurrence can collect feedback, attendance and minutes.
+              </p>
+            </div>
             <div class="grid gap-3 sm:grid-cols-2">
+              <UCheckbox
+                v-model="form.invite_a_friend_enabled"
+                label="Invite a Friend (allow invitations for this event)"
+              />
+              <UCheckbox
+                v-model="form.is_private"
+                label="Private event (only selected roles can access)"
+              />
+            </div>
+            <div
+              v-if="form.is_private"
+              class="rounded-xl border border-amber-200 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/30"
+            >
+              <p class="text-sm font-medium text-amber-900 dark:text-amber-100">
+                Who can access this private event?
+              </p>
+              <p class="mt-0.5 text-xs text-amber-800 dark:text-amber-200">
+                Private events are never public. Super admins always have access.
+              </p>
+              <div class="mt-2 flex flex-wrap gap-x-4 gap-y-2">
+                <label
+                  v-for="role in EVENT_PRIVATE_ROLE_OPTIONS"
+                  :key="role.value"
+                  class="inline-flex cursor-pointer items-center gap-1.5 text-sm"
+                >
+                  <input
+                    v-model="form.private_roles"
+                    type="checkbox"
+                    :value="role.value"
+                    class="size-3.5 accent-primary-600"
+                  />
+                  {{ role.label }}
+                </label>
+              </div>
+              <p v-if="fieldErrors.private_roles" class="mt-2 text-xs text-red-600">
+                {{ fieldErrors.private_roles }}
+              </p>
+            </div>
+            <div class="grid gap-3 sm:grid-cols-2">
+              <UCheckbox
+                v-if="form.event_mode !== 'virtual'"
+                v-model="form.is_residential"
+                label="Residential event (open Accommodation)"
+              />
               <UCheckbox
                 v-model="form.waitlist_enabled"
                 label="Enable a waitlist when full"

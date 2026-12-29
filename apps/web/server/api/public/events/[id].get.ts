@@ -1,5 +1,8 @@
 import type { H3Event } from 'h3'
 import { DirectusAuthError, directusFetch } from '../../../utils/directus'
+import { directusAdminToken } from '../../../utils/directus-admin'
+import { readSessionSpeakers, speakerDisplayNames } from '../../../utils/session-speakers'
+import { applyPublicCors } from '../../../utils/public-cors'
 import { isEventId } from '../../../utils/event-ids'
 
 /**
@@ -26,11 +29,18 @@ import { isEventId } from '../../../utils/event-ids'
  */
 
 interface PublicEventRow {
+  feedback_enabled: boolean
+  feedback_questions: unknown
+
   id: string
   title: string
   summary: string | null
   description: string | null
+  guidelines_url: string | null
+  guidelines_summary: string | null
   event_type: string
+  event_mode: string
+  meeting_link: string | null
   start_at: string
   end_at: string
   location: string | null
@@ -55,6 +65,8 @@ interface PublicEventRow {
   resources: Array<Record<string, unknown>>
   schedule: Array<Record<string, unknown>>
   branch: string | null
+  session_checkin_cutoff_minutes_after_start?: number | null
+  session_list_hide_minutes_after_end?: number | null
 }
 
 const PUBLIC_DETAIL_FIELDS = [
@@ -62,7 +74,11 @@ const PUBLIC_DETAIL_FIELDS = [
   'title',
   'summary',
   'description',
+  'guidelines_url',
+  'guidelines_summary',
   'event_type',
+  'event_mode',
+  'meeting_link',
   'start_at',
   'end_at',
   'location',
@@ -87,6 +103,13 @@ const PUBLIC_DETAIL_FIELDS = [
   'resources',
   'schedule',
   'branch',
+  'registration_mode',
+  'feedback_enabled',
+  'feedback_questions',
+  'recurrence',
+  'series_id',
+  'session_checkin_cutoff_minutes_after_start',
+  'session_list_hide_minutes_after_end',
 ].join(',')
 
 async function loadBranchNames(
@@ -108,6 +131,7 @@ async function loadBranchNames(
 }
 
 export default defineEventHandler(async (event: H3Event) => {
+  applyPublicCors(event)
   const config = useRuntimeConfig(event)
   const publicToken = String(config.directusPublicToken ?? '')
   if (!publicToken) {
@@ -122,12 +146,40 @@ export default defineEventHandler(async (event: H3Event) => {
   const id = getRouterParam(event, 'id')
   if (!id)
     throw createError({ statusCode: 400, statusMessage: 'An event id is required' })
-  if (!isEventId(id))
+  const byId = isEventId(id)
+  const bySlug = /^[a-z0-9][a-z0-9-]{0,79}$/i.test(id)
+  if (!byId && !bySlug)
     throw createError({
       statusCode: 400,
-      statusMessage: 'That is not a valid event id',
+      statusMessage: 'That is not a valid event id or slug',
       data: { code: 'event_id_invalid' },
     })
+  let resolvedId = id
+  if (!byId) {
+    // The public token's policy does not accept a slug filter, so resolve the
+    // slug to an id with the server token first, then run the public feed
+    // predicate by id. Only the id is read here.
+    try {
+      const bySlug = await directusFetch<{ data: Array<{ id: string }> }>(
+        event,
+        '/items/events',
+        {
+          accessToken: String(config.directusServerToken ?? ''),
+          query: {
+            filter: JSON.stringify({ slug: { _eq: id } }),
+            fields: 'id',
+            limit: 1,
+          },
+        },
+      )
+      resolvedId = bySlug.data?.[0]?.id ?? ''
+    } catch {
+      resolvedId = ''
+    }
+    if (!resolvedId) {
+      throw createError({ statusCode: 404, statusMessage: 'That event is not available' })
+    }
+  }
 
   // Fail closed on a policy gap: if the public Directus role is not
   // granted the section fields yet, Directus answers 403 and this route
@@ -140,9 +192,10 @@ export default defineEventHandler(async (event: H3Event) => {
       accessToken: publicToken,
       query: {
         filter: {
-          id: { _eq: id },
+          id: { _eq: resolvedId },
           visibility: { _eq: 'public' },
           status: { _eq: 'published' },
+          is_series: { _eq: false },
         },
         limit: 1,
         fields: PUBLIC_DETAIL_FIELDS,
@@ -179,13 +232,89 @@ export default defineEventHandler(async (event: H3Event) => {
   // (draft/private/login/custom) fails closed to null — the client renders
   // "not shared publicly" instead of the content.
   const atPublic = (mark: string): boolean => mark === 'public'
+
+  // Public multi-day schedule (AFC-1361). Sessions live in attendance_sessions
+  // and are hidden from the public page with public_visible=false. A narrow
+  // server-token projection returns only time/place/title fields; headcounts
+  // and check-in data never leave this route.
+  let publicSchedule: Array<Record<string, unknown>> = []
+  if (atPublic(row.schedule_visibility)) {
+    try {
+      const sessions = await directusFetch<{
+        data: Array<{
+          id: string
+          session_name: string
+          session_date: string
+          start_time: string | null
+          end_time: string | null
+          venue: string | null
+          speaker: string | null
+          join_url: string | null
+          requires_checkout: boolean | null
+        }>
+      }>(event, '/items/attendance_sessions', {
+        accessToken: String(config.directusServerToken ?? ''),
+        query: {
+          filter: JSON.stringify({
+            event: { _eq: row.id },
+            public_visible: { _eq: true },
+          }),
+          fields:
+            'id,session_name,session_date,start_time,end_time,venue,speaker,join_url,requires_checkout',
+          sort: 'session_date,start_time,session_name',
+          limit: -1,
+        },
+      })
+      // Multi-speaker (0130): resolve the junction to display names so the
+      // public page never leaks a raw booking id. Best-effort: a failed
+      // lookup degrades to the legacy single speaker column.
+      let speakerSets = new Map<string, string[]>()
+      let names = new Map<string, string>()
+      try {
+        const adminToken = await directusAdminToken(event)
+        speakerSets = await readSessionSpeakers(
+          event,
+          adminToken,
+          (sessions.data ?? []).map((session) => String(session.id)),
+        )
+        const allSpeakerIds = [...new Set([...speakerSets.values()].flat())]
+        names = await speakerDisplayNames(event, adminToken, allSpeakerIds)
+      } catch {
+        speakerSets = new Map<string, string[]>()
+        names = new Map<string, string>()
+      }
+      publicSchedule = sessions.data.map((session) => {
+        const ids = speakerSets.get(String(session.id)) ?? []
+        return {
+          id: session.id,
+          session_name: session.session_name,
+          session_date: session.session_date,
+          start_time: session.start_time,
+          end_time: session.end_time,
+          venue: session.venue,
+          speaker: session.speaker,
+          speakers: ids,
+          speaker_names: ids.map((speakerId) => names.get(speakerId) ?? 'Speaker'),
+          join_url: session.join_url,
+          requires_checkout: session.requires_checkout === true,
+        }
+      })
+    } catch {
+      publicSchedule = []
+    }
+  }
+
   return {
     data: {
       id: row.id,
       title: row.title,
       summary: row.summary,
       description: row.description,
+      guidelines_url: row.guidelines_url ?? null,
+      guidelines_summary: row.guidelines_summary ?? null,
       event_type: row.event_type,
+      event_mode: row.event_mode,
+      meeting_link: row.meeting_link,
       start_at: row.start_at,
       end_at: row.end_at,
       location: row.location,
@@ -201,10 +330,19 @@ export default defineEventHandler(async (event: H3Event) => {
       age_min: row.age_min,
       age_max: row.age_max,
       registration_open: atPublic(row.registration_visibility),
+      feedback_questions: row.feedback_enabled
+        ? ((row as { feedback_questions?: unknown }).feedback_questions ?? [])
+        : [],
       branch_name: branchId ? (branchNames.get(branchId) ?? null) : null,
       speakers: atPublic(row.speakers_visibility) ? (row.speakers ?? []) : null,
       resources: atPublic(row.resources_visibility) ? (row.resources ?? []) : null,
-      schedule: atPublic(row.schedule_visibility) ? (row.schedule ?? []) : null,
+      schedule: atPublic(row.schedule_visibility) ? publicSchedule : null,
+      checkin_window: {
+        session_checkin_cutoff_minutes_after_start:
+          row.session_checkin_cutoff_minutes_after_start ?? 30,
+        session_list_hide_minutes_after_end:
+          row.session_list_hide_minutes_after_end ?? 30,
+      },
       sections: {
         registration: row.registration_visibility,
         speakers: row.speakers_visibility,

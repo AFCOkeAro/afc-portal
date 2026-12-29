@@ -12,7 +12,8 @@ export async function resolve(specifier, context, nextResolve) {
   if (
     specifier === '@afc/shared' ||
     specifier === '../../utils/portal' ||
-    specifier === '../../utils/office'
+    specifier === '../../utils/office' ||
+    specifier === '../../utils/telegram-notify'
   ) {
     return {
       url: new URL('./leave-decision-self-approval.stubs.mjs', import.meta.url).href,

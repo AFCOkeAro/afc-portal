@@ -5,6 +5,7 @@ import {
   findScopedItem,
   getPortalScope,
   listItems,
+  requirePositionalDepartmentModule,
   throwStoreUnavailable,
   throwValidation,
   updateItem,
@@ -34,6 +35,7 @@ export default defineEventHandler(async (event) => {
   if (!guideId) {
     throw createError({ statusCode: 400, statusMessage: 'A guide id is required' })
   }
+  requirePositionalDepartmentModule(scope, id, 'guides')
 
   const parsed = departmentGuidePatchSchema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)

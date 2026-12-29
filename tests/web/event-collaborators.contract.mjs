@@ -101,6 +101,35 @@ describe('AFC-880 area enforcement', () => {
   })
 })
 
+describe('0180 per-area read-only organiser access', () => {
+  it('adds a read_only_areas subset column and grants it to the app', () => {
+    const src = sqlOf(
+      'services/directus/schema/migrations/20261216_0180_collaborator_read_only_areas.sql',
+    )
+    assert.match(src, /ADD COLUMN IF NOT EXISTS read_only_areas jsonb/)
+    assert.match(src, /read_only_areas <@ areas/)
+    assert.match(
+      src,
+      /GRANT SELECT \(read_only_areas\), INSERT \(read_only_areas\), UPDATE \(read_only_areas\)/,
+    )
+  })
+
+  it('the organiser write gate refuses a read-only area', () => {
+    const src = codeOf('apps/web/server/utils/organiser.ts')
+    assert.match(src, /organiser_area_read_only/)
+    assert.match(src, /readOnly\.includes\(area\)/)
+    const page = codeOf('apps/web/pages/organiser/events/[id].vue')
+    assert.match(page, /canWrite\('budget'\)/)
+    assert.match(page, /read_only_areas/)
+  })
+
+  it('the add form accepts optional read-only areas within the grant', () => {
+    const src = codeOf('packages/shared/src/schemas/operations.ts')
+    assert.match(src, /read_only_areas/)
+    assert.match(src, /Read-only areas must be among the granted areas/)
+  })
+})
+
 describe('AFC-880 collaborator UI', () => {
   it('the event page mounts the manager with per-area ticks', () => {
     const src = codeOf('apps/web/pages/events/[id].vue')

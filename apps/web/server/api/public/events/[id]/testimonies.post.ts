@@ -47,6 +47,7 @@ export default defineEventHandler(async (event) => {
           id: { _eq: id },
           visibility: { _eq: 'public' },
           status: { _eq: 'published' },
+          is_series: { _eq: false },
         },
         fields: 'id,branch',
         limit: 1,

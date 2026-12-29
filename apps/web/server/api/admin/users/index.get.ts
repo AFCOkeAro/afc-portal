@@ -1,4 +1,5 @@
-import { requireArea } from '../../../utils/admin-guard'
+import { requireAccessViewer } from '../../../utils/admin-guard'
+import { coverageAllowsUser, loadAccessCoverage } from '../../../utils/access-coverage'
 import { directusFetch } from '../../../utils/directus'
 import { directusAdminToken } from '../../../utils/directus-admin'
 
@@ -13,7 +14,7 @@ import { directusAdminToken } from '../../../utils/directus-admin'
  * by name or email as before.
  */
 export default defineEventHandler(async (event) => {
-  await requireArea(event)
+  const scope = await requireAccessViewer(event)
   const adminToken = await directusAdminToken(event)
   const query = getQuery(event)
   const search = typeof query.search === 'string' ? query.search.trim() : ''
@@ -24,6 +25,7 @@ export default defineEventHandler(async (event) => {
       first_name: string | null
       last_name: string | null
       staff_role: string | null
+      staff_roles?: string[] | null
       status: string
       branch: string | null
       zone: string | null
@@ -40,15 +42,34 @@ export default defineEventHandler(async (event) => {
             filter: {
               _and: [{ staff_role: { _nnull: true } }, { staff_role: { _neq: 'none' } }],
             },
-            fields: 'id,email,first_name,last_name,staff_role,status,branch,zone,area',
+            fields:
+              'id,email,first_name,last_name,staff_role,staff_roles,status,branch,zone,area',
             sort: 'email',
             limit: 100,
           }
         : {
             search,
-            fields: 'id,email,first_name,last_name,staff_role,status,branch,zone,area',
+            fields:
+              'id,email,first_name,last_name,staff_role,staff_roles,status,branch,zone,area',
             limit: 25,
           },
   })
-  return { data: users.data ?? [] }
+  const coverage = await loadAccessCoverage(event, scope, adminToken)
+  const data = (users.data ?? []).filter((user) => {
+    if (coverage.role === 'zone_admin') {
+      if (
+        ['super_admin', 'Administrator', 'area_admin', 'zone_admin'].includes(
+          String(user.staff_role ?? ''),
+        )
+      ) {
+        return false
+      }
+    }
+    return coverageAllowsUser(coverage, {
+      branch: user.branch,
+      zone: user.zone,
+      area: user.area,
+    })
+  })
+  return { data }
 })

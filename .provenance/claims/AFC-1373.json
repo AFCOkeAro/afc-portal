@@ -1,0 +1,18 @@
+{
+  "issue": "AFC-1373",
+  "authorAgentId": "8f6e42d7-fb6e-4e6c-904b-dfdda50000ed",
+  "authorName": "Operator (Owner directive 2026-12-03)",
+  "claimedAt": "2026-12-03T00:00:00Z",
+  "paths": [
+    "packages/shared/src/office-feed.ts",
+    "apps/web/server/api/calendar/index.get.ts",
+    "apps/web/components/CalendarViews.vue",
+    "apps/web/components/NotificationBell.vue",
+    "apps/web/utils/calendar-ranges.ts",
+    "apps/web/nuxt.config.ts",
+    "apps/web/server/api/cron/event-reminders.post.ts",
+    ".provenance/claims/AFC-1373.json"
+  ],
+  "status": "Owner directive: multi-day event indicators, today app notifications and event reminder emails.",
+  "whatTheChangeActuallyDoes": "Projects multi-day events into one calendar item per day with Day x/y labels, adds an Events today section to the notification bell, and adds a cron-protected route that sends today or next-seven-days event emails to NUXT_EVENT_REMINDER_EMAILS."
+}

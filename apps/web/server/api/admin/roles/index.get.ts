@@ -1,5 +1,9 @@
-import { isProtectedRole } from '../../../utils/custom-grants'
-import { requireArea } from '../../../utils/admin-guard'
+import {
+  isProtectedRole,
+  isPublicServiceRole,
+  staffRoleForDirectusRoleName,
+} from '../../../utils/custom-grants'
+import { requireAccessViewer } from '../../../utils/admin-guard'
 import { directusFetch } from '../../../utils/directus'
 import { directusAdminToken } from '../../../utils/directus-admin'
 
@@ -15,7 +19,7 @@ interface DirectusRole {
  * is a custom role whose grants come from its Directus permissions.
  */
 export default defineEventHandler(async (event) => {
-  await requireArea(event)
+  await requireAccessViewer(event)
   const adminToken = await directusAdminToken(event)
   const roles = await directusFetch<{ data: DirectusRole[] }>(event, '/roles', {
     accessToken: adminToken,
@@ -27,7 +31,9 @@ export default defineEventHandler(async (event) => {
       id: role.id,
       name: role.name,
       description: role.description,
+      staffRole: staffRoleForDirectusRoleName(role.name) ?? role.name,
       builtIn: builtIn(role.name),
+      assignable: !isPublicServiceRole(role.name),
     })),
   }
 })

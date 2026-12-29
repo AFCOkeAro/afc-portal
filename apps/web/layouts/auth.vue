@@ -14,10 +14,10 @@
     <div class="w-full max-w-md">
       <NuxtLink
         to="/"
-        class="mb-6 flex items-center justify-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
+        class="mb-6 flex flex-wrap items-center justify-center gap-2 text-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
       >
         <UIcon name="i-lucide-church" class="size-7 text-primary-500" />
-        <h1 class="text-xl font-semibold">Apostolic Faith Church Portal</h1>
+        <h1 class="text-lg font-semibold sm:text-xl">Apostolic Faith Church Portal</h1>
       </NuxtLink>
       <slot />
     </div>

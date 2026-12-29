@@ -1,0 +1,27 @@
+{
+  "issue": "AFC-1454",
+  "authorName": "Operator (2026-12-08 member-login session)",
+  "claimedAt": "2026-12-08T00:00:00Z",
+  "status": "Phase: code complete; awaiting merge + deploy + QA verify",
+  "paths": [
+    ".provenance/claims/AFC-1454.json",
+    "apps/web/server/api/public/membership.post.ts",
+    "apps/web/server/utils/session.ts",
+    "apps/web/pages/member/index.vue",
+    "apps/web/components/MemberLoginForm.vue",
+    "apps/web/pages/login.vue",
+    "apps/web/pages/member/login.vue",
+    "apps/web/pages/staff/login.vue",
+    "apps/web/middleware/auth.global.ts",
+    "apps/web/pages/member/reset.vue",
+    "apps/web/pages/member/forgot.vue",
+    "apps/web/pages/workers/claim.vue",
+    "services/wp/theme/afc-pathway-child/functions.php",
+    "services/wp/theme/afc-pathway-child/assets/confirmation.js",
+    "tests/web/member-password-reset.contract.mjs",
+    "tests/web/tags-manager.contract.mjs",
+    "tests/web/member-session-expiry-1453.contract.mjs"
+  ],
+  "basis": "Three owner reports, one branch. (1) 'After filling the form, members still can't login - incorrect password': reproduced end-to-end on staging (repro-pw: membership submit #2 for an existing member answers 200 success while ensureMemberUser returns exists:true and SILENTLY DISCARDS the typed password; login with it 401s, the old password still works). Fix: for an existing member-owned account the route now mints + emails the member set-password link (same one-time token mechanics as POST /api/auth/member-password/request: prune -> HMAC hash -> 30-min expiry -> send), returns password_link_sent, never applying the password blind (the form is public - a blind set would be a takeover primitive; the emailed link is the email-verified path per ADR-0014). The WP handler forwards account_exists + password_link_sent, and the confirmation page shows the 'success-existing' copy: 'We did NOT overwrite your password. We emailed you a secure one-time link...'. (2) 'Member login as the default, admin on a different route': /login is now the shared member sign-in (components/MemberLoginForm.vue, shared with the kept /member/login alias); the staff entrance moved to /staff/login (no redirect parameter - the open-redirect surface the old page validated is gone by construction); the guard routes each signed-in identity to its own shell and members bounced out of protected routes now land on /login. Welcome email, forgot/reset links, worker-claim copy and the WP confirmation copy all point at /login. (3) The 'flashes error messages' report (diagnosed with a scripted headless-browser journey + a QA account): the sealed cookie (24h) outlived the session's own expiresAt (8h member OTP / shorter time-box), so the guard admitted expired sessions and member routes 401'd after the fact - the stranded error state. readSession now refuses an expired session (the guard sends the member to sign-in before any page renders; route-level re-checks stay for the DB-backed access time-box), and member/index.vue recovers a 401 to sign-in instead of a dead error card.",
+  "verification": "Repro script (staging): pre-fix, form submit #2 -> 200 then login P2 -> 401 with P1 still valid; post-fix expected: 200 + password_link_sent, member guided by the emailed link (staging mail to example.org bounces -> password_link_sent=false, which the copy handles). Contract suites: member-password-reset + tags-manager + member-flow-1452 = 54/55 with only the pre-existing member-profile-QR failure; prettier clean; typecheck 0; lint 0; build green. Runtime QA owed on production: fresh-member password login (works today, verify), existing-member flow shows the emailed-link copy and the link sets the password, /login renders the member form with the staff link, /staff/login renders the staff form, expired-session member lands on sign-in instead of the dead page."
+}

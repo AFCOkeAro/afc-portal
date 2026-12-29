@@ -289,6 +289,11 @@ self_test() {
 
   make_repo() {
     local d="$1"
+    case "$d" in
+      "$tmp"/*) ;;
+      *) echo "refusing self-test repository outside temp dir: $d" >&2; return 1 ;;
+    esac
+    # skylos: ignore-start SKY-D215 self-test repos live under the mktemp -d shown above and are guarded to stay inside it
     mkdir -p "$d/scripts" "$d/services/directus/schema/engine" "$d/.provenance/claims" "$d/apps" "$d/hooks"
     cp "$GUARD" "$d/scripts/dirty-path-guard.sh"
     cp "$ROOT_DEFAULT/scripts/r2-grandfathered.json" "$d/scripts/r2-grandfathered.json" 2>/dev/null \
@@ -305,6 +310,7 @@ EOF
     chmod +x "$d/hooks/commit-msg"
     git -C "$d" config core.hooksPath "$d/hooks"
     git -C "$d" add -A && git -C "$d" commit -qm "chore: scaffold"
+    # skylos: ignore-end
   }
 
   # commit_b <repo> <subject> [body] -> returns git commit's exit code, using -m

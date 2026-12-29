@@ -217,7 +217,110 @@ const officerInput = ref('')
 const assigning = ref(false)
 const assignError = ref('')
 
-async function assignOfficer(officer: string | null): Promise<void> {
+/* ---- One-off message to this visitor (email today; WA when templated) ---- */
+const messageChannel = ref<'email' | 'whatsapp'>('email')
+const messageSubject = ref('')
+const messageBody = ref('')
+const messageSending = ref(false)
+const messageError = ref('')
+const messageDone = ref('')
+
+async function sendVisitorMessage(): Promise<void> {
+  messageError.value = ''
+  messageDone.value = ''
+  if (!messageBody.value.trim()) {
+    messageError.value = 'Write the message first.'
+    return
+  }
+  messageSending.value = true
+  try {
+    const result = await api.post<{ data: { sent: boolean; channel: string } }>(
+      `/api/visitors/${id}/message`,
+      {
+        channel: messageChannel.value,
+        subject: messageSubject.value,
+        message: messageBody.value,
+      },
+    )
+    if (result.data.sent) {
+      messageDone.value = `Sent via ${result.data.channel}. Logged in the communications history.`
+      messageBody.value = ''
+      messageSubject.value = ''
+    }
+  } catch (cause) {
+    messageError.value =
+      (cause as { message?: string }).message ?? 'Could not send the message'
+  } finally {
+    messageSending.value = false
+  }
+}
+
+/* ---- Welfare leadership registry (0146): appointments per branch. The
+ * visitor assignment validates against these; the card manages them inline
+ * so the chicken-and-egg (no officer yet, cannot assign) is resolved where
+ * the work happens. ---- */
+const welfareAppointments =
+  ref<Array<{ id: string; person: string; person_name: string | null; status: string }>>()
+const appointmentOfficerId = ref('')
+const appointing = ref(false)
+const appointmentError = ref('')
+
+const { data: appointmentsData, refresh: refreshAppointments } = await useAsyncData(
+  `visitor-${id}-welfare-appointments`,
+  () =>
+    visitor.value?.branch
+      ? api.get<{
+          data: Array<{
+            id: string
+            person: string
+            person_name: string | null
+            status: string
+          }>
+        }>('/api/leadership/appointments', {
+          query: { branch: visitor.value.branch, position: 'welfare' },
+        })
+      : Promise.resolve({ data: [] }),
+  { watch: [() => visitor.value?.branch] },
+)
+welfareAppointments.value = appointmentsData.value?.data ?? []
+
+async function createAppointment(): Promise<void> {
+  if (!appointmentOfficerId.value || !visitor.value?.branch) return
+  appointing.value = true
+  appointmentError.value = ''
+  try {
+    await api.post('/api/leadership/appointments', {
+      user: appointmentOfficerId.value,
+      branch: visitor.value.branch,
+      position: 'welfare',
+    })
+    appointmentOfficerId.value = ''
+    await refreshAppointments()
+  } catch (cause) {
+    appointmentError.value =
+      (cause as { message?: string }).message ?? 'Could not appoint the officer'
+  } finally {
+    appointing.value = false
+  }
+}
+
+async function endAppointment(appointmentId: string): Promise<void> {
+  appointmentError.value = ''
+  try {
+    await api.patch(`/api/leadership/appointments/${appointmentId}`, {
+      status: 'ended',
+    })
+    await refreshAppointments()
+  } catch (cause) {
+    appointmentError.value =
+      (cause as { message?: string }).message ?? 'Could not end the appointment'
+  }
+}
+
+// Retry once on the 503 officer-registry path: the registry read (not the
+// assignment) is usually what failed, and the verification result changes
+// nothing about the visitor row, so a retry is side-effect free.
+async function assignOfficer(officer: string | null, retry = true): Promise<void> {
   assigning.value = true
   assignError.value = ''
   try {
@@ -225,8 +328,18 @@ async function assignOfficer(officer: string | null): Promise<void> {
     officerInput.value = ''
     await refresh()
   } catch (cause) {
-    assignError.value =
+    const message =
       (cause as { message?: string }).message ?? 'Could not assign the officer'
+    if (retry && /unavailable/i.test(message)) {
+      assigning.value = false
+      assignError.value = ''
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+      await assignOfficer(officer, false)
+      return
+    }
+    assignError.value =
+      message +
+      (/unavailable/i.test(message) ? ' Wait a moment, then press Assign again.' : '')
   } finally {
     assigning.value = false
   }
@@ -440,7 +553,7 @@ async function convert(mode: 'create' | 'link'): Promise<void> {
             </div>
             <div class="flex justify-between gap-3">
               <dt class="text-gray-500 dark:text-gray-400">Phone</dt>
-              <dd>{{ visitor.phone || '—' }}</dd>
+              <dd><ContactLinks :phone="visitor.phone" /></dd>
             </div>
             <div class="flex justify-between gap-3">
               <dt class="text-gray-500 dark:text-gray-400">Email</dt>
@@ -525,6 +638,51 @@ async function convert(mode: 'create' | 'link'): Promise<void> {
           <p v-else class="text-sm text-gray-500 dark:text-gray-400">
             No notes recorded.
           </p>
+        </UCard>
+
+        <UCard>
+          <template #header
+            ><h2 class="text-base font-semibold">Message visitor</h2></template
+          >
+          <p class="mb-3 text-xs text-gray-500 dark:text-gray-400">
+            One-off follow-up to this visitor only — email sends today, WhatsApp unlocks
+            with an approved template. Every send is logged in the communications history.
+          </p>
+          <div class="grid gap-2 sm:grid-cols-2">
+            <UFormField label="Channel">
+              <USelect
+                v-model="messageChannel"
+                :items="[
+                  { label: 'Email', value: 'email' },
+                  { label: 'WhatsApp (template pending)', value: 'whatsapp' },
+                ]"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Subject (email only)">
+              <UInput v-model="messageSubject" class="w-full" />
+            </UFormField>
+          </div>
+          <UFormField label="Message" class="mt-2" required>
+            <UTextarea v-model="messageBody" :rows="3" class="w-full" />
+          </UFormField>
+          <UAlert
+            v-if="messageError"
+            class="mt-2"
+            color="error"
+            variant="subtle"
+            :description="messageError"
+          />
+          <p v-if="messageDone" class="mt-2 text-xs text-green-700 dark:text-green-400">
+            {{ messageDone }}
+          </p>
+          <UButton
+            class="mt-2"
+            size="sm"
+            label="Send message"
+            :loading="messageSending"
+            @click="sendVisitorMessage"
+          />
         </UCard>
       </div>
 
@@ -630,23 +788,94 @@ async function convert(mode: 'create' | 'link'): Promise<void> {
             v-if="canUpdate"
             class="mt-4 border-t border-gray-100 pt-4 dark:border-gray-800"
           >
-            <UFormField label="Welfare officer (Directus user id)">
-              <UInput
+            <UFormField label="Welfare officer">
+              <UserPicker
                 v-model="officerInput"
-                placeholder="User id holding the Welfare position"
-                class="w-full"
+                aria-label="Welfare officer"
+                :branch="visitor.branch ?? undefined"
               />
             </UFormField>
             <p class="mt-1 text-xs text-gray-500">
               Assignment is restricted to Welfare position holders in this branch.
             </p>
+            <div class="mt-3 border-t border-gray-100 pt-3 dark:border-gray-800">
+              <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                Welfare leadership — this branch
+              </p>
+              <ul
+                v-if="(welfareAppointments ?? []).length > 0"
+                class="mt-1 space-y-1 text-sm"
+              >
+                <li
+                  v-for="appointment in welfareAppointments"
+                  :key="appointment.id"
+                  class="flex items-center justify-between gap-2"
+                >
+                  <span>{{ appointment.person_name ?? appointment.person }}</span>
+                  <span class="flex items-center gap-1">
+                    <UBadge
+                      size="sm"
+                      :color="appointment.status === 'current' ? 'success' : 'neutral'"
+                      variant="subtle"
+                    >
+                      {{ appointment.status }}
+                    </UBadge>
+                    <UButton
+                      v-if="canUpdate && appointment.status === 'current'"
+                      size="xs"
+                      variant="ghost"
+                      label="End"
+                      @click="endAppointment(appointment.id)"
+                    />
+                  </span>
+                </li>
+              </ul>
+              <p v-else class="mt-1 text-xs text-gray-500">
+                No welfare officers recorded for this branch yet.
+              </p>
+              <div v-if="canUpdate" class="mt-2 flex items-end gap-2">
+                <UFormField label="Appoint officer" class="flex-1">
+                  <UserPicker
+                    v-model="appointmentOfficerId"
+                    aria-label="Appoint welfare officer"
+                    :branch="visitor.branch ?? undefined"
+                  />
+                </UFormField>
+                <UButton
+                  size="sm"
+                  label="Appoint"
+                  :loading="appointing"
+                  :disabled="!appointmentOfficerId"
+                  @click="createAppointment()"
+                />
+              </div>
+              <UAlert
+                v-if="appointmentError"
+                class="mt-2"
+                color="error"
+                variant="subtle"
+                :description="appointmentError"
+              />
+            </div>
             <UAlert
               v-if="assignError"
               class="mt-3"
               color="error"
               variant="subtle"
               :description="assignError"
-            />
+            >
+              <template #actions>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  label="Retry"
+                  @click="
+                    assignOfficer(visitor.follow_up_owner ? null : officerInput || null)
+                  "
+                />
+              </template>
+            </UAlert>
             <div class="mt-3 flex flex-wrap gap-2">
               <UButton
                 size="sm"

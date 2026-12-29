@@ -30,6 +30,13 @@ services:
         NUXT_PUBLIC_BUILD_SHA: ${NUXT_PUBLIC_BUILD_SHA:-}
     image: ${WEB_IMAGE:-afc-web:staging}
     restart: unless-stopped
+    # Telegram pastor report (server-only): NUXT_TELEGRAM_BOT_TOKEN and
+    # NUXT_TELEGRAM_PASTOR_CHAT_IDS (plus optional NUXT_TELEGRAM_CHAT_ID) are
+    # loaded from the host file /etc/afc-telegram.env (mode 600). Missing file
+    # is safe — the transport stays disabled until values are added.
+    env_file:
+      - path: /etc/afc-telegram.env
+        required: false
     # Zero-downtime staging deploys: SIGTERM must drain in-flight
     # requests (notably the Directus refresh reseal) instead of
     # cutting them. Caddy retries while the replacement boots.
@@ -52,6 +59,25 @@ services:
       # AFC-1256: Turnstile secret. Without it NODE_ENV=production fails
       # closed with 503 bot_verification_unavailable before any seat work.
       NUXT_TURNSTILE_SECRET_KEY: ${NUXT_TURNSTILE_SECRET_KEY:-}
+      # Public Turnstile widget site key (mirrors production compose).
+      NUXT_PUBLIC_TURNSTILE_SITE_KEY: ${NUXT_PUBLIC_TURNSTILE_SITE_KEY:-}
+      # Single-Turnstile WP form: the church server presents this key on the
+      # lookup + profile pre-checks instead of a user token. Server-side only.
+      NUXT_WP_INTERNAL_KEY: ${NUXT_WP_INTERNAL_KEY:-}
+      # Google Drive document library + Google Photos album sync (Dec 2026).
+      GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
+      GOOGLE_OAUTH_REFRESH_TOKEN: ${GOOGLE_OAUTH_REFRESH_TOKEN:-}
+      GOOGLE_DRIVE_CLIENT_ID: ${GOOGLE_DRIVE_CLIENT_ID:-}
+      GOOGLE_DRIVE_CLIENT_SECRET: ${GOOGLE_DRIVE_CLIENT_SECRET:-}
+      GOOGLE_DRIVE_REFRESH_TOKEN: ${GOOGLE_DRIVE_REFRESH_TOKEN:-}
+      GOOGLE_DRIVE_API_KEY: ${GOOGLE_DRIVE_API_KEY:-}
+      GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON: ${GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON:-}
+      GOOGLE_PHOTOS_CLIENT_ID: ${GOOGLE_PHOTOS_CLIENT_ID:-}
+      GOOGLE_PHOTOS_CLIENT_SECRET: ${GOOGLE_PHOTOS_CLIENT_SECRET:-}
+      GOOGLE_PHOTOS_REFRESH_TOKEN: ${GOOGLE_PHOTOS_REFRESH_TOKEN:-}
+      GOOGLE_PHOTOS_ALBUM_ID: ${GOOGLE_PHOTOS_ALBUM_ID:-}
+      GOOGLE_PHOTOS_ALBUM_TITLE: ${GOOGLE_PHOTOS_ALBUM_TITLE:-}
       # AFC-1250: Flow-triggered ticket email transport. The SMTP values are
       # the same mailbox Directus uses; the flow secret is server-only.
       NUXT_SMTP_HOST: ${EMAIL_SMTP_HOST:-}
@@ -75,6 +101,9 @@ services:
       NUXT_WHATSAPP_TEMPLATE_NAME_TICKET: ${WHATSAPP_TEMPLATE_NAME_TICKET:-}
       NUXT_WHATSAPP_TEMPLATE_NAME_DIGEST: ${WHATSAPP_TEMPLATE_NAME_DIGEST:-}
       NUXT_WHATSAPP_TEMPLATE_LANG: ${WHATSAPP_TEMPLATE_LANG:-}
+      NUXT_WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+      NUXT_WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+      NUXT_WHATSAPP_WEBHOOK_PATH_TOKEN: ${WHATSAPP_WEBHOOK_PATH_TOKEN:-}
       # Staging SHA-proof (AFC-718): runtime fallback for the build SHA the
       # image baked in above. Resolves from the host .env, same as every
       # other entry in this block; empty means the probe reports 'unknown'.

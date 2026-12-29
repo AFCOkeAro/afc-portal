@@ -102,4 +102,18 @@ describe('modern WordPress public theme', () => {
     assert.match(functions, /function afc_combine_phone/)
     assert.match(functions, /function afc_phone_is_valid/)
   })
+
+  it('submits to admin-post by attribute and retries a dropped submit once', () => {
+    const js = read('assets/registration.js')
+    // The hidden input named "action" shadows form.action (yields
+    // "[object HTMLInputElement]" and every submit 404s): the attribute —
+    // the real admin-post.php URL — must be read directly.
+    assert.match(js, /form\.getAttribute\('action'\)/)
+    assert.doesNotMatch(js, /fetch\(form\.action/)
+    // Slow networks: deadline plus exactly one retry on transport failure
+    // only; HTTP answers are never retried.
+    assert.match(js, /AbortController/)
+    assert.match(js, /attempts >= 2/)
+    assert.match(js, /error instanceof TypeError/)
+  })
 })

@@ -80,7 +80,7 @@ if [ "${#MIGRATIONS[@]}" -gt 0 ]; then
   # Directus restarts. Restart it now, before the web build, and wait for
   # healthy so the new image boots against a schema it can actually read.
   log "restarting directus to refresh its schema cache"
-  docker compose -f compose.yml -f compose.directus.yml restart directus >/dev/null 2>&1 \
+  ( cd "$COMPOSE_DIR" && docker compose -f compose.yml -f compose.directus.yml restart directus ) >/dev/null 2>&1 \
     || { log "FATAL: directus restart failed; web NOT rebuilt"; exit 1; }
   for _ in $(seq 1 20); do
     DIRECTUS_HEALTH="$(docker inspect staging-directus-1 --format '{{.State.Health.Status}}' 2>/dev/null)"
@@ -91,6 +91,16 @@ if [ "${#MIGRATIONS[@]}" -gt 0 ]; then
     || { log "FATAL: directus did not become healthy after restart; web NOT rebuilt"; exit 1; }
 else
   log "no new migrations"
+fi
+
+# Directus caches the database schema in memory. A migration that adds a table
+# or column is invisible to the API until the cache is cleared; do it here so a
+# deploy never needs a manual Directus restart. Best effort: the web deploy
+# below is still the primary gate, and an unchanged schema makes this a no-op.
+if [ "${#MIGRATIONS[@]}" -gt 0 ]; then
+  log "refreshing Directus schema cache"
+  bash "$REPO/scripts/directus-schema-refresh.sh" staging-directus-1 "$ENV_FILE" \
+    || log "WARN: Directus schema refresh failed; check the container before using new tables"
 fi
 
 # Marker first: compose interpolates the host .env value both as the

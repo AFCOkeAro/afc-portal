@@ -2,6 +2,7 @@ import type { H3Event } from 'h3'
 import { directusFetch } from './directus'
 import {
   ageFromDob,
+  findScopedItem,
   listItems,
   mergeFilters,
   requireZoneInScope,
@@ -33,16 +34,25 @@ export const CAMPUS_STUDENT_FIELDS = [
   'id',
   'person',
   'institution',
+  'campus',
+  'campus_match_status',
+  'campus_match_note',
   'course',
   'level',
   'admission_year',
   'graduation_year',
   'coordinator',
+  'mentor_person',
+  'poc_person',
   'afcf_handshake_status',
+  'afcf_handshake_date',
   'afcmf_linked',
   'nysc_status',
   'nysc_deployment',
   'next_checkup_date',
+  'school_branch',
+  'checkin_date',
+  'home_officer',
   'financial_support_total',
   'branch',
   'zone',
@@ -86,8 +96,22 @@ export const COACHING_FACILITATOR_FIELDS = [
   'person',
   'programme',
   'subject',
+  'subjects',
+  'all_subjects',
   'registration_date',
   'call_status',
+  'status',
+  'created_at',
+  'updated_at',
+]
+
+export const COACHING_STUDENT_FIELDS = [
+  'id',
+  'programme',
+  'campus_student',
+  'person',
+  'subjects',
+  'registration_date',
   'status',
   'created_at',
   'updated_at',
@@ -126,11 +150,14 @@ export const EXAM_RESULT_FIELDS = [
   'campus_student',
   'person',
   'exam',
+  'exam_body',
   'exam_year',
   'scores',
   'aggregate',
   'status',
   'institution',
+  'course',
+  'candidate_number',
   'recorded_by',
   'created_at',
   'updated_at',
@@ -409,9 +436,7 @@ export async function assertStudentInScope(
       accessToken: scope.token,
       query: {
         fields:
-          collection === '/items/campus_students'
-            ? 'id,branch,zone,person'
-            : 'id,branch,zone',
+          collection === '/items/campus_students' ? 'id,branch,zone,person' : 'id,branch',
         limit: 1,
         filter: { id: { _eq: id } },
       },
@@ -440,9 +465,7 @@ export async function assertStudentInScope(
     accessToken: scope.token,
     query: {
       fields:
-        collection === '/items/campus_students'
-          ? 'id,branch,zone,person'
-          : 'id,branch,zone',
+        collection === '/items/campus_students' ? 'id,branch,zone,person' : 'id,branch',
       limit: 1,
       filter: { id: { _eq: id } },
     },
@@ -698,4 +721,35 @@ export function progressToCsv(rows: Array<Record<string, unknown>>): string[][] 
       String(row.remarks ?? ''),
     ]),
   ]
+}
+
+/**
+ * Mentor / POC pairing (Phase 3 Youth Campus Fellowship, 0267): the chosen
+ * person must be in the caller's scoped People directory. Optional pairings
+ * are cleared by sending null; never store a free-text name.
+ */
+export async function assertPairingPerson(
+  event: H3Event,
+  scope: PortalScope,
+  personId: string | null | undefined,
+  field: 'mentor_person' | 'poc_person',
+): Promise<void> {
+  if (!personId) return
+  const person = await findScopedItem<Record<string, unknown>>(
+    event,
+    scope,
+    'people',
+    personId,
+    { fields: ['id'] },
+  ).catch(() => null)
+  if (!person) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'Choose a person in your scope for that pairing',
+      data: {
+        code: 'validation_error',
+        fields: { [field]: 'Person not found in your scope' },
+      },
+    })
+  }
 }

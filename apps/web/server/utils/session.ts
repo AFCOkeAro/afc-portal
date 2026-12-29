@@ -49,7 +49,10 @@ function portalSession(event: H3Event) {
     password: sessionPassword(event),
     // Sealed cookies cannot be read by the client, so the lifetime is enforced
     // here and by `authSessionSchema` on the way out, not by the browser.
-    maxAge: 60 * 60 * 24,
+    // 7 days, sliding: every token refresh reseals the cookie, so an active
+    // user is not signed out weekly (board request Dec 2026 — the daily
+    // hard expiry was the "logged out all the time" complaint).
+    maxAge: 60 * 60 * 24 * 7,
     cookie: {
       httpOnly: true,
       sameSite: 'lax',
@@ -78,6 +81,22 @@ export async function readSession(event: H3Event): Promise<PortalSessionData | n
       typeof data.session !== 'object'
     ) {
       return null
+    }
+    // AFC-1453: the sealed cookie's maxAge (24h) is the transport bound, not
+    // the authority. The session's own `expiresAt` is: a member OTP session
+    // is 8h (AFC-482 S5), a member time-box can be shorter still, and a
+    // lapsed session used to keep passing `/api/auth/me` here — so the guard
+    // walked the member into `/member`, where every member route then 401'd
+    // (the per-request F1 re-check) and the member sat on a dead "We could
+    // not load your member record" page until a manual relogin. Expiry is
+    // now enforced at the one place every route already trusts: the guard
+    // sends an expired session to sign-in before any page renders. The
+    // route-level re-checks stay: they also cover the member access
+    // time-box, which needs a DB read this function must not do.
+    const expiry = data.session.expiresAt
+    if (typeof expiry === 'string' && expiry.length > 0) {
+      const expiresAt = Date.parse(expiry)
+      if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) return null
     }
     return data as PortalSessionData
   } catch {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
 import type { BranchSummary, EventRow, Paginated } from '~/types/portal'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 /**
  * Programmes list (AFC-649 §A): card grid matching the reference —
@@ -141,6 +142,48 @@ const happeningNowRows = computed(() =>
   ),
 )
 
+/* Merged Programs dashboard (Dec 2026): headline figures on top,
+   click-through list below. Counts come from the list meta totals plus
+   the already-loaded scoped rows — no extra endpoint. */
+const dashboardTotals = computed(() => ({
+  inScope: (upcoming.value?.meta.total ?? 0) + (past.value?.meta.total ?? 0),
+  upcoming: upcoming.value?.meta.total ?? 0,
+  past: past.value?.meta.total ?? 0,
+  live: happeningNowRows.value.length,
+}))
+const seriesComposition = computed(() => {
+  const counts = new Map<string, number>()
+  for (const row of [...(upcoming.value?.data ?? []), ...(past.value?.data ?? [])]) {
+    const label = seriesLine(row)
+    counts.set(label, (counts.get(label) ?? 0) + 1)
+  }
+  const accents = ['violet', 'blue', 'green', 'amber', 'rose', 'teal'] as const
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6)
+    .map(([label, value], i) => ({ label, value, accent: accents[i % accents.length]! }))
+})
+const invitationsCount = ref<number | null>(null)
+const { data: inviteCountData } = await useAsyncData(
+  'programmes-invitations-count',
+  async () => {
+    try {
+      return await api.get<{ meta: { total: number } }>('/api/invites', {
+        query: { page: 1, limit: 1 },
+      })
+    } catch {
+      return null
+    }
+  },
+)
+watch(
+  inviteCountData,
+  (value: { meta: { total: number } } | null) => {
+    invitationsCount.value = value?.meta.total ?? null
+  },
+  { immediate: true },
+)
+
 const scopeLabel = computed(() => {
   if (branch.value === 'all') return 'Showing all in your scope'
   const match = (branches.data.value ?? []).find((row) => row.id === branch.value)
@@ -237,31 +280,75 @@ const loadError = computed(() => upcomingError.value ?? pastError.value ?? null)
         </PermissionGate>
       </template>
     </PageHeader>
+    <SectionHubTabs group="events" active="/events" />
 
-    <p class="mb-3 text-xs text-gray-500 dark:text-gray-400">
+    <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <ScoreCard
+        label="Programmes in scope"
+        :value="dashboardTotals.inScope"
+        accent="blue"
+        to="#upcoming"
+        hint="Upcoming + past"
+      />
+      <ScoreCard
+        label="Happening now"
+        :value="dashboardTotals.live"
+        accent="rose"
+        to="#happening-now"
+        hint="Started, not yet ended"
+      />
+      <ScoreCard
+        label="Upcoming"
+        :value="dashboardTotals.upcoming"
+        accent="green"
+        to="#upcoming"
+        hint="Click through to the list below"
+      />
+      <ScoreCard
+        label="Invitations sent"
+        :value="invitationsCount ?? '—'"
+        accent="amber"
+        hint="Per programme: open one, then its Invitations tab"
+      />
+    </div>
+
+    <UCard v-if="seriesComposition.length > 1" class="mt-4">
+      <template #header>
+        <h2 class="text-sm font-semibold">Programmes by series</h2>
+      </template>
+      <DonutChart :segments="seriesComposition" />
+    </UCard>
+
+    <p class="mb-3 mt-4 text-xs text-gray-500 dark:text-gray-400">
       <UIcon name="i-lucide-map-pin" class="mr-1 inline size-3" />{{ scopeLabel }}
     </p>
 
     <UCard>
       <div class="flex flex-col gap-3 lg:flex-row">
-        <UInput
+        <SearchInput
           v-model="searchInput"
-          icon="i-lucide-search"
           placeholder="Search by theme, name or code"
           aria-label="Search programmes"
-          class="flex-1"
+          class="w-full min-w-0 lg:flex-1"
         />
-        <div class="flex gap-3">
+        <div class="flex flex-col gap-3 sm:flex-row">
           <USelect
             v-model="series"
             :items="seriesOptions"
             aria-label="Filter by series"
+            class="w-full sm:w-auto"
           />
-          <USelect v-model="year" :items="yearOptions" aria-label="Filter by year" />
+          <USelect
+            v-model="year"
+            :items="yearOptions"
+            aria-label="Filter by year"
+            class="w-full sm:w-auto"
+          />
           <USelect
             v-model="status"
             :items="statusOptions"
             aria-label="Filter by status"
+            class="w-full sm:w-auto"
           />
         </div>
       </div>
@@ -292,7 +379,7 @@ const loadError = computed(() => upcomingError.value ?? pastError.value ?? null)
     </div>
 
     <template v-else>
-      <section aria-label="Happening now" class="mt-6">
+      <section id="happening-now" aria-label="Happening now" class="mt-6 scroll-mt-28">
         <h2
           class="mb-3 flex items-center gap-2 text-sm font-medium text-gray-600 dark:text-gray-300"
         >
@@ -362,7 +449,7 @@ const loadError = computed(() => upcomingError.value ?? pastError.value ?? null)
         </div>
       </section>
 
-      <section aria-label="Upcoming programmes" class="mt-6">
+      <section id="upcoming" aria-label="Upcoming programmes" class="mt-6 scroll-mt-28">
         <h2
           class="mb-3 flex items-center gap-2 text-sm font-medium text-gray-600 dark:text-gray-300"
         >
@@ -427,7 +514,7 @@ const loadError = computed(() => upcomingError.value ?? pastError.value ?? null)
         </div>
       </section>
 
-      <section aria-label="Past programmes" class="mt-8">
+      <section id="past" aria-label="Past programmes" class="mt-8 scroll-mt-28">
         <h2
           class="mb-3 flex items-center gap-2 text-sm font-medium text-gray-600 dark:text-gray-300"
         >

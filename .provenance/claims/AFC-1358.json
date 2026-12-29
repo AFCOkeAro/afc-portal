@@ -1,0 +1,17 @@
+{
+  "issue": "AFC-1358",
+  "authorAgentId": "8f6e42d7-fb6e-4e6c-904b-dfdda50000ed",
+  "authorName": "Operator (MediaTech CTO directive 2026-12-02)",
+  "claimedAt": "2026-12-02T00:00:00Z",
+  "paths": [
+    "services/directus/schema/migrations/20261202_0089_event_payments_enabled_grant.sql",
+    "services/directus/schema/migrations/rollback/20261202_0089_event_payments_enabled_grant.down.sql",
+    "apps/web/server/api/events/[id]/sessions.get.ts",
+    "apps/web/pages/events/[id].vue",
+    "apps/web/pages/events/index.vue",
+    "apps/web/components/EventFormModal.vue",
+    ".provenance/claims/AFC-1358.json"
+  ],
+  "status": "Owner UX batch; reviewer of record MediaTech (CTO).",
+  "whatTheChangeActuallyDoes": "Grants event payments_enabled writes so event edits stop failing, removes the three revenue cards from overview, moves group/message registration actions to the top bar, adds check-in name suggestions from the scoped registration list, lists real attendance sessions in the check-in selector, makes event summary a textarea, fixes small-screen search/filter layout and hides low-priority registration columns on narrow screens, and formats expense figures with thousands separators."
+}

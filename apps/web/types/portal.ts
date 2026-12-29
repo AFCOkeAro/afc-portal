@@ -33,6 +33,7 @@ export interface BranchSummary {
   state?: string | null
   parent_branch?: string | null
   type_label?: string | null
+  headquarters_type?: 'none' | 'zone' | 'area' | 'area_zone' | null
   zone?: string | null
   area?: string | null
   /** AFC-672: geo + contact for the merged Churches map/tooltips. */
@@ -42,6 +43,10 @@ export interface BranchSummary {
   phone?: string | null
   email?: string | null
   pastor?: string | null
+  pastor_name?: string | null
+  /** Branch-configured Prayer Room slot labels (migration 0248). */
+  prayer_room_time_1?: string | null
+  prayer_room_time_2?: string | null
 }
 
 export interface ZoneSummary {
@@ -55,6 +60,7 @@ export interface ZoneSummary {
   geo_lng?: number | null
   address?: string | null
   leader?: string | null
+  leader_name?: string | null
 }
 
 export interface BscSummary {
@@ -70,6 +76,7 @@ export interface BscSummary {
   address?: string | null
   location?: string | null
   leader?: string | null
+  leader_name?: string | null
 }
 
 export interface BranchSectionWarning {
@@ -99,6 +106,22 @@ export interface BranchDetail extends Branch {
 export interface PersonRow extends Person {
   branch_name: string | null
   age: number | null
+  title?: string | null
+  suffix?: string | null
+  weca_id?: string | null
+  life_status?: string | null
+  christian_experience?: string | null
+  salvation_when?: string | null
+  sanctification_when?: string | null
+  holy_ghost_baptism_when?: string | null
+  water_baptism_when?: string | null
+  water_baptism_date?: string | null
+  water_baptism_note?: string | null
+  music_profile?: Record<string, unknown> | null
+  conference_status?: string | null
+  conference_status_updated_at?: string | null
+  /** Active department names (list enrichment; empty without the grants). */
+  department_names?: string[]
   notes?: string | null
   safeguarding_flag?: boolean | null
 }
@@ -111,17 +134,47 @@ export interface PersonTimelineItem {
   at: string | null
 }
 
+export interface PersonLeadershipRole {
+  key: string
+  label: string
+  scope_level: 'area' | 'zone' | 'branch' | 'bsc' | 'conference_centre'
+  scope_id: string
+  scope_name: string
+  href: string
+  acting: boolean
+}
+
 export interface PersonDetail extends PersonRow {
+  sundaySchoolAttendance?: {
+    presentCount: number
+    markedCount: number
+    recent: Array<{
+      date: string
+      className: string | null
+      teacherName: string | null
+    }>
+  } | null
   timeline: PersonTimelineItem[]
   household_name: string | null
+  household_links?: Array<{ id: string; name: string | null; role: string }>
   departments: PersonDepartmentMembership[]
+  leadership_roles?: PersonLeadershipRole[]
 }
 
 export interface PersonDepartmentMembership {
   id: string
   name: string
-  role: string
+  role: string | null
   joined_at: string | null
+  /** Area/zone parent for branch ministry children (migration 0245). */
+  parent_department?: string | null
+  /** Placement of the department row itself (differentiation by level). */
+  branch: string | null
+  zone: string | null
+  area: string | null
+  branch_name: string | null
+  zone_name: string | null
+  area_name: string | null
 }
 
 /** One week of per-person attendance history (AFC-597). */
@@ -160,32 +213,66 @@ export interface PersonAttendanceHistory {
 export interface HouseholdRow extends Household {
   branch_name: string | null
   member_count: number
+  created_at?: string | null
+  head_name?: string | null
+  surnames?: string[]
+  head_surname?: string | null
+  spouse_surname?: string | null
+  surname_mismatch?: boolean
+  branch_ids?: string[]
+  branch_names?: string[]
+  mixed_branches?: boolean
+  years_married?: number | null
 }
 
 export interface HouseholdMemberRow {
   id: string
   display_name: string
+  first_name: string | null
+  has_photo: boolean
   household_role: string | null
   gender: string
   is_minor: boolean | null
   phone: string | null
   branch: string | null
+  branch_name?: string | null
   bsc: string | null
   membership_status: string
   status: string
   age: number | null
   is_head: boolean
+  is_additional?: boolean
 }
 
 export interface HouseholdDetail extends HouseholdRow {
   head_name: string | null
+  head_surname?: string | null
+  spouse_name?: string | null
+  spouse_surname?: string | null
+  surname_mismatch?: boolean
+  branch_ids?: string[]
+  branch_names?: string[]
+  mixed_branches?: boolean
   members: HouseholdMemberRow[]
 }
 
 export interface DepartmentRow extends Department {
   branch_name: string | null
+  zone_name: string | null
+  area_name: string | null
+  zone_leader_name?: string | null
+  area_leader_name?: string | null
+  parent_name: string | null
   leader_name: string | null
   member_count: number
+  children?: Array<{
+    id: string
+    name: string
+    department_type: string
+    branch_name: string | null
+    zone_name: string | null
+    area_name: string | null
+  }>
 }
 
 export interface DepartmentMemberRow {
@@ -194,8 +281,13 @@ export interface DepartmentMemberRow {
   role: string
   phone: string | null
   branch_name: string | null
+  /** The member's placement in this department (junction branch/zone). */
+  scope_branch_name: string | null
+  scope_zone_name: string | null
   membership_status: string
   status: string
+  /** Junction status (active / inactive) for the membership row. */
+  member_status: string
   joined_at: string | null
 }
 
@@ -222,6 +314,13 @@ export interface ManagementTeamEntry {
 
 export interface RegistrationRow extends EventRegistration {
   person_name: string | null
+  /** AFC-1355: derived from the linked person's person_type. */
+  visitor?: boolean
+  /** Linked person's sex, for the attendance breakdown. */
+  gender?: 'male' | 'female' | 'unspecified' | null
+  checked_in_at?: string | null
+  check_in_method?: string | null
+  accommodation_needed?: boolean | null
 }
 
 export interface EventRow extends EventRecord {
@@ -239,7 +338,15 @@ export interface EventDetail extends EventRow {
 
 export interface AttendanceSessionRow extends AttendanceSession {
   branch_name: string | null
+  /** Special programme key for special-programme sessions (Dec 2026). */
+  special_program?: string | null
+  /** Programme/service type key for the Services list program-type column. */
+  program_type?: string | null
   records_count: number
+  newcomers_count?: number
+  blessings_count?: number
+  conference_centres?: string[]
+  bsc_name?: string | null
 }
 
 export interface ServiceRow extends SundayService {
@@ -304,10 +411,86 @@ export interface ExpenseRow {
   /** Decimal string (numeric(12,2) is not a float); absent for non-finance roles. */
   amount?: string | number | null
   currency: string
+  /** Where the spend came from (0138, widened 0169); older cached rows may omit it. */
+  funding_source?:
+    | 'parent_church'
+    | 'youth_group'
+    | 'individual'
+    | 'offering'
+    | 'registration_fees'
+    | 'other'
+    | null
   spent_on: string
+  /** Fund allocation drawn against (0170); null = general spend. */
+  allocation_id?: string | null
+  /** Resolved submitter display name (0169+); absent when unresolved. */
+  recorded_by_name?: string | null
+  /** Person who did the transaction (0260); falls back to recorded_by_name. */
+  transaction_by_name?: string | null
   receipt: string | null
   notes?: string | null
   recorded_by: string | null
+  created_at: string
+}
+
+/** Event income row (0169): money received, by source. */
+/** Fund allocation row (0170): funds released to a named leader. */
+export interface EventAllocationRow {
+  id: string
+  event: string
+  branch: string | null
+  zone: string | null
+  holder_person: string | null
+  holder_label: string
+  /** Evidence file id (0171); null when no receipt was attached. */
+  attachment_id?: string | null
+  amount?: string | number | null
+  currency: string
+  purpose: string
+  allocated_on: string
+  reference?: string | null
+  notes?: string | null
+  transaction_by_name?: string | null
+  recorded_by?: string | null
+  recorded_by_name?: string | null
+  created_at: string
+}
+
+export interface EventIncomeRow {
+  id: string
+  event: string
+  branch: string | null
+  zone: string | null
+  source: string
+  source_other_label: string | null
+  /** Decimal string (numeric(12,2)); absent for non-finance roles. */
+  amount?: string | number | null
+  currency: string
+  received_on: string
+  reference?: string | null
+  notes?: string | null
+  transaction_by_name?: string | null
+  recorded_by: string | null
+  recorded_by_name?: string | null
+  created_at: string
+}
+
+/** Event settlement row (0169): excess funds retired back. */
+export interface EventSettlementRow {
+  id: string
+  event: string
+  branch: string | null
+  zone: string | null
+  retired_to: string
+  retired_to_label: string
+  amount?: string | number | null
+  currency: string
+  retired_on: string
+  reference?: string | null
+  notes?: string | null
+  transaction_by_name?: string | null
+  recorded_by: string | null
+  recorded_by_name?: string | null
   created_at: string
 }
 
@@ -319,6 +502,8 @@ export interface YouthRow extends YouthProfile {
 
 export interface YouthDetail extends YouthRow {
   person_is_minor: boolean | null
+  mentor_name?: string | null
+  poc_name?: string | null
   events: YouthProfileEvent[]
   previous_branches: Array<Record<string, unknown>>
   milestones: Array<Record<string, unknown>>
@@ -405,6 +590,23 @@ export interface WelfareDetail extends WelfareCaseRow {
   events: WelfareEvent[]
 }
 
+/** One row of the dashboard "new registrations" lists. */
+export interface DashboardRecentJoin {
+  id: string
+  name: string
+  /** member_since when the record carries one, else the creation day. */
+  date: string | null
+  branch_name: string | null
+}
+
+export interface DashboardAttendanceByType {
+  type: string
+  label: string
+  frequency: number
+  avg: number | null
+  priorAvg: number | null
+}
+
 export interface DashboardAttendancePoint {
   date: string
   total: number
@@ -429,9 +631,9 @@ export interface DashboardSundaySession {
 /**
  * One upcoming greeting (AFC-577). Birthday rows come from month/day matches
  * on people.date_of_birth; celebration rows from the celebrations feed. The
- * payload carries the occurrence date (YYYY-MM-DD) and a display name only --
- * never a full date of birth, birth year, or age (people DOB is a §10.1
- * restricted read).
+ * payload carries the occurrence date (YYYY-MM-DD), a display name, and the
+ * age being turned (integer only — no DOB or birth year ever leaves the
+ * server; people DOB stays a §10.1 restricted read).
  */
 export interface DashboardCelebrationItem {
   kind: 'celebration' | 'birthday'
@@ -441,11 +643,14 @@ export interface DashboardCelebrationItem {
   /** Occurrence inside the next-30-day window (YYYY-MM-DD). */
   date: string
   branch_name: string | null
+  /** Age being turned at this occurrence; null when unknowable. */
+  turning_age: number | null
   person_is_minor: boolean | null
   href: string
 }
 
 export interface DashboardData {
+  window?: { from: string; to: string }
   scope: {
     isArea: boolean
     label: string
@@ -457,6 +662,7 @@ export interface DashboardData {
     upcomingRegistrations: number
     attendanceCurrent: number
     attendancePrior: number
+    attendanceByType: DashboardAttendanceByType[]
     openFollowUps: number
     openWelfare: number
     households: number
@@ -466,6 +672,13 @@ export interface DashboardData {
     upcomingCelebrations: number
   }
   attendanceTrend: DashboardAttendancePoint[]
+  /** Newest active records (AFC dashboard recent-joiners): names are
+   * directory data the reader already sees on the people list. */
+  recentJoins: {
+    people: DashboardRecentJoin[]
+    households: DashboardRecentJoin[]
+    households_visible: boolean
+  }
   upcomingEvents: EventRow[]
   followUps: VisitorRow[]
   welfareCases: WelfareCaseRow[]
@@ -540,11 +753,36 @@ export interface AttendanceReportCompare extends AttendanceReportTotals {
   from: string
   to: string
   has_data: boolean
+  mode?: 'prior_year' | 'previous_period'
+}
+
+export interface AttendanceReportAdditions {
+  /** Sum of Sunday sheet child dedication counts in the filtered range. */
+  child_dedications: number
+  /** Distinct branch Sundays marked Extended Sunday School. */
+  extended_sunday_school_sessions: number
+  /** Distinct branch Sundays with a combined class marker or Combined class row. */
+  combined_class_sessions: number
+}
+
+export interface AttendanceBranchSummary {
+  branch: string
+  branch_name: string
+  zone: string | null
+  zone_name: string | null
+  sessions: number
+  male: number
+  female: number
+  total: number
+  average: number
 }
 
 export interface AttendanceReport {
   rows: AttendanceSplitRow[]
+  /** One row per visible branch with sum and average across the period. */
+  summaries: AttendanceBranchSummary[]
   totals: AttendanceReportTotals
+  additions: AttendanceReportAdditions
   /** Prior-year side of the compare toggle; null when the toggle is off. */
   compare: AttendanceReportCompare | null
   meta: {
@@ -557,9 +795,14 @@ export interface AttendanceReport {
     to: string
     branch: string | null
     zone: string | null
+    zoneIds: string[] | null
+    area: string | null
     session_type: string | null
+    special_program: string | null
     group_by: AttendanceReportGroup
     period: AttendanceReportPeriod
+    search?: string
+    worship_only?: boolean
   }
 }
 

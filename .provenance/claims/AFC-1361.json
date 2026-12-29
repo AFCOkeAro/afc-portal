@@ -1,0 +1,17 @@
+{
+  "issue": "AFC-1361",
+  "authorAgentId": "8f6e42d7-fb6e-4e6c-904b-dfdda50000ed",
+  "authorName": "Operator (MediaTech CTO directive 2026-12-02)",
+  "claimedAt": "2026-12-02T00:00:00Z",
+  "paths": [
+    "apps/web/server/api/public/events/[id].get.ts",
+    "apps/web/pages/p/[id].vue",
+    "apps/web/pages/events/[id].vue",
+    "services/wp/theme/afc-pathway-child/patterns/modern-registration.php",
+    "services/wp/theme/afc-pathway-child/assets/registration.js",
+    "services/wp/theme/afc-pathway-child/assets/afc-modern.css",
+    ".provenance/claims/AFC-1361.json"
+  ],
+  "status": "Owner request: public schedule tabs, merged attendance tab, overview attendance stats, smaller scanner. Reviewer of record MediaTech (CTO).",
+  "whatTheChangeActuallyDoes": "Public event feed accepts a slug and projects public_visible attendance_sessions into schedule; portal public page renders day tabs; WordPress ystc26 page renders the same tabs from the public feed; Unit reports and Attendance merge into one Attendance & units tab with the sex/age breakdown plus session headcount capture; Overview adds attendance-by-session and average attendance; QR scanner capped at max-w-sm."
+}

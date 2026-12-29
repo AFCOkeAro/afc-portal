@@ -1,3 +1,4 @@
+import { parsePeopleWorkbook, peopleRowPayload } from '../../utils/people-import'
 import {
   cell,
   IMPORT_DOMAINS,
@@ -19,6 +20,8 @@ import {
   requireCan,
   type PortalScope,
 } from '../../utils/portal'
+import { directusAdminToken } from '../../utils/directus-admin'
+import { ensureGuardianHousehold } from '../../utils/guardian-household'
 
 /**
  * Prior-year CSV import (AFC-485, US-U2 AC2–AC3).
@@ -55,6 +58,9 @@ const WRITE_COLLECTION: Record<ImportDomain, string> = {
   blessings: 'blessings',
   people: 'people',
   finance: 'branch_financial_records',
+  households: 'households',
+  visitors: 'visitors',
+  department_members: 'people_departments',
 }
 
 interface BranchRow {
@@ -123,26 +129,53 @@ export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   requireCan(scope, WRITE_COLLECTION[domain], 'create')
 
-  const body = await readBody(event).catch(() => null)
-  const csv: unknown =
-    typeof body === 'string' ? body : (body as { csv?: unknown } | null)?.csv
-  if (typeof csv !== 'string' || csv.trim() === '') {
-    throw createError({
-      statusCode: 400,
-      statusMessage:
-        'Send the CSV file as the request body (text/csv) or as JSON { "csv": "..." }',
-      data: { code: 'csv_required' },
-    })
+  const contentType = String(getHeader(event, 'content-type') ?? '')
+  let parsed: ReturnType<typeof parseCsv>
+  if (contentType.includes('spreadsheetml') || contentType.includes('octet-stream')) {
+    if (domain !== 'people') {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'The Excel template is only available for People',
+        data: { code: 'xlsx_not_supported' },
+      })
+    }
+    const raw = await readRawBody(event, false)
+    if (!raw || raw.length === 0) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'The workbook is empty',
+        data: { code: 'file_required' },
+      })
+    }
+    if (raw.length > MAX_IMPORT_BYTES) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: `That file is larger than 2MB. Split it into smaller files of ${MAX_IMPORT_ROWS} rows or fewer.`,
+        data: { code: 'file_too_large' },
+      })
+    }
+    parsed = await parsePeopleWorkbook(Buffer.from(raw))
+  } else {
+    const body = await readBody(event).catch(() => null)
+    const csv: unknown =
+      typeof body === 'string' ? body : (body as { csv?: unknown } | null)?.csv
+    if (typeof csv !== 'string' || csv.trim() === '') {
+      throw createError({
+        statusCode: 400,
+        statusMessage:
+          'Send the CSV file as the request body (text/csv) or as JSON { "csv": "..." }',
+        data: { code: 'csv_required' },
+      })
+    }
+    if (Buffer.byteLength(csv, 'utf8') > MAX_IMPORT_BYTES) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: `That file is larger than 2MB. Split it into smaller files of ${MAX_IMPORT_ROWS} rows or fewer.`,
+        data: { code: 'file_too_large' },
+      })
+    }
+    parsed = parseCsv(csv)
   }
-  if (Buffer.byteLength(csv, 'utf8') > MAX_IMPORT_BYTES) {
-    throw createError({
-      statusCode: 400,
-      statusMessage: `That file is larger than 2MB. Split it into smaller files of ${MAX_IMPORT_ROWS} rows or fewer.`,
-      data: { code: 'file_too_large' },
-    })
-  }
-
-  const parsed = parseCsv(csv)
   const { valid, errors } = validateImportRows(domain, parsed)
   let imported = 0
   let updated = 0
@@ -150,15 +183,7 @@ export default defineEventHandler(async (event) => {
   const rowErrors: RowError[] = [...errors]
   const items: Array<Record<string, unknown>> = []
 
-  const codes = valid.map(({ values }) => {
-    const template = {
-      attendance: 'branch_code',
-      blessings: 'branch_code',
-      people: 'branch_code',
-      finance: 'branch_code',
-    } as const
-    return values[template[domain]] ?? ''
-  })
+  const codes = valid.map(({ values }) => cell(values, 'branch_code'))
   const branches = await branchIdsByCode(event, scope, codes)
   const dataYears = new Set<number>()
 
@@ -188,7 +213,70 @@ export default defineEventHandler(async (event) => {
     const year = dataYearOf(domain, values)
     if (Number.isFinite(year)) dataYears.add(year)
     try {
-      if (domain === 'finance') {
+      if (domain === 'households') {
+        const outcome = await upsertHousehold(
+          event,
+          scope,
+          branch.id,
+          branch.zone,
+          values,
+        )
+        if (outcome === 'imported') imported += 1
+        else if (outcome === 'updated') updated += 1
+        else skipped += 1
+        const identity = await personIdentityHash({
+          full_name: cell(values, 'household_name'),
+          phone: '',
+          email: '',
+        })
+        items.push({
+          row_number: row,
+          natural_key: `${code}|${identity}`,
+          status: outcome,
+          data_year: year,
+          target_collection: 'households',
+        })
+      } else if (domain === 'visitors') {
+        const outcome = await upsertVisitor(event, scope, branch.id, branch.zone, values)
+        if (outcome === 'imported') imported += 1
+        else if (outcome === 'updated') updated += 1
+        else skipped += 1
+        const identity = await personIdentityHash({
+          full_name: `${cell(values, 'first_name')} ${cell(values, 'last_name')}`,
+          phone: cell(values, 'phone'),
+          email: cell(values, 'email'),
+        })
+        items.push({
+          row_number: row,
+          natural_key: `${code}|${values.visit_date}|${identity}`,
+          status: outcome,
+          data_year: year,
+          target_collection: 'visitors',
+        })
+      } else if (domain === 'department_members') {
+        const outcome = await upsertDepartmentMember(
+          event,
+          scope,
+          branch.id,
+          branch.zone,
+          values,
+        )
+        if (outcome === 'imported') imported += 1
+        else if (outcome === 'updated') updated += 1
+        else skipped += 1
+        const identity = await personIdentityHash({
+          full_name: '',
+          phone: cell(values, 'member_phone'),
+          email: cell(values, 'member_email'),
+        })
+        items.push({
+          row_number: row,
+          natural_key: `${code}|${cell(values, 'department_code').toUpperCase()}|${identity}`,
+          status: outcome,
+          data_year: year,
+          target_collection: 'people_departments',
+        })
+      } else if (domain === 'finance') {
         const outcome = await upsertFinance(event, scope, branch.id, values)
         if (outcome === 'imported') imported += 1
         else if (outcome === 'updated') updated += 1
@@ -244,7 +332,9 @@ export default defineEventHandler(async (event) => {
         })
       }
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : 'insert failed'
+      const detail = (cause as { data?: { upstreamMessage?: string | null } }).data
+        ?.upstreamMessage
+      const message = detail ?? (cause instanceof Error ? cause.message : 'insert failed')
       rowErrors.push({ row, errors: [message] })
       items.push({
         row_number: row,
@@ -409,7 +499,7 @@ async function upsertAttendance(
       filter: mergeFilters(
         { branch: { _eq: branchId } },
         { session_date: { _eq: values.service_date } },
-        { service_type: { _eq: values.service_type } },
+        { session_type: { _eq: values.service_type } },
       ),
       fields: ['id'],
       limit: 1,
@@ -425,17 +515,20 @@ async function upsertAttendance(
         branch: branchId,
         zone: zoneId,
         session_date: values.service_date,
-        service_type: values.service_type,
+        session_type: values.service_type,
         session_name: values.session_name || `Imported ${values.service_date}`,
-        status: 'recorded',
         idempotency_key: `import:${branchId}:${values.service_date}:${values.service_type}`,
       },
     )
     sessionId = String(created.id)
   }
   let outcome: Outcome = 'skipped'
-  for (const sex of ['male', 'female'] as const) {
-    const count = Number(sex === 'male' ? values.male : values.female)
+
+  async function upsertCount(
+    category: string,
+    sex: string,
+    count: number,
+  ): Promise<void> {
     const existing = await listItems<Record<string, unknown>>(
       event,
       scope,
@@ -443,7 +536,7 @@ async function upsertAttendance(
       {
         filter: mergeFilters(
           { session: { _eq: sessionId } },
-          { category: { _eq: values.category } },
+          { category: { _eq: category } },
           { sex: { _eq: sex } },
         ),
         fields: ['id', 'count'],
@@ -454,7 +547,7 @@ async function upsertAttendance(
     if (!row) {
       await createItem(event, scope, 'attendance_counts', {
         session: sessionId,
-        category: values.category,
+        category,
         sex,
         count,
       })
@@ -463,6 +556,19 @@ async function upsertAttendance(
       await updateItem(event, scope, 'attendance_counts', String(row.id), { count })
       if (outcome === 'skipped') outcome = 'updated'
     }
+  }
+
+  await upsertCount(cell(values, 'category'), 'male', Number(cell(values, 'male')))
+  await upsertCount(cell(values, 'category'), 'female', Number(cell(values, 'female')))
+  // Newcomers are their own category (0114), split male/female. They are a
+  // subset of the headcount, so they are not added to the size rows above.
+  if (cell(values, 'newcomers_male') || cell(values, 'newcomers_female')) {
+    await upsertCount('newcomers', 'male', Number(cell(values, 'newcomers_male') || 0))
+    await upsertCount(
+      'newcomers',
+      'female',
+      Number(cell(values, 'newcomers_female') || 0),
+    )
   }
   return outcome
 }
@@ -489,14 +595,264 @@ async function upsertPerson(
     })
     if (existing.data.length > 0) return 'skipped'
   }
-  await createItem(event, scope, 'people', {
-    branch: branchId,
-    first_name: values.full_name,
-    phone: values.phone || null,
-    email: values.email ? values.email.trim().toLowerCase() : null,
-    gender: values.sex ? values.sex.toLowerCase() : null,
-    status: values.status || 'active',
-    person_type: values.person_type || 'member',
-  })
+  const translated = peopleRowPayload(values, branchId)
+  if (!translated.payload) {
+    throw new Error(translated.errors.join('; ').slice(0, 500))
+  }
+  const created = await createItem<{ id: string | number }>(
+    event,
+    scope,
+    'people',
+    translated.payload,
+  )
+  const guardianId =
+    typeof translated.payload.guardian === 'string' ? translated.payload.guardian : ''
+  if (guardianId) {
+    const adminToken = await directusAdminToken(event).catch(() => scope.token)
+    await ensureGuardianHousehold(
+      event,
+      adminToken,
+      String(created.id),
+      guardianId,
+    ).catch(() => null)
+  }
   return 'imported'
+}
+
+function normalizePhone(value: string): string {
+  return value.replace(/\D/g, '')
+}
+
+function sameText(a: unknown, b: unknown): boolean {
+  return String(a ?? '').trim() === String(b ?? '').trim()
+}
+
+function parseBool(value: string): boolean {
+  return ['yes', 'true', 'y', '1'].includes(value.trim().toLowerCase())
+}
+
+async function upsertHousehold(
+  event: Parameters<typeof listItems>[0],
+  scope: PortalScope,
+  branchId: string,
+  zoneId: string | null,
+  values: Record<string, string>,
+): Promise<Outcome> {
+  const name = cell(values, 'household_name').trim()
+  const existing = await listItems<Record<string, unknown>>(event, scope, 'households', {
+    filter: { branch: { _eq: branchId } },
+    fields: [
+      'id',
+      'name',
+      'address',
+      'phone',
+      'wedding_date',
+      'single_parent',
+      'notes',
+      'status',
+    ],
+    limit: 500,
+  })
+  const match = existing.data.find(
+    (row) =>
+      String(row.name ?? '')
+        .trim()
+        .toLowerCase() === name.toLowerCase(),
+  )
+  const body = {
+    branch: branchId,
+    zone: zoneId,
+    name,
+    address: cell(values, 'address') || null,
+    phone: cell(values, 'phone') || null,
+    wedding_date: cell(values, 'wedding_date') || null,
+    single_parent: parseBool(cell(values, 'single_parent')),
+    notes: cell(values, 'notes') || null,
+  }
+  if (!match) {
+    await createItem(event, scope, 'households', { ...body, status: 'active' })
+    return 'imported'
+  }
+  const same =
+    sameText(match.address, body.address) &&
+    sameText(match.phone, body.phone) &&
+    sameText(match.wedding_date, body.wedding_date) &&
+    Boolean(match.single_parent) === body.single_parent &&
+    sameText(match.notes, body.notes)
+  if (same) return 'skipped'
+  await updateItem(event, scope, 'households', String(match.id), body)
+  return 'updated'
+}
+
+async function upsertVisitor(
+  event: Parameters<typeof listItems>[0],
+  scope: PortalScope,
+  branchId: string,
+  _zoneId: string | null,
+  values: Record<string, string>,
+): Promise<Outcome> {
+  const firstName = cell(values, 'first_name').trim()
+  const lastName = cell(values, 'last_name').trim()
+  const visitDate = cell(values, 'visit_date')
+  const phone = normalizePhone(cell(values, 'phone'))
+  const email = cell(values, 'email').trim().toLowerCase()
+  const existing = await listItems<Record<string, unknown>>(event, scope, 'visitors', {
+    filter: {
+      _and: [{ branch: { _eq: branchId } }, { visit_date: { _eq: visitDate } }],
+    },
+    fields: [
+      'id',
+      'visitor_first_name',
+      'visitor_last_name',
+      'email',
+      'phone',
+      'age_group',
+      'source',
+      'status',
+      'address',
+      'notes',
+    ],
+    limit: 500,
+  })
+  const match = existing.data.find((row) => {
+    const sameName =
+      String(row.visitor_first_name ?? '')
+        .trim()
+        .toLowerCase() === firstName.toLowerCase() &&
+      String(row.visitor_last_name ?? '')
+        .trim()
+        .toLowerCase() === lastName.toLowerCase()
+    if (!sameName) return false
+    const rowPhone = normalizePhone(String(row.phone ?? ''))
+    const rowEmail = String(row.email ?? '')
+      .trim()
+      .toLowerCase()
+    return (phone && rowPhone === phone) || (email && rowEmail === email)
+  })
+  const body = {
+    branch: branchId,
+    visitor_first_name: firstName,
+    visitor_last_name: lastName,
+    visit_date: visitDate,
+    email: email || null,
+    phone: cell(values, 'phone') || null,
+    age_group: cell(values, 'age_group') || 'unknown',
+    source: cell(values, 'source') || null,
+    status: cell(values, 'status') || 'new',
+    address: cell(values, 'address') || null,
+    notes: cell(values, 'notes') || null,
+  }
+  if (!match) {
+    await createItem(event, scope, 'visitors', body)
+    return 'imported'
+  }
+  const same =
+    sameText(match.visitor_first_name, body.visitor_first_name) &&
+    sameText(match.visitor_last_name, body.visitor_last_name) &&
+    sameText(match.email, body.email) &&
+    sameText(match.phone, body.phone) &&
+    sameText(match.age_group, body.age_group) &&
+    sameText(match.source, body.source) &&
+    sameText(match.status, body.status) &&
+    sameText(match.address, body.address) &&
+    sameText(match.notes, body.notes)
+  if (same) return 'skipped'
+  await updateItem(event, scope, 'visitors', String(match.id), body)
+  return 'updated'
+}
+
+async function upsertDepartmentMember(
+  event: Parameters<typeof listItems>[0],
+  scope: PortalScope,
+  branchId: string,
+  zoneId: string | null,
+  values: Record<string, string>,
+): Promise<Outcome> {
+  const departmentCode = cell(values, 'department_code').trim().toUpperCase()
+  const departments = await listItems<Record<string, unknown>>(
+    event,
+    scope,
+    'departments',
+    {
+      fields: ['id', 'name', 'code', 'branch'],
+      limit: 1000,
+    },
+  )
+  const department = departments.data.find(
+    (row) =>
+      String(row.code ?? '')
+        .trim()
+        .toUpperCase() === departmentCode,
+  )
+  if (!department) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: `unknown department_code: ${departmentCode}`,
+      data: { code: 'validation_error' },
+    })
+  }
+  if (department.branch && String(department.branch) !== branchId) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: `department_code ${departmentCode} belongs to another branch`,
+      data: { code: 'validation_error' },
+    })
+  }
+  const phone = normalizePhone(cell(values, 'member_phone'))
+  const email = cell(values, 'member_email').trim().toLowerCase()
+  const people = await listItems<Record<string, unknown>>(event, scope, 'people', {
+    filter: { branch: { _eq: branchId } },
+    fields: ['id', 'phone', 'email'],
+    limit: 5000,
+  })
+  const person = people.data.find((row) => {
+    const rowPhone = normalizePhone(String(row.phone ?? ''))
+    const rowEmail = String(row.email ?? '')
+      .trim()
+      .toLowerCase()
+    return (phone && rowPhone === phone) || (email && rowEmail === email)
+  })
+  if (!person) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: `No person in that branch matches ${phone || email}`,
+      data: { code: 'validation_error' },
+    })
+  }
+  const existing = await listItems<Record<string, unknown>>(
+    event,
+    scope,
+    'people_departments',
+    {
+      filter: {
+        _and: [
+          { people: { _eq: String(person.id) } },
+          { departments: { _eq: String(department.id) } },
+        ],
+      },
+      fields: ['id', 'role', 'joined_at', 'status'],
+      limit: 1,
+    },
+  )
+  const body = {
+    people: String(person.id),
+    departments: String(department.id),
+    role: cell(values, 'role') || 'member',
+    joined_at: cell(values, 'joined_at') || null,
+    status: cell(values, 'status') || 'active',
+    branch: department.branch ? String(department.branch) : branchId,
+    zone: zoneId,
+  }
+  const row = existing.data[0]
+  if (!row) {
+    await createItem(event, scope, 'people_departments', body)
+    return 'imported'
+  }
+  const same =
+    sameText(row.role, body.role) &&
+    sameText(row.joined_at, body.joined_at) &&
+    sameText(row.status, body.status)
+  if (same) return 'skipped'
+  await updateItem(event, scope, 'people_departments', String(row.id), body)
+  return 'updated'
 }

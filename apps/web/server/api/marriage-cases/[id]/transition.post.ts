@@ -13,6 +13,7 @@ import {
   updateItem,
 } from '../../../utils/portal'
 import { officeZoneScope, writeOfficeAudit } from '../../../utils/office'
+import { ensureMarriageHousehold } from '../../../utils/marriage-household'
 
 /**
  * POST /api/marriage-cases/:id/transition — forward stage move
@@ -145,6 +146,11 @@ export default defineEventHandler(async (event) => {
   if (toStage === 'halted') patch.halt_reason = form.halt_reason
   if (toStage === 'transferred_out') patch.transfer_to_branch = form.transfer_to_branch
 
+  let householdId: string | null = row.household ? String(row.household) : null
+  if (toStage === 'wedding' || toStage === 'reported') {
+    householdId = await ensureMarriageHousehold(event, row)
+  }
+
   const updated = await updateItem<Record<string, unknown>>(
     event,
     scope,
@@ -170,5 +176,9 @@ export default defineEventHandler(async (event) => {
     created_at: now,
   })
 
-  return { data: updated }
+  return {
+    data: householdId
+      ? { ...updated, household: updated.household ?? householdId }
+      : updated,
+  }
 })

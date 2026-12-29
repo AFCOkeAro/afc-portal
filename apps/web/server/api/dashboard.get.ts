@@ -19,12 +19,16 @@ import {
   isHidden,
   listItems,
   mergeFilters,
+  requireZoneInScope,
+  resolveBranch,
   scopeFilter,
+  scopeZoneIds,
 } from '../utils/portal'
 import {
   celebrationsToCalendarItems,
   type CelebrationRow as FeedCelebrationRow,
 } from '../utils/celebration-feed'
+import { joinDateOf } from '@afc/shared'
 import { collectPeopleSummary } from '../utils/people-summary'
 
 const EVENT_FIELDS = [
@@ -151,6 +155,18 @@ function occurrenceInWindow(
   return null
 }
 
+function turningAgeAt(birthIso: string, occurrenceIso: string): number | null {
+  const birth = new Date(`${birthIso}T00:00:00Z`)
+  const at = new Date(`${occurrenceIso}T00:00:00Z`)
+  if (Number.isNaN(birth.getTime()) || Number.isNaN(at.getTime())) return null
+  let age = at.getUTCFullYear() - birth.getUTCFullYear()
+  const beforeBirthday =
+    at.getUTCMonth() < birth.getUTCMonth() ||
+    (at.getUTCMonth() === birth.getUTCMonth() && at.getUTCDate() < birth.getUTCDate())
+  if (beforeBirthday) age -= 1
+  return age >= 0 && age <= 130 ? age : null
+}
+
 function monthDayOf(date: string): { month: number; day: number } | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)
   if (!match) return null
@@ -203,13 +219,196 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
     new Map<string, string>(),
   )
   const names = namesResult.value
-  const branchFilter = scopeFilter(scope)
+  const rawQuery = getQuery(event)
+  const isoDate = (value: unknown): string | null =>
+    typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null
+  // Celebrations are by nature upcoming: the page time-window describes
+  // activity periods, but a birthday list must start today and look forward
+  // 30 days (board Dec 2026 — the old window listed January birthdays
+  // whenever the page preset was set to year/month-to-date).
+  const celebrationFrom = dateDaysAgo(0)
+  const celebrationTo = dateDaysAhead(30)
+  const filterBranch =
+    typeof rawQuery.branch === 'string' && rawQuery.branch !== '' ? rawQuery.branch : null
+  const filterZone =
+    typeof rawQuery.zone === 'string' && rawQuery.zone !== '' ? rawQuery.zone : null
+  const filterArea =
+    typeof rawQuery.area === 'string' && rawQuery.area !== '' ? rawQuery.area : null
+
+  // Explicit picks are validated fail-closed: the picker only offers in-scope
+  // values, so a foreign id is tampering, not navigation (403, never empty).
+  const resolvedBranch = filterBranch ? resolveBranch(scope, filterBranch) : null
+  requireZoneInScope(scope, filterZone, await scopeZoneIds(event, scope))
+  if (filterArea && !scope.isArea && filterArea !== scope.areaId) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'That area is outside your scope',
+      data: { code: 'area_out_of_scope' },
+    })
+  }
+  // people / visitors / welfare carry only a `branch` FK (no zone/area
+  // columns), so a zone/area pick must resolve to branch ids first: merging
+  // `{ zone: ... }` onto those collections makes Directus reject the query
+  // and zeroes the section, which is exactly the reported bug.
+  let filterBranchIds: string[] | null = resolvedBranch ? [resolvedBranch] : null
+  if (!filterBranchIds && (filterZone || filterArea)) {
+    try {
+      const scoped = await listItems<{ id: string | number }>(event, scope, 'branches', {
+        filter: mergeFilters(
+          filterZone ? { zone: { _eq: filterZone } } : undefined,
+          filterArea ? { area: { _eq: filterArea } } : undefined,
+        ),
+        fields: ['id'],
+        limit: -1,
+      })
+      filterBranchIds = scoped.data
+        .map((row) => String(row.id))
+        .filter((id) => scope.isArea || scope.branchIds.includes(id))
+    } catch {
+      // Unreadable register: fail-closed empty, never foreign rows.
+      filterBranchIds = []
+    }
+  }
+  let effectiveBranchIds = filterBranchIds ?? (scope.isArea ? null : [...scope.branchIds])
+  // BSC / conference-centre picks (board Dec 2026): each resolves to its
+  // anchor branch and intersects the effective set. Unresolvable or
+  // out-of-scope ids resolve to nothing (fail-closed empty).
+  const filterBsc =
+    typeof rawQuery.bsc === 'string' && rawQuery.bsc !== '' ? rawQuery.bsc : null
+  const filterCentre =
+    typeof rawQuery.centre === 'string' && rawQuery.centre !== '' ? rawQuery.centre : null
+  let pickedBscName: string | null = null
+  let pickedCentreName: string | null = null
+  if (filterBsc || filterCentre) {
+    const picked = new Set<string>()
+    try {
+      if (filterBsc) {
+        const rows = await listItems<{ parent_branch: string | null; name: string }>(
+          event,
+          scope,
+          'bible_study_centres',
+          {
+            filter: { id: { _eq: filterBsc } },
+            fields: ['parent_branch', 'name'],
+            limit: 1,
+          },
+        )
+        pickedBscName = rows.data[0]?.name ?? null
+        const branchId = rows.data[0]?.parent_branch
+        if (branchId) picked.add(String(branchId))
+      }
+      if (filterCentre) {
+        // Centres repeat per branch row (30 rows / 11 centres): resolve the
+        // picked id to its NAME, then take every branch row of that centre.
+        const named = await listItems<{ name: string }>(
+          event,
+          scope,
+          'conference_centres',
+          {
+            filter: { id: { _eq: filterCentre } },
+            fields: ['name'],
+            limit: 1,
+          },
+        )
+        const centreName = named.data[0]?.name
+        pickedCentreName = centreName ?? null
+        if (centreName) {
+          const rows = await listItems<{ branch: string | null }>(
+            event,
+            scope,
+            'conference_centres',
+            {
+              filter: { name: { _eq: centreName }, status: { _eq: 'active' } },
+              fields: ['branch'],
+              limit: -1,
+            },
+          )
+          for (const row of rows.data) {
+            if (row.branch) picked.add(String(row.branch))
+          }
+        }
+      }
+    } catch {
+      // unreadable register: fail-closed empty
+    }
+    effectiveBranchIds = effectiveBranchIds
+      ? effectiveBranchIds.filter((id: string) => picked.has(id))
+      : [...picked].filter((id: string) => scope.isArea || scope.branchIds.includes(id))
+  }
+  const branchFilter = effectiveBranchIds
+    ? { branch: { _in: effectiveBranchIds } }
+    : scopeFilter(scope)
+  // BSC picks attribute records to the centre itself (sessions.bsc /
+  // people.bsc), never to the parent branch wholesale (board Dec 2026).
+  const bscPredicate = filterBsc ? { bsc: { _eq: filterBsc } } : undefined
+  const sessionBranchFilter = mergeFilters(
+    branchFilter,
+    bscPredicate,
+    // Church attendance only (board Dec 2026): event-linked sessions and
+    // not-held Sunday services never count toward attendance figures.
+    { event: { _null: true } },
+    { held: { _eq: true } },
+    { session_type: { _nin: ['prayer_room', 'bible_study'] } },
+  )
+  // Period window (board Dec 2026): the page time filter drives attendance.
+  // A window landing entirely after the latest recorded session shifts back
+  // to end at that session, preserving length (land-on-data convention).
+  let windowFrom = isoDate(rawQuery.date_from) ?? dateDaysAgo(29)
+  let windowTo = isoDate(rawQuery.date_to) ?? dateDaysAgo(0)
+  try {
+    const probe = await listItems<{ session_date: string }>(
+      event,
+      scope,
+      'attendance_sessions',
+      {
+        filter: mergeFilters(
+          { headcount_total: { _gt: 0 } },
+          effectiveBranchIds ? { branch: { _in: effectiveBranchIds } } : undefined,
+          bscPredicate,
+        ),
+        fields: ['session_date'],
+        sort: '-session_date',
+        limit: 1,
+      },
+    )
+    const latestDate = probe.data[0]?.session_date
+    if (latestDate && latestDate < windowFrom) {
+      const lengthMs =
+        new Date(`${windowTo}T00:00:00Z`).getTime() -
+        new Date(`${windowFrom}T00:00:00Z`).getTime()
+      windowTo = latestDate
+      windowFrom = new Date(new Date(`${latestDate}T00:00:00Z`).getTime() - lengthMs)
+        .toISOString()
+        .slice(0, 10)
+    }
+  } catch {
+    // keep the requested window
+  }
+  const windowLengthMs =
+    new Date(`${windowTo}T00:00:00Z`).getTime() -
+    new Date(`${windowFrom}T00:00:00Z`).getTime()
+  const priorTo = new Date(new Date(`${windowFrom}T00:00:00Z`).getTime() - 86_400_000)
+    .toISOString()
+    .slice(0, 10)
+  const priorFrom = new Date(new Date(`${priorTo}T00:00:00Z`).getTime() - windowLengthMs)
+    .toISOString()
+    .slice(0, 10)
   // `branches` has no `branch` field (its rows *are* the branches), so it uses
   // the collection-specific predicate: area = all, zone grant = the zone's
   // rows, branch grant = the branch's own row. Using `scopeFilter` here sent a
   // `branch` predicate Directus rejects with 403 for non-area sessions.
-  const branchesFilter = branchCollectionScope(scope)
-  const eventFilter = eventScopeFilter(scope)
+  // The request filter narrows it the same way (branches carry zone + area).
+  const branchesFilter = mergeFilters(
+    branchCollectionScope(scope),
+    resolvedBranch ? { id: { _eq: resolvedBranch } } : undefined,
+    filterZone ? { zone: { _eq: filterZone } } : undefined,
+    filterArea ? { area: { _eq: filterArea } } : undefined,
+  )
+  // Events may be area-wide (branch null), so the branch pick keeps those
+  // visible instead of dropping them; zone/area picks already resolved above.
+  const eventFilter = effectiveBranchIds
+    ? { _or: [{ branch: { _in: effectiveBranchIds } }, { branch: { _null: true } }] }
+    : eventScopeFilter(scope)
 
   // AFC-577 capability gates. The family side reuses the AFC-576 collector
   // (no duplicated aggregation); the birthday side is staff-only with the
@@ -224,14 +423,15 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
   // branch caller sees their own branches' classes plus the null-branch
   // ones -- the same shape as the event/department scope predicates. The
   // Directus policy stays authoritative; this only scopes the query.
-  const sundayClassFilter = scope.isArea
-    ? { status: { _eq: 'active' } }
-    : mergeFilters(
+  const classBranchIds = effectiveBranchIds ?? (scope.isArea ? null : scope.branchIds)
+  const sundayClassFilter = classBranchIds
+    ? mergeFilters(
         { status: { _eq: 'active' } },
         {
-          _or: [{ branch: { _in: scope.branchIds } }, { branch: { _null: true } }],
+          _or: [{ branch: { _in: classBranchIds } }, { branch: { _null: true } }],
         },
       )
+    : { status: { _eq: 'active' } }
 
   const [
     peopleResult,
@@ -245,6 +445,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
     peopleSummaryResult,
     sundayClassesResult,
     sundaySessionsResult,
+    attendanceByTypeResult,
   ] = await Promise.all([
     settleSection(
       'people',
@@ -252,7 +453,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
         event,
         scope,
         'people',
-        mergeFilters({ status: { _eq: 'active' } }, branchFilter),
+        mergeFilters({ status: { _eq: 'active' } }, branchFilter, bscPredicate),
       ),
       0,
     ),
@@ -295,11 +496,11 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
         filter: mergeFilters(
           {
             session_date: {
-              _gte: dateDaysAgo(30),
-              _lte: dateDaysAgo(0),
+              _gte: windowFrom,
+              _lte: windowTo,
             },
           },
-          branchFilter,
+          sessionBranchFilter,
         ),
         fields: ['headcount_total'],
         limit: -1,
@@ -312,11 +513,11 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
         filter: mergeFilters(
           {
             session_date: {
-              _gte: dateDaysAgo(60),
-              _lt: dateDaysAgo(30),
+              _gte: priorFrom,
+              _lte: priorTo,
             },
           },
-          branchFilter,
+          sessionBranchFilter,
         ),
         fields: ['headcount_total'],
         limit: -1,
@@ -325,18 +526,61 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
     ),
     settleSection(
       'attendanceTrend',
-      listItems<{
-        id: string | number
-        session_date: string
-        headcount_total: number | null
-        branch: string | null
-      }>(event, scope, 'attendance_sessions', {
-        filter: mergeFilters({ session_date: { _gte: dateDaysAgo(84) } }, branchFilter),
-        fields: ['id', 'session_date', 'headcount_total', 'branch'],
-        sort: '-session_date',
-        limit: 16,
-      }),
-      { data: [], meta: { total: 0, page: 1, limit: 16 } },
+      // Weekly buckets over the last two years: the imported Sunday history
+      // (2024-2025) lives far outside the old 84-day/16-session window, which
+      // drew an empty trend. One unbounded read of 3 narrow fields; bucketed
+      // in code so the chart stays readable.
+      (async () => {
+        const rows: Array<{
+          session_date: string
+          headcount_total: number | null
+          branch: string | null
+        }> = []
+        let page = 1
+        for (;;) {
+          const result = await listItems<{
+            session_date: string
+            headcount_total: number | null
+            branch: string | null
+          }>(event, scope, 'attendance_sessions', {
+            filter: mergeFilters(
+              { session_date: { _gte: windowFrom, _lte: windowTo } },
+              sessionBranchFilter,
+            ),
+            fields: ['session_date', 'headcount_total', 'branch'],
+            sort: '-session_date,id',
+            page,
+            limit: 1000,
+          })
+          rows.push(...result.data)
+          if (result.data.length < 1000) break
+          page += 1
+        }
+        const weekly = new Map<string, { total: number; branch: string | null }>()
+        for (const row of rows) {
+          const day = new Date(`${String(row.session_date)}T00:00:00Z`)
+          if (Number.isNaN(day.getTime())) continue
+          const offset = (day.getUTCDay() + 6) % 7
+          const weekStart = new Date(day.getTime() - offset * 86_400_000)
+            .toISOString()
+            .slice(0, 10)
+          const bucket = weekly.get(weekStart) ?? { total: 0, branch: null }
+          bucket.total += Number(row.headcount_total ?? 0)
+          bucket.branch = row.branch ? String(row.branch) : bucket.branch
+          weekly.set(weekStart, bucket)
+        }
+        return {
+          data: [...weekly.entries()]
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([week, bucket]) => ({
+              date: week,
+              total: bucket.total,
+              branch_name: names.get(bucket.branch ?? '') ?? null,
+            })),
+          meta: { total: weekly.size, page: 1, limit: -1 },
+        }
+      })(),
+      { data: [], meta: { total: 0, page: 1, limit: -1 } },
     ),
     settleSection(
       'welfareCases',
@@ -356,7 +600,12 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
     settleSection(
       'peopleSummary',
       can(scope, 'people', 'read')
-        ? collectPeopleSummary(event, scope)
+        ? collectPeopleSummary(
+            event,
+            scope,
+            effectiveBranchIds,
+            filterBsc ? [filterBsc] : undefined,
+          )
         : Promise.resolve(null),
       null,
     ),
@@ -390,7 +639,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
           }>(event, scope, 'attendance_sessions', {
             filter: mergeFilters(
               { session_type: { _eq: 'sunday_school' } },
-              branchFilter,
+              sessionBranchFilter,
             ),
             fields: ['id', 'session_date', 'session_name', 'headcount_total', 'branch'],
             sort: '-session_date',
@@ -398,6 +647,90 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
           })
         : Promise.resolve({ data: [], meta: { total: 0, page: 1, limit: 5 } }),
       { data: [], meta: { total: 0, page: 1, limit: 5 } },
+    ),
+    settleSection(
+      'attendanceByType',
+      // Per-service averages (board convention Dec 2026): each service type
+      // averaged on its own — Devotional is the headline Sunday service,
+      // Elementary / Sunday School / Evening (Revival) / Youth are sub-cards.
+      // One read per type, chunked at 1000/page with the 429-tolerant helper.
+      (async () => {
+        const types = [
+          'devotional',
+          'revival_service',
+          'sunday_school',
+          'elementary',
+          'youth_service',
+        ] as const
+        const results: Array<{
+          type: string
+          label: string
+          frequency: number
+          avg: number | null
+          priorAvg: number | null
+        }> = []
+        for (const type of types) {
+          const readWindow = async (from: string, to: string) => {
+            // Frequency = unique Sundays (dates), not branch rows: one
+            // Sunday has ~30 branch rows, so counting rows inflates it
+            // (147 vs the 5 Sundays actually held). Average = the zone's
+            // total attendance on a typical Sunday.
+            let total = 0
+            const dates = new Set<string>()
+            let page = 1
+            for (;;) {
+              const result = await listItems<{
+                headcount_total: number | null
+                session_date: string
+              }>(event, scope, 'attendance_sessions', {
+                filter: mergeFilters(
+                  {
+                    session_type: { _eq: type },
+                    session_date: { _gte: from, _lte: to },
+                  },
+                  sessionBranchFilter,
+                ),
+                fields: ['headcount_total', 'session_date'],
+                page,
+                limit: 1000,
+              })
+              for (const row of result.data) {
+                const value = Number(row.headcount_total ?? 0)
+                if (value > 0) {
+                  total += value
+                  dates.add(String(row.session_date))
+                }
+              }
+              if (result.data.length < 1000) break
+              page += 1
+            }
+            return { total, frequency: dates.size }
+          }
+          const currentWindow = await readWindow(windowFrom, windowTo)
+          const priorWindow = await readWindow(priorFrom, priorTo)
+          results.push({
+            type,
+            label: type,
+            frequency: currentWindow.frequency,
+            avg:
+              currentWindow.frequency > 0
+                ? Math.round(currentWindow.total / currentWindow.frequency)
+                : null,
+            priorAvg:
+              priorWindow.frequency > 0
+                ? Math.round(priorWindow.total / priorWindow.frequency)
+                : null,
+          })
+        }
+        return results
+      })(),
+      [] as Array<{
+        type: string
+        label: string
+        frequency: number
+        avg: number | null
+        priorAvg: number | null
+      }>,
     ),
   ])
   const people = peopleResult.value
@@ -411,6 +744,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
   const peopleSummary = peopleSummaryResult.value
   const sundayClasses = sundayClassesResult.value
   const sundaySessions = sundaySessionsResult.value
+  const attendanceByType = attendanceByTypeResult.value
 
   const upcomingIds = upcomingEvents.data.map((row) => String(row.id))
   const upcomingRegistrationsResult = await settleSection(
@@ -453,6 +787,72 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
   )
   const openWelfare = openWelfareResult.value
 
+  // New registrations (dashboard recent-joiners): the newest active records
+  // in scope, names included — the same directory data the reader already
+  // sees on the people/household lists, so no new PII surface. People gate
+  // on the people read grant; families reuse the household gate below.
+  const canSeePeople = can(scope, 'people', 'read')
+  const recentJoinsResult = await settleSection(
+    'recentJoins',
+    (async () => {
+      const [recentPeople, recentHouseholds] = await Promise.all([
+        canSeePeople
+          ? listItems<Record<string, unknown>>(event, scope, 'people', {
+              filter: mergeFilters(
+                { status: { _eq: 'active' } },
+                branchFilter,
+                bscPredicate,
+              ),
+              fields: [
+                'id',
+                'first_name',
+                'last_name',
+                'member_since',
+                'created_at',
+                'branch',
+              ],
+              sort: '-created_at',
+              limit: 5,
+            })
+          : Promise.resolve({ data: [], meta: { total: 0, page: 1, limit: 5 } }),
+        canHouseholds
+          ? listItems<Record<string, unknown>>(event, scope, 'households', {
+              filter: mergeFilters({ status: { _eq: 'active' } }, branchFilter),
+              fields: ['id', 'name', 'created_at', 'branch'],
+              sort: '-created_at',
+              limit: 5,
+            })
+          : Promise.resolve({ data: [], meta: { total: 0, page: 1, limit: 5 } }),
+      ])
+      const personName = (row: Record<string, unknown>): string =>
+        [row.first_name, row.last_name]
+          .map((part) => String(part ?? '').trim())
+          .filter(Boolean)
+          .join(' ') || 'Unnamed person'
+      return {
+        people: recentPeople.data.map((row) => ({
+          id: String(row.id),
+          name: personName(row),
+          date: joinDateOf({
+            member_since: row.member_since,
+            created_at: row.created_at,
+          }),
+          branch_name:
+            typeof row.branch === 'string' ? (names.get(row.branch) ?? null) : null,
+        })),
+        households: recentHouseholds.data.map((row) => ({
+          id: String(row.id),
+          name: String(row.name ?? '').trim() || 'Unnamed family',
+          date: joinDateOf({ member_since: null, created_at: row.created_at }),
+          branch_name:
+            typeof row.branch === 'string' ? (names.get(row.branch) ?? null) : null,
+        })),
+      }
+    })(),
+    { people: [], households: [] },
+  )
+  const recentJoins = recentJoinsResult.value
+
   const currentAttendance = currentSessions.data.reduce(
     (sum, session) => sum + Number(session.headcount_total ?? 0),
     0,
@@ -462,13 +862,12 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
     0,
   )
 
-  const attendanceTrend: DashboardAttendancePoint[] = [...trendSessions.data]
-    .reverse()
-    .map((session) => ({
-      date: session.session_date,
-      total: Number(session.headcount_total ?? 0),
-      branch_name: session.branch ? (names.get(String(session.branch)) ?? null) : null,
-    }))
+  // The trend section is already weekly-bucketed points (see attendanceTrend
+  // settleSection above); the old per-session remap produced undefined dates
+  // and zeroed the chart.
+  const attendanceTrend: DashboardAttendancePoint[] = [
+    ...(trendSessions.data as unknown as DashboardAttendancePoint[]),
+  ]
 
   const upcomingRegistrationCounts = new Map<string, number>()
   const registrationsBreakdownResult = await settleSection(
@@ -564,8 +963,42 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
   // month/day matches on people.date_of_birth. The DOB half runs only when
   // the caller's role may read the DOB field at all; neither half puts a
   // full date of birth, birth year, or age in the payload.
-  const windowFrom = dateDaysAgo(0)
-  const windowTo = dateDaysAhead(30)
+  // Page-level filters (dashboard PageFilterBar): explicit branch / zone /
+  // area narrow inside the caller's scope (never outside it — the scope
+  // predicate below still applies), and date_from/date_to slide the
+  // celebration window. Sanitised: ISO dates or ignored, branch/zone/area
+  // are plain ids.
+  if (filterBranch && !scope.isArea && !scope.branchIds.includes(filterBranch)) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'That branch is outside your scope',
+      data: { code: 'branch_out_of_scope' },
+    })
+  }
+  if (filterZone && !scope.isArea && !scope.zoneIds.includes(filterZone)) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'That zone is outside your scope',
+      data: { code: 'zone_out_of_scope' },
+    })
+  }
+  if (filterArea && !scope.isArea && scope.areaId !== filterArea) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'That area is outside your scope',
+      data: { code: 'area_out_of_scope' },
+    })
+  }
+  const celebrationScopePred = mergeFilters(
+    scope.isArea
+      ? undefined
+      : scope.zoneIds.length > 0
+        ? { zone: { _in: scope.zoneIds } }
+        : { branch: { _in: scope.branchIds } },
+    filterBranch ? { branch: { _eq: filterBranch } } : undefined,
+    filterZone ? { zone: { _eq: filterZone } } : undefined,
+    filterArea ? { area: { _eq: filterArea } } : undefined,
+  )
   // AFC-639a: celebrations (celebrations + people-DOB reads) degrade as one
   // section. A denied celebrations/people read yields [] with a named
   // warning; sibling sections stay intact.
@@ -578,11 +1011,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
       // see their zones; branch staff see their branches). Recurring rows are
       // read whole and projected in code because Directus cannot express
       // EXTRACT(month/day) -- the same approach as collectCelebrations.
-      const scopePred = scope.isArea
-        ? undefined
-        : scope.zoneIds.length > 0
-          ? { zone: { _in: scope.zoneIds } }
-          : { branch: { _in: scope.branchIds } }
+      const scopePred = celebrationScopePred
       const celebrationRows: Array<Record<string, unknown>> = []
       let celebrationPage = 1
       for (;;) {
@@ -598,7 +1027,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
               {
                 _or: [
                   { is_recurring: { _eq: true } },
-                  { event_date: { _gte: windowFrom, _lte: windowTo } },
+                  { event_date: { _gte: celebrationFrom, _lte: celebrationTo } },
                 ],
               },
             ),
@@ -613,8 +1042,8 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
       }
       const feedRows = celebrationRows as unknown as FeedCelebrationRow[]
       const occurrences = celebrationsToCalendarItems(feedRows, {
-        from: windowFrom,
-        to: windowTo,
+        from: celebrationFrom,
+        to: celebrationTo,
       })
       const byId = new Map(feedRows.map((row) => [String(row.id), row]))
       const celebrationPersonIds = [
@@ -630,9 +1059,31 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
         })
         for (const row of result.data) celebrationPeople.set(String(row.id), row)
       }
+      // DOBs for the linked people (age only travels as an integer).
+      const celebrationDobIds = [
+        ...new Set(
+          occurrences
+            .map((item) => String(byId.get(item.id)?.person ?? ''))
+            .filter(Boolean),
+        ),
+      ]
+      for (let i = 0; i < celebrationDobIds.length; i += 100) {
+        const chunk = celebrationDobIds.slice(i, i + 100)
+        const result = await listItems<Record<string, unknown>>(event, scope, 'people', {
+          filter: { id: { _in: chunk } },
+          fields: ['id', 'date_of_birth'],
+          limit: 100,
+        })
+        for (const row of result.data) {
+          celebrationPeople.set(`dob:${String(row.id)}`, row as Record<string, unknown>)
+        }
+      }
       celebrationItems = occurrences.map((item) => {
         const row = byId.get(item.id)
         const person = celebrationPeople.get(String(row?.person ?? ''))
+        const dobRow = celebrationPeople.get(`dob:${String(row?.person ?? '')}`)
+        const dob =
+          typeof dobRow?.date_of_birth === 'string' ? dobRow.date_of_birth : null
         return {
           kind: 'celebration' as const,
           id: item.id,
@@ -640,6 +1091,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
           label: String(row?.type ?? 'celebration').replace(/_/g, ' '),
           date: item.date,
           branch_name: row?.branch ? (names.get(String(row.branch)) ?? null) : null,
+          turning_age: dob ? turningAgeAt(dob, item.date) : null,
           person_is_minor:
             typeof person?.is_minor === 'boolean' ? (person.is_minor as boolean) : null,
           href: `/celebrations/${item.id}`,
@@ -661,7 +1113,9 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
               filter: mergeFilters(
                 branchFilter,
                 { status: { _eq: 'active' } },
-                { date_of_birth: { _nnull: true } },
+                {
+                  date_of_birth: { _nnull: true },
+                },
               ),
               fields: BIRTHDAY_PERSON_FIELDS,
               limit: 200,
@@ -671,7 +1125,12 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
           for (const row of result.data) {
             const md = monthDayOf(String(row.date_of_birth ?? ''))
             if (!md) continue
-            const occurrence = occurrenceInWindow(md.month, md.day, windowFrom, windowTo)
+            const occurrence = occurrenceInWindow(
+              md.month,
+              md.day,
+              celebrationFrom,
+              celebrationTo,
+            )
             if (!occurrence) continue
             birthdayItems.push({
               kind: 'birthday',
@@ -680,6 +1139,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
               label: 'birthday',
               date: occurrence,
               branch_name: row.branch ? (names.get(String(row.branch)) ?? null) : null,
+              turning_age: turningAgeAt(String(row.date_of_birth ?? ''), occurrence),
               person_is_minor:
                 typeof row.is_minor === 'boolean' ? (row.is_minor as boolean) : null,
               href: `/people/${String(row.id)}`,
@@ -717,12 +1177,24 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
   }
   const householdsVisible = canHouseholds && (peopleSummary?.households_visible ?? false)
 
-  const label = scope.isArea
+  const hasRequestFilter = Boolean(filterBranch || filterZone || filterArea)
+  const baseLabel = scope.isArea
     ? 'All branches'
     : scope.branchIds
         .map((id) => names.get(id) ?? id)
         .filter(Boolean)
         .join(', ') || 'No branch'
+  const centreLabel =
+    filterCentre && pickedCentreName
+      ? `${pickedCentreName} Conference Centre`
+      : filterBsc
+        ? `${pickedBscName ?? 'Bible Study Centre'} Bible Study Centre`
+        : null
+  const label =
+    centreLabel ??
+    (hasRequestFilter || filterBsc || filterCentre
+      ? `${baseLabel} (filtered)`
+      : baseLabel)
 
   const warnings: BranchSectionWarning[] = []
   for (const section of [
@@ -738,6 +1210,8 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
     peopleSummaryResult,
     sundayClassesResult,
     sundaySessionsResult,
+    attendanceByTypeResult,
+    recentJoinsResult,
     upcomingRegistrationsResult,
     openFollowUpsResult,
     openWelfareResult,
@@ -759,6 +1233,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
       upcomingRegistrations,
       attendanceCurrent: currentAttendance,
       attendancePrior: priorAttendance,
+      attendanceByType,
       openFollowUps,
       openWelfare,
       households: family.households,
@@ -767,6 +1242,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
       sundaySchoolEnrolment: canSundaySchool ? sundayEnrolment : 0,
       upcomingCelebrations: celebrationItems.length,
     },
+    window: { from: windowFrom, to: windowTo },
     attendanceTrend,
     upcomingEvents: upcomingRows,
     followUps: visitorRows,
@@ -775,6 +1251,11 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
       households: family.households,
       avg_members: family.avg_members,
       unlinked_people: family.unlinked_people,
+      households_visible: householdsVisible,
+    },
+    recentJoins: {
+      people: recentJoins.people,
+      households: recentJoins.households,
       households_visible: householdsVisible,
     },
     sundaySchool: {

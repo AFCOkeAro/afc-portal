@@ -25,6 +25,7 @@ const empty = (): HouseholdFormInput => ({
   phone: '',
   wedding_date: '',
   household_head: '',
+  single_parent: false,
 })
 
 const form = reactive<HouseholdFormInput>(empty())
@@ -49,6 +50,7 @@ watch(
         phone: household.phone ?? '',
         wedding_date: household.wedding_date ?? '',
         household_head: household.household_head ?? '',
+        single_parent: household.single_parent === true,
       })
     }
   },
@@ -134,6 +136,8 @@ async function submit(): Promise<void> {
         <UFormField label="Address" :error="fieldErrors.address">
           <UTextarea v-model="form.address" :rows="2" class="w-full" />
         </UFormField>
+
+        <UCheckbox v-model="form.single_parent" label="Single parent household" />
       </form>
     </template>
 

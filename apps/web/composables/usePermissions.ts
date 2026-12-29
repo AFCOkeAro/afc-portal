@@ -24,6 +24,7 @@ const EMPTY: CapabilitiesPayload = {
   writable: [],
   hiddenFields: {},
   scoped: false,
+  organiser: false,
 }
 
 export function usePermissions() {
@@ -54,6 +55,17 @@ export function usePermissions() {
   const readable = computed(() => payload.value?.readable ?? [])
   const writable = computed(() => payload.value?.writable ?? [])
   const scoped = computed(() => payload.value?.scoped ?? false)
+  const organiser = computed(() => payload.value?.organiser === true)
+  const sections = computed(() => payload.value?.sections ?? {})
+  const positionalAccess = computed(() => payload.value?.positionalAccess === true)
+  const positionalOnly = computed(() => payload.value?.positionalOnly === true)
+  const youthModules = computed(() => payload.value?.youthModules ?? [])
+  const departmentModules = computed(() => payload.value?.departmentModules ?? {})
+
+  /** Group-level visibility (Dec 2026); absent keys default to allowed. */
+  function canSection(sectionKey: string): boolean {
+    return payload.value?.sections?.[sectionKey] ?? true
+  }
 
   function can(collection: CollectionName, action: PermissionAction): boolean {
     return hasCapability(grants.value, collection, action)
@@ -110,10 +122,17 @@ export function usePermissions() {
     readable,
     writable,
     scoped,
+    organiser,
+    sections,
+    positionalAccess,
+    positionalOnly,
+    youthModules,
+    departmentModules,
     load,
     reset,
     can,
     canAny,
+    canSection,
     scopeFor,
     grantOf,
     hiddenFields,

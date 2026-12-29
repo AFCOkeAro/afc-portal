@@ -1,13 +1,19 @@
 import type { H3Event } from 'h3'
-import type { AuthSession, Grant, ImpersonatedBy, PortalUser } from '@afc/shared'
 import {
   IMPERSONATION_AUDIT_COLLECTION,
   impersonationExpiry,
   isImpersonationExpired as isClaimExpired,
   targetRoleOutranksActor,
+  userStaffRoles,
+  type AuthSession,
+  type Grant,
+  type ImpersonatedBy,
+  type PortalUser,
 } from '@afc/shared'
 import { grantsForRole } from '@afc/shared/role-matrix'
 import { DirectusAuthError, directusFetch } from './directus'
+import { directusAdminToken } from './directus-admin'
+import { resolvePersonScopeHints } from './person-scope'
 import type { PortalScope } from './portal'
 import { createItem, throwStoreUnavailable } from './portal'
 
@@ -32,6 +38,7 @@ export interface ResolvedTarget {
   /** Zone that proved scope membership (null for area-wide user targets). */
   targetZoneId: string | null
   targetIsAreaWide: boolean
+  targetLabel?: string
 }
 
 interface DirectusUserRow {
@@ -39,6 +46,7 @@ interface DirectusUserRow {
   email: string
   first_name: string | null
   staff_role: PortalUser['staffRole'] | null
+  staff_roles?: string[] | null
   branch: string | null
   branch_ids: string[] | null
   department_ids: string[] | null
@@ -171,6 +179,7 @@ async function readTargetUser(
             'email',
             'first_name',
             'staff_role',
+            'staff_roles',
             'branch',
             'branch_ids',
             'department_ids',
@@ -246,10 +255,29 @@ export async function resolveImpersonationTarget(
         ),
       ),
     ]
-    const targetIsAreaWide =
-      (target.staff_role === 'super_admin' || target.staff_role === 'area_admin') &&
+    let targetAreaId = target.area
+    if (
+      target.person &&
+      !targetAreaId &&
       targetBranchIds.length === 0 &&
       targetZoneIds.length === 0
+    ) {
+      const adminToken = await directusAdminToken(event).catch(() => scope.token)
+      const hints = await resolvePersonScopeHints(event, adminToken, target.person).catch(
+        () => ({ areaId: null, zoneId: null, branchId: null, level: null }),
+      )
+      if (hints.areaId) targetAreaId = hints.areaId
+      if (hints.zoneId && !targetZoneIds.includes(hints.zoneId))
+        targetZoneIds.push(hints.zoneId)
+      if (hints.branchId && !targetBranchIds.includes(hints.branchId)) {
+        targetBranchIds.push(hints.branchId)
+      }
+    }
+    const targetIsAreaWide =
+      ((target.staff_role === 'super_admin' || target.staff_role === 'area_admin') &&
+        targetBranchIds.length === 0 &&
+        targetZoneIds.length === 0) ||
+      Boolean(targetAreaId && targetBranchIds.length === 0 && targetZoneIds.length === 0)
     // A branch-scoped target proves membership through its single zone; an
     // area-wide target has no zone and only an area actor may reach it.
     let targetZoneId: string | null = target.zone ?? targetZoneIds[0] ?? null
@@ -260,16 +288,21 @@ export async function resolveImpersonationTarget(
     return {
       kind: 'user',
       id: target.id,
+      targetLabel: target.email,
       user: {
         id: target.id,
         email: target.email,
         firstName: target.first_name,
         staffRole: target.staff_role ?? 'none',
+        staffRoles:
+          Array.isArray(target.staff_roles) && target.staff_roles.length > 0
+            ? target.staff_roles
+            : [target.staff_role ?? 'none'],
         branchId: target.branch,
         branchIds: targetBranchIds,
         departmentIds: target.department_ids ?? [],
         personId: target.person,
-        areaId: target.area,
+        areaId: targetAreaId,
         zoneId: target.zone,
         zoneIds: targetZoneIds,
       },
@@ -284,12 +317,11 @@ export async function resolveImpersonationTarget(
     // Scope preview: the actor looks through a branch_admin lens narrowed to
     // this branch. The role downgrade is the escalation guard for scope
     // targets — area grants never survive into a branch preview.
-    const previewRole =
-      actor.staffRole === 'super_admin' ||
-      actor.staffRole === 'area_admin' ||
-      actor.staffRole === 'zone_admin'
-        ? ('branch_admin' as const)
-        : ('none' as const)
+    const previewRole = userStaffRoles(actor).some(
+      (role) => role === 'super_admin' || role === 'area_admin' || role === 'zone_admin',
+    )
+      ? ('branch_admin' as const)
+      : ('none' as const)
     const user: PortalUser = {
       id: actor.id,
       email: actor.email,
@@ -303,9 +335,17 @@ export async function resolveImpersonationTarget(
       zoneId: zone,
       zoneIds: zone ? [zone] : [],
     }
+    const branchName = await directusFetch<{ data: { name: string } | null }>(
+      event,
+      `/items/branches/${input.branchId}`,
+      { accessToken: scope.token, query: { fields: 'name' } },
+    )
+      .then((r) => r.data?.name ?? null)
+      .catch(() => null)
     return {
       kind: 'branch',
       id: input.branchId,
+      targetLabel: branchName ?? undefined,
       user,
       targetZoneId: zone,
       targetIsAreaWide: false,
@@ -314,12 +354,13 @@ export async function resolveImpersonationTarget(
 
   const zoneId = input.zoneId!
   assertInScope(scope, zoneId, false, 'zone_out_of_scope')
-  const previewRole =
-    actor.staffRole === 'super_admin' || actor.staffRole === 'area_admin'
+  const previewRole = userStaffRoles(actor).some(
+    (role) => role === 'super_admin' || role === 'area_admin',
+  )
+    ? ('zone_admin' as const)
+    : userStaffRoles(actor).includes('zone_admin')
       ? ('zone_admin' as const)
-      : actor.staffRole === 'zone_admin'
-        ? ('zone_admin' as const)
-        : ('none' as const)
+      : ('none' as const)
   const user: PortalUser = {
     id: actor.id,
     email: actor.email,
@@ -333,7 +374,21 @@ export async function resolveImpersonationTarget(
     zoneId,
     zoneIds: [zoneId],
   }
-  return { kind: 'zone', id: zoneId, user, targetZoneId: zoneId, targetIsAreaWide: false }
+  const zoneName = await directusFetch<{ data: { name: string } | null }>(
+    event,
+    `/items/zones/${zoneId}`,
+    { accessToken: scope.token, query: { fields: 'name' } },
+  )
+    .then((r) => r.data?.name ?? null)
+    .catch(() => null)
+  return {
+    kind: 'zone',
+    id: zoneId,
+    user,
+    targetZoneId: zoneId,
+    targetIsAreaWide: false,
+    targetLabel: zoneName ?? undefined,
+  }
 }
 
 function assertInScope(
@@ -343,7 +398,7 @@ function assertInScope(
   code: 'user_out_of_scope' | 'branch_out_of_scope' | 'zone_out_of_scope',
 ): void {
   if (scope.isArea) return
-  if (scope.role !== 'zone_admin') {
+  if (!scope.roles.includes('zone_admin')) {
     throw createError({
       statusCode: 403,
       statusMessage: 'Your role cannot impersonate',
@@ -478,6 +533,10 @@ export async function readActorPortalUser(
     email: row.email,
     firstName: row.first_name,
     staffRole: row.staff_role ?? 'none',
+    staffRoles:
+      Array.isArray(row.staff_roles) && row.staff_roles.length > 0
+        ? row.staff_roles
+        : [row.staff_role ?? 'none'],
     branchId: row.branch,
     branchIds,
     departmentIds: row.department_ids ?? [],

@@ -9,6 +9,7 @@ import {
   throwValidation,
 } from '../../utils/portal'
 import { logScopedQuery, writeOfficeAudit } from '../../utils/office'
+import { notifyTelegramScope, telegramPortalLink } from '../../utils/telegram-notify'
 
 /**
  * POST /api/leave-requests — file a leave request (AFC-1058 cutover over
@@ -39,7 +40,26 @@ export default defineEventHandler(async (event) => {
       },
     })
   }
-  const branch = resolveBranch(scope, form.branch)
+  let branch = resolveBranch(scope, form.branch)
+  if (!branch) {
+    // Derive from the person the leave belongs to (linked record first,
+    // then the filer's own linked person) before refusing — area staff
+    // filing without naming a branch still land on the person's branch.
+    const deriveFrom = async (personId: string | null | undefined) => {
+      if (!personId) return null
+      const row = await findScopedItem<Record<string, unknown>>(
+        event,
+        scope,
+        COLLECTIONS.people,
+        personId,
+        { fields: ['id', 'branch'] },
+      )
+      return row.branch ? String(row.branch) : null
+    }
+    branch =
+      (await deriveFrom(form.requester_person)) ??
+      (await deriveFrom(scope.session.user.personId ?? null))
+  }
   if (!branch) {
     throw createError({
       statusCode: 400,
@@ -89,5 +109,15 @@ export default defineEventHandler(async (event) => {
     created_at: now,
   })
   logScopedQuery(scope, 'leave-requests.create', { id: String(created.id) })
+  void notifyTelegramScope(event, {
+    branchIds: [branch],
+    extraPersonIds: [form.requester_person, scope.session.user.personId],
+    text: [
+      '📝 New leave request — awaiting approval',
+      `Requester: ${scope.session.user.firstName || scope.session.user.email}`,
+      `Dates: ${form.start_date} to ${form.end_date} (${form.leave_type})`,
+      `Open: ${telegramPortalLink(event, '/leave')}`,
+    ].join('\n'),
+  }).catch(() => undefined)
   return { data: { ...created, id: String(created.id) } }
 })

@@ -20,7 +20,8 @@ services/directus/backup/
 # Not needed to build the portal image.
 docs
 tests
-scripts
+scripts/*
+!scripts/print-agent.mjs
 **/Dockerfile
 .dockerignore
 README.md

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
 import type { BranchSummary, Paginated, VisitorRow } from '~/types/portal'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -41,8 +42,18 @@ function queryParam(name: string): string | null {
   const value = route.query[name]
   return typeof value === 'string' && value.length > 0 ? value : null
 }
-const status = ref(queryParam('status') ?? 'open')
-const branch = ref(queryParam('branch') ?? 'all')
+function queryParamArray(name: string, fallback: string[] = []): string[] {
+  const value = route.query[name]
+  const list = (Array.isArray(value) ? value : [value])
+    .flatMap((entry) => String(entry ?? '').split(','))
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0)
+  return [...new Set(list.length > 0 ? list : fallback)]
+}
+const statuses = ref<string[]>(queryParamArray('status', ['open']))
+const branchIds = ref<string[]>(queryParamArray('branch'))
+const zoneId = ref(queryParam('zone') ?? '')
+const areaId = ref(queryParam('area') ?? '')
 /** Event wiring (AFC-649 §F): event pages link here with ?event=. */
 const eventFilter = ref(queryParam('event'))
 const page = ref(1)
@@ -56,25 +67,33 @@ watch(searchInput, (value: string) => {
   }, 300)
 })
 
-watch([status, branch, search, eventFilter], () => {
+watch([statuses, branchIds, search, eventFilter], () => {
   page.value = 1
 })
 
 /** Same-page strip navigation (AFC-588): query-only link, sync the filter. */
 watch(
   () => route.query,
-  (next: typeof route.query) => {
-    const statusNext = typeof next.status === 'string' ? next.status : null
-    if (statusNext && statusNext !== status.value) status.value = statusNext
+  () => {
+    const incoming = queryParamArray('status')
+    if (incoming.length > 0 && incoming.join(',') !== statuses.value.join(',')) {
+      statuses.value = incoming
+    }
+    const incomingBranches = queryParamArray('branch')
+    if (incomingBranches.join(',') !== branchIds.value.join(',')) {
+      branchIds.value = incomingBranches
+    }
   },
 )
 
 const query = computed(() => ({
   page: page.value,
   limit,
-  status: status.value,
+  ...(statuses.value.length > 0 ? { status: statuses.value.join(',') } : {}),
   ...(search.value ? { search: search.value } : {}),
-  ...(branch.value !== 'all' ? { branch: branch.value } : {}),
+  ...(branchIds.value.length > 0 ? { branch: branchIds.value.join(',') } : {}),
+  ...(zoneId.value ? { zone: zoneId.value } : {}),
+  ...(areaId.value ? { area: areaId.value } : {}),
   ...(eventFilter.value ? { event: eventFilter.value } : {}),
 }))
 
@@ -83,6 +102,109 @@ const { data, pending, error, refresh } = await useAsyncData(
   () => api.get<Paginated<VisitorRow>>('/api/visitors', { query: query.value }),
   { watch: [query] },
 )
+
+let visitorCascadeLock = false
+function withVisitorCascadeLock(fn: () => void): void {
+  visitorCascadeLock = true
+  fn()
+  void nextTick(() => {
+    visitorCascadeLock = false
+  })
+}
+watch(areaId, (next: string, prev: string) => {
+  if (visitorCascadeLock || next === prev) return
+  withVisitorCascadeLock(() => {
+    zoneId.value = ''
+    branchIds.value = []
+  })
+})
+watch(zoneId, (next: string, prev: string) => {
+  if (visitorCascadeLock || next === prev) return
+  withVisitorCascadeLock(() => {
+    branchIds.value = []
+  })
+})
+
+const showFilters = ref(
+  statuses.value.length > 0 &&
+    !(statuses.value.length === 1 && statuses.value[0] === 'open'),
+)
+const activeFilterCount = computed(
+  () =>
+    (statuses.value.length > 0 &&
+    !(statuses.value.length === 1 && statuses.value[0] === 'open')
+      ? 1
+      : 0) +
+    (branchIds.value.length > 0 ? 1 : 0) +
+    (zoneId.value ? 1 : 0) +
+    (areaId.value ? 1 : 0) +
+    (search.value ? 1 : 0),
+)
+
+/** Table columns (board Dec 2026): toggleable + exported with the filters. */
+function zoneNameForVisitor(visitor: VisitorRow): string {
+  if (!visitor.branch) return ''
+  const branch = branches.data.value?.find((b) => b.id === visitor.branch)
+  if (!branch?.zone) return ''
+  return zones.data.value?.find((z) => z.id === branch.zone)?.name ?? ''
+}
+
+const visitorColumns: TableColumnDef<VisitorRow>[] = [
+  { key: 'visitor', label: 'Visitor', value: (r) => name(r) },
+  {
+    key: 'phone',
+    label: 'Phone',
+    defaultVisible: false,
+    value: (r) => r.phone ?? '',
+  },
+  {
+    key: 'email',
+    label: 'Email',
+    defaultVisible: false,
+    value: (r) => r.email ?? '',
+  },
+  { key: 'visit', label: 'Visit date', value: (r) => r.visit_date ?? '' },
+  { key: 'branch', label: 'Branch', value: (r) => r.branch_name ?? '' },
+  {
+    key: 'zone',
+    label: 'Zone',
+    defaultVisible: false,
+    value: (r) => zoneNameForVisitor(r),
+  },
+  { key: 'age_group', label: 'Age group', value: (r) => r.age_group ?? '' },
+  {
+    key: 'follow_up',
+    label: 'Next follow-up',
+    value: (r) => [r.next_follow_up_date, r.follow_up_owner].filter(Boolean).join(' · '),
+  },
+  { key: 'status', label: 'Status', value: (r) => r.status },
+]
+const {
+  visibleKeys: visitorVisibleKeys,
+  orderedVisibleColumns: visitorVisibleColumns,
+  isVisible: visitorColumnVisible,
+} = useColumnVisibility('visitors', visitorColumns)
+
+const exportingVisitors = ref(false)
+/** Export exactly the filtered set (all pages) with the visible columns. */
+async function exportVisitorsCsv(): Promise<void> {
+  exportingVisitors.value = true
+  try {
+    const all = await fetchAllPages<VisitorRow>((page) =>
+      api.get<Paginated<VisitorRow>>('/api/visitors', {
+        query: { ...query.value, page, limit: 200 },
+      }),
+    )
+    const cols: TableColumnDef<VisitorRow>[] = visitorVisibleColumns.value
+    downloadCsv(
+      `visitors-${new Date().toISOString().slice(0, 10)}.csv`,
+      cols.map((c) => c.label),
+      all.map((r) => cols.map((c) => c.value?.(r) ?? '')),
+    )
+  } finally {
+    exportingVisitors.value = false
+  }
+}
 
 const branches = await useAsyncData('visitors-branches', () =>
   api.get<BranchSummary[]>('/api/branches'),
@@ -132,9 +254,115 @@ const stripItems = computed(() => [
   },
 ])
 
-const rows = computed(() => data.value?.data ?? [])
+const permissions = usePermissions()
+const rows = computed<VisitorRow[]>(
+  () => (data.value?.data as VisitorRow[] | undefined) ?? [],
+)
+
+/* ---- Bulk selection + status moves (board request Dec 2026): one PATCH
+ * per row through the audited status fast path; ineligible rows report. ---- */
+const selected = ref<Set<string>>(new Set())
+const bulkBusy = ref(false)
+const bulkError = ref('')
+const bulkDone = ref('')
+const canUpdateVisitors = computed(() => permissions.can('visitors', 'update'))
+const selectableRows = computed<VisitorRow[]>(() =>
+  canUpdateVisitors.value ? rows.value : [],
+)
+const allSelected = computed(
+  () =>
+    selectableRows.value.length > 0 &&
+    selectableRows.value.every((row: VisitorRow) => selected.value.has(row.id)),
+)
+function toggleVisitor(id: string): void {
+  const next = new Set(selected.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  selected.value = next
+}
+function toggleAllVisitors(): void {
+  if (allSelected.value) selected.value = new Set()
+  else selected.value = new Set(selectableRows.value.map((row: VisitorRow) => row.id))
+}
+async function bulkStatus(status: string): Promise<void> {
+  const ids = [...selected.value]
+  if (ids.length === 0 || bulkBusy.value) return
+  bulkBusy.value = true
+  bulkError.value = ''
+  bulkDone.value = ''
+  let ok = 0
+  const failed: string[] = []
+  for (const id of ids) {
+    try {
+      await api.patch(`/api/visitors/${id}`, { status })
+      ok += 1
+    } catch {
+      failed.push(id)
+    }
+  }
+  selected.value = new Set(failed)
+  bulkDone.value = `${ok} visitor${ok === 1 ? '' : 's'} moved to ${status.replace(/_/g, ' ')}.`
+  if (failed.length > 0) {
+    bulkError.value = `${failed.length} could not be updated — open them to check.`
+  }
+  await refresh()
+  bulkBusy.value = false
+}
 const total = computed(() => data.value?.meta.total ?? 0)
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / limit)))
+
+const sortKey = ref('visit_date')
+const sortDir = ref<'asc' | 'desc'>('desc')
+
+function toggleSort(key: string): void {
+  if (sortKey.value === key) {
+    sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
+  } else {
+    sortKey.value = key
+    sortDir.value = 'asc'
+  }
+}
+
+const sortOptions = [
+  { label: 'Visit date (newest)', value: 'visit_date:desc' },
+  { label: 'Visit date (oldest)', value: 'visit_date:asc' },
+  { label: 'Name A–Z', value: 'name:asc' },
+  { label: 'Name Z–A', value: 'name:desc' },
+  { label: 'Branch A–Z', value: 'branch:asc' },
+  { label: 'Follow-up due first', value: 'follow_up:asc' },
+  { label: 'Status', value: 'status:asc' },
+]
+const sortSelect = computed({
+  get: () => `${sortKey.value}:${sortDir.value}`,
+  set: (value: string) => {
+    const [key, dir] = value.split(':')
+    sortKey.value = key
+    sortDir.value = dir === 'desc' ? 'desc' : 'asc'
+  },
+})
+
+const sortedRows = computed(() => {
+  const dir = sortDir.value === 'asc' ? 1 : -1
+  const value = (row: VisitorRow): string => {
+    switch (sortKey.value) {
+      case 'name':
+        return name(row).toLowerCase()
+      case 'branch':
+        return (row.branch_name ?? '').toLowerCase()
+      case 'age_group':
+        return String(row.age_group ?? '')
+      case 'follow_up':
+        return row.next_follow_up_date ?? ''
+      case 'status':
+        return String(row.status ?? '')
+      default:
+        return row.visit_date ?? ''
+    }
+  }
+  return [...rows.value].sort(
+    (a: VisitorRow, b: VisitorRow) => value(a).localeCompare(value(b)) * dir,
+  )
+})
 
 const statusOptions = [
   { label: 'Open follow-ups', value: 'open' },
@@ -143,12 +371,25 @@ const statusOptions = [
   { label: 'Converted', value: 'converted' },
   { label: 'Closed', value: 'closed' },
   { label: 'Declined', value: 'declined' },
-  { label: 'All statuses', value: 'all' },
 ]
 
 const branchOptions = computed(() => [
-  { label: 'All branches', value: 'all' },
   ...(branches.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
+])
+
+const zones = await useAsyncData('visitors-zones', () =>
+  api.get<Array<{ id: string; name: string }>>('/api/zones'),
+)
+const areas = await useAsyncData('visitors-areas', () =>
+  api.get<Array<{ id: string; name: string }>>('/api/areas'),
+)
+const zoneOptions = computed(() => [
+  { label: 'All zones', value: '' },
+  ...(zones.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
+])
+const areaOptions = computed(() => [
+  { label: 'All areas', value: '' },
+  ...(areas.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
 ])
 
 function formatDate(value: string | null | undefined): string {
@@ -186,6 +427,7 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
         </PermissionGate>
       </template>
     </PageHeader>
+    <SectionHubTabs group="welfare" active="/visitors" />
 
     <CustomFormRenderer module="visitors" class="mt-4" />
 
@@ -213,19 +455,69 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
       <DashboardStrip :items="stripItems" />
 
       <UCard>
-        <div class="grid gap-3 sm:grid-cols-3">
-          <UInput
+        <div class="flex flex-wrap items-center gap-2">
+          <SearchInput
             v-model="searchInput"
-            icon="i-lucide-search"
             placeholder="Search visitors"
             aria-label="Search visitors"
+            class="min-w-56 flex-1"
           />
-          <USelect v-model="status" :items="statusOptions" class="w-full" />
-          <EntitySelect
-            v-model="branch"
-            :items="branchOptions"
-            placeholder="Select branch…"
+          <UButton
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-sliders-horizontal"
+            :label="activeFilterCount > 0 ? `Filters (${activeFilterCount})` : 'Filters'"
+            :aria-expanded="showFilters"
+            aria-label="Toggle filters"
+            @click="showFilters = !showFilters"
+          />
+          <ColumnVisibilityMenu v-model="visitorVisibleKeys" :columns="visitorColumns" />
+          <UButton
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-download"
+            label="Export CSV"
+            :loading="exportingVisitors"
+            aria-label="Export filtered visitors as CSV"
+            @click="exportVisitorsCsv"
+          />
+        </div>
+        <div v-if="showFilters" class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <USelectMenu
+            v-model="statuses"
+            :items="statusOptions"
+            value-key="value"
+            multiple
+            placeholder="All statuses"
             class="w-full"
+            aria-label="Filter by status"
+          />
+          <EntitySelect
+            v-model="branchIds"
+            :items="branchOptions"
+            multiple
+            placeholder="All branches"
+            class="w-full"
+          />
+          <EntitySelect
+            v-model="zoneId"
+            :items="zoneOptions"
+            placeholder="All zones"
+            class="w-full"
+            aria-label="Filter by zone"
+          />
+          <EntitySelect
+            v-model="areaId"
+            :items="areaOptions"
+            placeholder="All areas"
+            class="w-full"
+            aria-label="Filter by area"
+          />
+          <USelect
+            v-model="sortSelect"
+            :items="sortOptions"
+            class="w-full"
+            aria-label="Sort visitors"
           />
         </div>
         <div v-if="eventFilter" class="mt-3">
@@ -268,83 +560,238 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
           </PermissionGate>
         </EmptyState>
 
-        <div v-else class="mt-4 overflow-x-auto">
-          <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
-            <thead>
-              <tr
-                class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
-              >
-                <th class="px-3 py-2 font-medium">Visitor</th>
-                <th class="px-3 py-2 font-medium">Visit</th>
-                <th class="px-3 py-2 font-medium">Branch</th>
-                <th class="px-3 py-2 font-medium">Age group</th>
-                <th class="px-3 py-2 font-medium">Follow-up</th>
-                <th class="px-3 py-2 font-medium">Status</th>
-                <th class="px-3 py-2"><span class="sr-only">Open</span></th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-              <tr
-                v-for="visitor in rows"
-                :key="visitor.id"
-                class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
-              >
-                <td class="px-3 py-3">
-                  <NuxtLink
-                    :to="`/visitors/${visitor.id}`"
-                    class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
-                  >
-                    {{ name(visitor) }}
-                  </NuxtLink>
-                  <p class="text-xs text-gray-500 dark:text-gray-400">
-                    {{ visitor.phone || visitor.email || 'No contact' }}
-                  </p>
-                </td>
-                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
-                  {{ formatDate(visitor.visit_date) }}
-                </td>
-                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
-                  {{ visitor.branch_name || '—' }}
-                </td>
-                <td class="px-3 py-3 capitalize text-gray-600 dark:text-gray-300">
-                  {{ visitor.age_group }}
-                </td>
-                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
-                  <p>{{ formatDate(visitor.next_follow_up_date) }}</p>
-                  <p class="text-xs text-gray-500 dark:text-gray-400">
-                    {{ visitor.follow_up_owner || 'Unassigned' }}
-                  </p>
-                  <UBadge
-                    v-if="visitor.is_cross_branch_visit"
-                    color="warning"
-                    variant="subtle"
-                    title="Member of another branch visiting for the first time"
-                    class="mt-1"
-                  >
-                    Cross-branch visit
-                  </UBadge>
-                </td>
-                <td class="px-3 py-3">
-                  <UBadge
-                    :color="statusColor[visitor.status] ?? 'neutral'"
-                    variant="subtle"
-                  >
-                    {{ visitor.status.replace(/_/g, ' ') }}
-                  </UBadge>
-                </td>
-                <td class="px-3 py-3 text-right">
-                  <UButton
-                    :to="`/visitors/${visitor.id}`"
-                    color="neutral"
-                    variant="ghost"
-                    size="xs"
-                    icon="i-lucide-arrow-right"
-                    aria-label="Open visitor"
+        <div v-else>
+          <div
+            v-if="canUpdateVisitors && selected.size > 0"
+            class="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm dark:border-gray-800 dark:bg-gray-900/60"
+          >
+            <span class="font-medium">{{ selected.size }} selected</span>
+            <UButton
+              size="sm"
+              color="success"
+              variant="outline"
+              label="Mark followed up"
+              :loading="bulkBusy"
+              @click="bulkStatus('follow_up')"
+            />
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
+              label="Mark converted"
+              :loading="bulkBusy"
+              @click="bulkStatus('converted')"
+            />
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="ghost"
+              label="Close selected"
+              :loading="bulkBusy"
+              @click="bulkStatus('closed')"
+            />
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="ghost"
+              label="Clear selection"
+              @click="selected = new Set()"
+            />
+          </div>
+          <UAlert
+            v-if="bulkError"
+            class="mb-3"
+            color="warning"
+            variant="subtle"
+            :description="bulkError"
+          />
+          <p v-if="bulkDone" class="mb-3 text-xs text-green-700 dark:text-green-400">
+            {{ bulkDone }}
+          </p>
+          <div class="overflow-x-auto">
+            <table
+              class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
+            >
+              <thead>
+                <tr
+                  class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
+                >
+                  <th v-if="canUpdateVisitors" class="px-3 py-2">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all visitors on this page"
+                      :checked="allSelected"
+                      @change="toggleAllVisitors"
+                    />
+                  </th>
+                  <SortableTh
+                    v-if="visitorColumnVisible('visitor')"
+                    label="Visitor"
+                    sort-key="name"
+                    :active-key="sortKey"
+                    :direction="sortDir"
+                    @sort="toggleSort"
                   />
-                </td>
-              </tr>
-            </tbody>
-          </table>
+                  <th v-if="visitorColumnVisible('phone')" class="px-3 py-2 font-medium">
+                    Phone
+                  </th>
+                  <th v-if="visitorColumnVisible('email')" class="px-3 py-2 font-medium">
+                    Email
+                  </th>
+                  <SortableTh
+                    v-if="visitorColumnVisible('visit')"
+                    label="Visit"
+                    sort-key="visit_date"
+                    :active-key="sortKey"
+                    :direction="sortDir"
+                    @sort="toggleSort"
+                  />
+                  <SortableTh
+                    v-if="visitorColumnVisible('branch')"
+                    label="Branch"
+                    sort-key="branch"
+                    :active-key="sortKey"
+                    :direction="sortDir"
+                    @sort="toggleSort"
+                  />
+                  <th v-if="visitorColumnVisible('zone')" class="px-3 py-2 font-medium">
+                    Zone
+                  </th>
+                  <SortableTh
+                    v-if="visitorColumnVisible('age_group')"
+                    label="Age group"
+                    sort-key="age_group"
+                    :active-key="sortKey"
+                    :direction="sortDir"
+                    @sort="toggleSort"
+                  />
+                  <SortableTh
+                    v-if="visitorColumnVisible('follow_up')"
+                    label="Follow-up"
+                    sort-key="follow_up"
+                    :active-key="sortKey"
+                    :direction="sortDir"
+                    @sort="toggleSort"
+                  />
+                  <SortableTh
+                    v-if="visitorColumnVisible('status')"
+                    label="Status"
+                    sort-key="status"
+                    :active-key="sortKey"
+                    :direction="sortDir"
+                    @sort="toggleSort"
+                  />
+                  <th class="px-3 py-2"><span class="sr-only">Open</span></th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                <tr
+                  v-for="visitor in sortedRows"
+                  :key="visitor.id"
+                  class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
+                >
+                  <td v-if="canUpdateVisitors" class="px-3 py-3">
+                    <input
+                      type="checkbox"
+                      :aria-label="`Select ${name(visitor)}`"
+                      :checked="selected.has(visitor.id)"
+                      @change="toggleVisitor(visitor.id)"
+                    />
+                  </td>
+                  <td v-if="visitorColumnVisible('visitor')" class="px-3 py-3">
+                    <NuxtLink
+                      :to="`/visitors/${visitor.id}`"
+                      class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
+                    >
+                      {{ name(visitor) }}
+                    </NuxtLink>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">
+                      {{ visitor.phone || visitor.email || 'No contact' }}
+                    </p>
+                  </td>
+                  <td
+                    v-if="visitorColumnVisible('phone')"
+                    class="px-3 py-3 whitespace-nowrap text-gray-600 dark:text-gray-300"
+                  >
+                    <ContactLinks :phone="visitor.phone" />
+                  </td>
+                  <td
+                    v-if="visitorColumnVisible('email')"
+                    class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                  >
+                    <a
+                      v-if="visitor.email"
+                      :href="`mailto:${visitor.email}`"
+                      class="underline-offset-2 hover:underline"
+                    >
+                      {{ visitor.email }}
+                    </a>
+                    <span v-else>—</span>
+                  </td>
+                  <td
+                    v-if="visitorColumnVisible('visit')"
+                    class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                  >
+                    {{ formatDate(visitor.visit_date) }}
+                  </td>
+                  <td
+                    v-if="visitorColumnVisible('branch')"
+                    class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                  >
+                    {{ visitor.branch_name || '—' }}
+                  </td>
+                  <td
+                    v-if="visitorColumnVisible('zone')"
+                    class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                  >
+                    {{ zoneNameForVisitor(visitor) || '—' }}
+                  </td>
+                  <td
+                    v-if="visitorColumnVisible('age_group')"
+                    class="px-3 py-3 capitalize text-gray-600 dark:text-gray-300"
+                  >
+                    {{ visitor.age_group }}
+                  </td>
+                  <td
+                    v-if="visitorColumnVisible('follow_up')"
+                    class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                  >
+                    <p>{{ formatDate(visitor.next_follow_up_date) }}</p>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">
+                      {{ visitor.follow_up_owner || 'Unassigned' }}
+                    </p>
+                    <UBadge
+                      v-if="visitor.is_cross_branch_visit"
+                      color="warning"
+                      variant="subtle"
+                      title="Member of another branch visiting for the first time"
+                      class="mt-1"
+                    >
+                      Cross-branch visit
+                    </UBadge>
+                  </td>
+                  <td v-if="visitorColumnVisible('status')" class="px-3 py-3">
+                    <UBadge
+                      :color="statusColor[visitor.status] ?? 'neutral'"
+                      variant="subtle"
+                    >
+                      {{ visitor.status.replace(/_/g, ' ') }}
+                    </UBadge>
+                  </td>
+                  <td class="px-3 py-3 text-right">
+                    <UButton
+                      :to="`/visitors/${visitor.id}`"
+                      color="neutral"
+                      variant="ghost"
+                      size="xs"
+                      icon="i-lucide-arrow-right"
+                      aria-label="Open visitor"
+                    />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
 
         <div v-if="total > limit" class="mt-4 flex items-center justify-between text-sm">

@@ -37,7 +37,7 @@ describe('calendar colour — legend and per-type surfaces', () => {
   it('owns one colour map keyed by item_type with a visible legend', () => {
     const src = codeOf(RENDERER)
     assert.match(src, /TYPE_META/, 'single colour map')
-    assert.match(src, /legend/i, 'legend rendered')
+    assert.match(codeOf(STAFF_PAGE), /CALENDAR_TYPE_META/, 'legend rendered on page')
     for (const type of ['service', 'event', 'programme', 'celebration']) {
       assert.ok(src.includes(`'${type}'`) || src.includes(`"${type}"`), `covers ${type}`)
     }

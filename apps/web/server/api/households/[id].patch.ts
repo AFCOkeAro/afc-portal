@@ -33,6 +33,8 @@ export default defineEventHandler(async (event) => {
     if (form.address !== undefined) payload.address = form.address ?? null
     if (form.phone !== undefined) payload.phone = form.phone ?? null
     if (form.wedding_date !== undefined) payload.wedding_date = form.wedding_date ?? null
+    if (form.single_parent !== undefined)
+      payload.single_parent = form.single_parent === true
     if (form.household_head !== undefined) {
       if (form.household_head) {
         await findScopedItem(event, scope, 'people', form.household_head, {
@@ -49,6 +51,12 @@ export default defineEventHandler(async (event) => {
       id,
       payload,
     )
+    if (form.household_head) {
+      // Marking someone as head of household means they are married.
+      await updateItem(event, scope, 'people', form.household_head, {
+        marital_status: 'married',
+      })
+    }
     return { data: { ...updated, id: String(updated.id) } }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error

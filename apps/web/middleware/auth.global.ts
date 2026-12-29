@@ -36,17 +36,48 @@
  * Anything not listed needs a session. Adding a route to this list is a security
  * decision, not a convenience, so it is a named constant rather than a pattern.
  */
+import { isMemberOnlyStaffRoles, userStaffRoles } from '@afc/shared'
+import { positionalRouteAllowed } from '~/utils/positional-modules'
 import { isPublicKioskLeaf } from '~/utils/kiosk-public'
+import { navigationPathAllowed } from '~/utils/navigation'
 
 const PUBLIC_ROUTES = [
   '/',
   '/login',
+  // AFC-1454: the staff entrance lives beside the member default.
+  '/staff/login',
+  '/staff/forgot',
+  // Telegram mini app: authenticated by Telegram Web App initData, not a cookie.
+  '/telegram/app',
   '/member/login',
   '/member/forgot',
   '/member/reset',
+  '/member/setup',
   '/register',
+  '/membership',
+  '/mindshift-feedback',
+  // Public branch churches quarterly report form (Dec 2026).
+  '/church-quarterly-report',
+  // Public branch youth monthly report form (Dec 2026).
+  '/youth-monthly-report',
   '/p',
   '/programmes',
+  '/speaker',
+  // Branch attendance kiosk (AFC-1403): no login; the secret code is the key
+  // and the only branch it can reach is the one the code was minted for.
+  '/attendance/record',
+  // Weekly attendance sheets (Dec 2026): ushers without staff accounts
+  // open this with a standing branch/zone code; the PIN gate (server
+  // cookie) is the access control and the page renders no data without it.
+  '/attendance/weekly',
+  // Standing event Rules & Guidelines (AFC-1403 v6 ticket button): linked
+  // from the WhatsApp ticket, so it must render with no session. Static
+  // standing rules only — no roster, no personal data, no fetch.
+  '/rules-and-guidelines',
+  // Public worker profile claim (board directive 2026-12-05): no login.
+  // Exact '/workers/claim' only — the prefix check needs the trailing '/'
+  // so the staff review queue at '/workers/claims' stays guarded.
+  '/workers/claim',
 ] as const
 
 function isPublic(path: string): boolean {
@@ -66,47 +97,94 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
     if (!session) {
       if (isPublic(to.path)) return
-      if (isMemberRoute) return navigateTo('/member/login', { replace: true })
-      return navigateTo(
-        {
-          path: '/login',
-          query: to.fullPath === '/' ? {} : { redirect: to.fullPath },
-        },
-        { replace: true },
-      )
+      return navigateTo('/login', { replace: true })
     }
 
     // Members have a people link but no staff role. They use the member shell
-    // and never load the staff capability matrix.
-    const isMember = session.user.staffRole === 'none' && Boolean(session.user.personId)
+    // and never load the staff capability matrix. Event organisers are member
+    // accounts listed on event_collaborators: they get the dedicated
+    // /organiser workspace (the API verifies the assignment per request), not
+    // the staff shell and not a forced redirect away from their events.
+    const memberRoles = userStaffRoles(session.user).map(String)
+    const isMember = isMemberOnlyStaffRoles(memberRoles) && Boolean(session.user.personId)
+    const isOrganiserRoute = to.path === '/organiser' || to.path.startsWith('/organiser/')
 
     // A signed-in user has no business on the sign-in page. Sending them to the
     // dashboard rather than to `redirect` avoids a loop when `redirect` is
     // itself a login URL.
     if (to.path === '/login') {
-      const target = isMember
-        ? '/member'
-        : typeof to.query.redirect === 'string'
-          ? to.query.redirect
-          : '/dashboard'
-      return navigateTo(target, { replace: true })
+      // Signed-in users always go to their own home. A redirect query from an
+      // old bookmarked or stale login URL must not replay the last page.
+      return navigateTo(isMember ? '/member' : '/dashboard', { replace: true })
     }
 
     if (to.path === '/member/login') {
       return navigateTo(isMember ? '/member' : '/dashboard', { replace: true })
     }
-
-    if (isMember) {
-      if (isMemberRoute) return
-      return navigateTo('/member', { replace: true })
+    // AFC-1454: the staff entrance sends a signed-in identity to its own
+    // shell — a member at the staff URL has no business in the staff shell,
+    // and a staff member re-entering it just goes home.
+    if (to.path === '/staff/login') {
+      return navigateTo(isMember ? '/member' : '/dashboard', { replace: true })
     }
 
-    if (isMemberRoute) return navigateTo('/dashboard', { replace: true })
+    // Signed-in users may still open public forms (membership update, event
+    // registration, feedback) without being bounced into a staff/member shell.
+    if (isPublic(to.path) && to.path !== '/') return
+
+    // Owner rule (Dec 2026): a member or staff login linked to a person record
+    // with missing required profile details must finish registration before
+    // continuing to any portal page. The completion page itself stays open.
+    if (
+      auth.profileStatus.value?.missing_fields?.length &&
+      to.path !== '/member/profile'
+    ) {
+      return navigateTo(
+        { path: '/member/profile', query: { required: '1' } },
+        { replace: true },
+      )
+    }
+
+    if (isMember) {
+      if (isMemberRoute || isOrganiserRoute) return
+      const memberPermissions = usePermissions()
+      const memberCapabilities = await memberPermissions.load()
+      if (!memberCapabilities.positionalAccess)
+        return navigateTo('/member', { replace: true })
+    }
+
+    // Staff accounts linked to a person record can use the member self-service
+    // pages (/member, /member/profile) to update their own record.
+    if (isMemberRoute) {
+      if (session.user.personId) return
+      return navigateTo('/dashboard', { replace: true })
+    }
 
     // Load capabilities here rather than in each page: the guard and the
     // navigation then answer from the same payload, so a link can never appear
     // that the guard would immediately refuse.
-    await usePermissions().load()
+    const permissions = usePermissions()
+    const capabilities = await permissions.load()
+    if (
+      to.path !== '/no-access' &&
+      !isOrganiserRoute &&
+      (!capabilities.scoped || capabilities.grants.length === 0)
+    ) {
+      return navigateTo('/no-access', { replace: true })
+    }
+    if (
+      capabilities.positionalOnly &&
+      !isOrganiserRoute &&
+      !positionalRouteAllowed(to.path, capabilities)
+    ) {
+      return navigateTo('/no-access', { replace: true })
+    }
+    if (!navigationPathAllowed(to.path, permissions.can)) {
+      if (to.path.startsWith('/events') && capabilities.organiser) {
+        return navigateTo('/organiser', { replace: true })
+      }
+      return navigateTo('/dashboard', { replace: true })
+    }
   } catch (cause) {
     // A broken session service must not present itself as "signed out" — that
     // would silently turn an outage into a logout for every user. Surface it.

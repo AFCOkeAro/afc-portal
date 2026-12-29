@@ -51,8 +51,8 @@ services:
   # -------------------------------------------------------------------------
   deploy-region:
     image: postgres:16-alpine
-    restart: "no"
-    entrypoint: ["/bin/sh", "/bootstrap/assert-deploy-region.sh"]
+    restart: 'no'
+    entrypoint: ['/bin/sh', '/bootstrap/assert-deploy-region.sh']
     environment:
       DEPLOY_REGION: ${DEPLOY_REGION}
     volumes:
@@ -71,7 +71,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}']
       interval: 10s
       timeout: 5s
       retries: 5
@@ -102,9 +102,20 @@ services:
       ADMIN_EMAIL: ${DIRECTUS_ADMIN_EMAIL}
       ADMIN_PASSWORD: ${DIRECTUS_ADMIN_PASSWORD}
       PUBLIC_URL: ${DIRECTUS_PUBLIC_URL}
-      STORAGE_LOCATIONS: local
+      # Storage is local by default. Set STORAGE_LOCATIONS=s3 and the
+      # STORAGE_S3_* values to move new uploads to a bucket. Existing files
+      # stay in the local volume unless they are migrated separately.
+      STORAGE_LOCATIONS: ${STORAGE_LOCATIONS:-local}
       STORAGE_LOCAL_DRIVER: local
       STORAGE_LOCAL_ROOT: /directus/uploads
+      STORAGE_S3_DRIVER: s3
+      STORAGE_S3_KEY: ${STORAGE_S3_KEY:-}
+      STORAGE_S3_SECRET: ${STORAGE_S3_SECRET:-}
+      STORAGE_S3_BUCKET: ${STORAGE_S3_BUCKET:-}
+      STORAGE_S3_REGION: ${STORAGE_S3_REGION:-}
+      STORAGE_S3_ENDPOINT: ${STORAGE_S3_ENDPOINT:-}
+      STORAGE_S3_ROOT: ${STORAGE_S3_ROOT:-}
+      STORAGE_S3_FORCE_PATH_STYLE: ${STORAGE_S3_FORCE_PATH_STYLE:-false}
       EMAIL_TRANSPORT: smtp
       EMAIL_FROM: ${EMAIL_FROM}
       EMAIL_SMTP_HOST: ${EMAIL_SMTP_HOST}
@@ -112,7 +123,10 @@ services:
       EMAIL_SMTP_USER: ${EMAIL_SMTP_USER}
       EMAIL_SMTP_PASSWORD: ${EMAIL_SMTP_PASSWORD}
       EMAIL_SMTP_SECURE: ${EMAIL_SMTP_SECURE:-true}
-      RATE_LIMITER_ENABLED: "true"
+      RATE_LIMITER_ENABLED: 'true'
+      # Bursty dashboard/first-load reads can exceed the 50-point default;
+      # keep the limiter on with headroom so staff do not need refreshes.
+      RATE_LIMITER_POINTS: '500'
     # AFC-1299: the web service depends_on directus with
     # condition: service_healthy, but this service had no healthcheck, so
     # `docker compose up web` failed with "dependency failed to start:
@@ -137,7 +151,7 @@ services:
     # requires an explicit CTO sign-off — see the api block preconditions in
     # the Caddyfile in this directory.
     ports:
-      - "127.0.0.1:8055:8055"
+      - '127.0.0.1:8055:8055'
     volumes:
       - uploads:/directus/uploads
       - ./extensions:/directus/extensions
@@ -157,6 +171,13 @@ services:
         NUXT_PUBLIC_BUILD_SHA: ${NUXT_PUBLIC_BUILD_SHA:-}
     image: ${WEB_IMAGE:-afc-web:production}
     restart: unless-stopped
+    # Telegram pastor report (server-only): NUXT_TELEGRAM_BOT_TOKEN and
+    # NUXT_TELEGRAM_PASTOR_CHAT_IDS (plus optional NUXT_TELEGRAM_CHAT_ID) are
+    # loaded from the host file /etc/afc-telegram.env (mode 600). Missing file
+    # is safe — the transport stays disabled until values are added.
+    env_file:
+      - path: /etc/afc-telegram.env
+        required: false
     # Zero-downtime deploys: SIGTERM drains in-flight requests instead of
     # cutting them; Caddy holds and retries (see the Caddyfile lb_try note).
     stop_grace_period: 60s
@@ -176,7 +197,7 @@ services:
       # (nuxt.config.ts runtimeConfig): the app refuses to boot a session
       # without NUXT_SESSION_SECRET and keeps registration closed without
       # NUXT_DIRECTUS_PUBLIC_TOKEN.
-      NUXT_STUB_AUTH: "false"
+      NUXT_STUB_AUTH: 'false'
       NUXT_SESSION_SECRET: ${NUXT_SESSION_SECRET}
       # Internal compose DNS — never localhost, never a public URL
       # (staging README §7.1 rule).
@@ -186,6 +207,23 @@ services:
       NUXT_DIRECTUS_PUBLIC_TOKEN: ${NUXT_DIRECTUS_PUBLIC_TOKEN}
       NUXT_DIRECTUS_WRITER_TOKEN: ${NUXT_DIRECTUS_WRITER_TOKEN}
       NUXT_TURNSTILE_SECRET_KEY: ${NUXT_TURNSTILE_SECRET_KEY}
+      NUXT_WP_INTERNAL_KEY: ${NUXT_WP_INTERNAL_KEY:-}
+      # Google Drive document library + Google Photos album sync (Dec 2026).
+      # Empty values are safe: public link-shared Drive folders still work,
+      # and Google Photos sync stays disabled until OAuth values are supplied.
+      GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
+      GOOGLE_OAUTH_REFRESH_TOKEN: ${GOOGLE_OAUTH_REFRESH_TOKEN:-}
+      GOOGLE_DRIVE_CLIENT_ID: ${GOOGLE_DRIVE_CLIENT_ID:-}
+      GOOGLE_DRIVE_CLIENT_SECRET: ${GOOGLE_DRIVE_CLIENT_SECRET:-}
+      GOOGLE_DRIVE_REFRESH_TOKEN: ${GOOGLE_DRIVE_REFRESH_TOKEN:-}
+      GOOGLE_DRIVE_API_KEY: ${GOOGLE_DRIVE_API_KEY:-}
+      GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON: ${GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON:-}
+      GOOGLE_PHOTOS_CLIENT_ID: ${GOOGLE_PHOTOS_CLIENT_ID:-}
+      GOOGLE_PHOTOS_CLIENT_SECRET: ${GOOGLE_PHOTOS_CLIENT_SECRET:-}
+      GOOGLE_PHOTOS_REFRESH_TOKEN: ${GOOGLE_PHOTOS_REFRESH_TOKEN:-}
+      GOOGLE_PHOTOS_ALBUM_ID: ${GOOGLE_PHOTOS_ALBUM_ID:-}
+      GOOGLE_PHOTOS_ALBUM_TITLE: ${GOOGLE_PHOTOS_ALBUM_TITLE:-}
       NUXT_SMTP_HOST: ${EMAIL_SMTP_HOST:-}
       NUXT_SMTP_PORT: ${EMAIL_SMTP_PORT:-}
       NUXT_SMTP_USER: ${EMAIL_SMTP_USER:-}
@@ -193,9 +231,12 @@ services:
       NUXT_SMTP_SECURE: ${EMAIL_SMTP_SECURE:-}
       NUXT_TICKET_FLOW_SECRET: ${NUXT_TICKET_FLOW_SECRET:-}
       NUXT_TICKET_FROM: ${NUXT_TICKET_FROM:-}
+      NUXT_EVENT_REMINDER_EMAILS: ${EVENT_REMINDER_EMAILS:-}
+      NUXT_CRON_SECRET: ${NUXT_CRON_SECRET:-}
       NUXT_MEMBERSHIP_TOKEN_SECRET: ${NUXT_MEMBERSHIP_TOKEN_SECRET:-}
       AFC_RATE_LIMIT_MAX: ${AFC_RATE_LIMIT_MAX:-120}
       NUXT_PUBLIC_REGISTRATION_EVENT_ID: ${NUXT_PUBLIC_REGISTRATION_EVENT_ID:-}
+      NUXT_PUBLIC_TURNSTILE_SITE_KEY: ${NUXT_PUBLIC_TURNSTILE_SITE_KEY:-}
       # WhatsApp Business Cloud API direct (AFC-1307a, CTO ADR on AFC-1307 —
       # no BSP). Names only; values resolve from the host .env. Absent token
       # or phone-number id = stub mode (records, never sends), so a deploy
@@ -208,6 +249,11 @@ services:
       NUXT_WHATSAPP_TEMPLATE_NAME_TICKET: ${WHATSAPP_TEMPLATE_NAME_TICKET:-}
       NUXT_WHATSAPP_TEMPLATE_NAME_DIGEST: ${WHATSAPP_TEMPLATE_NAME_DIGEST:-}
       NUXT_WHATSAPP_TEMPLATE_LANG: ${WHATSAPP_TEMPLATE_LANG:-}
+      NUXT_WHATSAPP_TEMPLATE_LANG_TICKET: ${WHATSAPP_TEMPLATE_LANG_TICKET:-}
+      # Template approval webhook (Meta -> portal).
+      NUXT_WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+      NUXT_WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+      NUXT_WHATSAPP_WEBHOOK_PATH_TOKEN: ${WHATSAPP_WEBHOOK_PATH_TOKEN:-}
       NUXT_PUBLIC_SITE_URL: ${SITE_URL}
       NUXT_SITE_URL: ${SITE_URL}
       NUXT_PUBLIC_BUILD_SHA: ${NUXT_PUBLIC_BUILD_SHA:-}
@@ -245,8 +291,8 @@ services:
       directus:
         condition: service_started
     ports:
-      - "80:80"
-      - "443:443"
+      - '80:80'
+      - '443:443'
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -268,7 +314,7 @@ services:
         # The backup script also self-waits (pg_isready loop) — this gate
         # just prevents a pointless first-boot crash loop.
         condition: service_healthy
-    entrypoint: ["/bin/sh", "/backup/backup.sh"]
+    entrypoint: ['/bin/sh', '/backup/backup.sh']
     environment:
       PGPASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}

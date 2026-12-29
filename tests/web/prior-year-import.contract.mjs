@@ -49,10 +49,29 @@ const peopleUtil = read('apps/web/server/utils/people-compare.ts')
 
 describe('templates (US-U2 AC1)', () => {
   it('defines one template per domain with header + example', () => {
-    for (const domain of ['attendance', 'blessings', 'people', 'finance']) {
+    for (const domain of [
+      'attendance',
+      'blessings',
+      'people',
+      'finance',
+      'households',
+      'visitors',
+      'department_members',
+    ]) {
       assert.match(util, new RegExp(`${domain}: \\{[\\s\\S]*?header: \\[`))
       assert.match(util, new RegExp(`${domain}: \\{[\\s\\S]*?example: \\[`))
     }
+  })
+
+  it('documents the newer module templates (households, visitors, group members)', () => {
+    assert.match(util, /householdImportKey/)
+    assert.match(util, /visitorImportKey/)
+    assert.match(util, /departmentMemberImportKey/)
+    assert.match(util, /'household_name'/)
+    assert.match(util, /'department_code'/)
+    assert.match(importRoute, /upsertHousehold/)
+    assert.match(importRoute, /upsertVisitor/)
+    assert.match(importRoute, /upsertDepartmentMember/)
   })
 
   it('documents the finance header (branch, month, income, intervention, faith_city)', () => {
@@ -60,7 +79,10 @@ describe('templates (US-U2 AC1)', () => {
   })
 
   it('documents the attendance header (branch, date, service, category, male, female)', () => {
-    assert.match(util, /'branch_code',\s*\n?\s*'service_date',\s*\n?\s*'service_type',\s*\n?\s*'category',\s*\n?\s*'male',\s*\n?\s*'female'/)
+    assert.match(
+      util,
+      /'branch_code',\s*\n?\s*'service_date',\s*\n?\s*'service_type',\s*\n?\s*'category',\s*\n?\s*'male',\s*\n?\s*'female'/,
+    )
   })
 
   it('the template route serves the same IMPORT_TEMPLATES the import validates', () => {
@@ -172,7 +194,10 @@ describe('compare views (US-A4)', () => {
 describe('flow wiring (data-model-expansion §13 prior_year.import)', () => {
   it('the Flow definition exists and names the route executor, no new service', () => {
     const flowPath = path.join(root, 'services/directus/flows/prior_year.import.json')
-    assert.ok(existsSync(flowPath), 'services/directus/flows/prior_year.import.json exists')
+    assert.ok(
+      existsSync(flowPath),
+      'services/directus/flows/prior_year.import.json exists',
+    )
     const flow = JSON.parse(readFileSync(flowPath, 'utf8'))
     assert.equal(flow.name, 'prior_year.import')
     assert.match(JSON.stringify(flow), /POST \/api\/imports\/:domain/)
@@ -181,11 +206,19 @@ describe('flow wiring (data-model-expansion §13 prior_year.import)', () => {
 
   it('the ledger migration exists with its down script', () => {
     assert.ok(
-      existsSync(path.join(root, 'services/directus/schema/migrations/20261020_0014_prior_year.sql')),
+      existsSync(
+        path.join(
+          root,
+          'services/directus/schema/migrations/20261020_0014_prior_year.sql',
+        ),
+      ),
     )
     assert.ok(
       existsSync(
-        path.join(root, 'services/directus/schema/migrations/rollback/20261020_0014_prior_year.down.sql'),
+        path.join(
+          root,
+          'services/directus/schema/migrations/rollback/20261020_0014_prior_year.down.sql',
+        ),
       ),
     )
   })

@@ -51,13 +51,16 @@ const MATRIX: Readonly<
 > = {
   [COLLECTIONS.branches]: {
     super_admin: [ALL, 'all'],
-    area_admin: [R, 'all'],
+    // Area/zone teams maintain branch details inline from the hierarchy
+    // profile (same edit posture as conference centres/BSCs).
+    area_admin: [ALL, 'all'],
     branch_admin: [R, 'own_branch'],
     department_leader: [R, 'assigned_branches'],
     volunteer: [R, 'own_branch', 'own, minimal'],
     none: [NONE, 'none'],
-    zone_admin: [R, 'own_zone'],
+    zone_admin: [CRU, 'own_zone'],
     registration_assistant: [R, 'all', 'event/registration context only'],
+    registration_desk: [R, 'all', 'check-in desk branch labels'],
   },
   [COLLECTIONS.departments]: {
     super_admin: [ALL, 'all'],
@@ -107,6 +110,7 @@ const MATRIX: Readonly<
     none: [R, 'public_only'],
     zone_admin: [CRU, 'own_zone'],
     registration_assistant: [R, 'all', 'needs the area-wide YSTC26 event'],
+    registration_desk: [R, 'all', 'check-in desk needs the event'],
   },
   // Invites (Slice 4). The §11 table predates this collection; grants mirror
   // the event it belongs to: area-wide for board, scoped CRU for zone/branch
@@ -136,6 +140,7 @@ const MATRIX: Readonly<
     none: [C, 'allowlisted_fields'],
     zone_admin: [ALL, 'own_zone'],
     registration_assistant: [CRU, 'own_branch', 'register and check in own branch'],
+    registration_desk: [RU, 'own_branch', 'check in only, own branch'],
   },
   [COLLECTIONS.attendanceSessions]: {
     super_admin: [ALL, 'all'],
@@ -238,6 +243,15 @@ const MATRIX: Readonly<
     none: [NONE, 'none'],
     zone_admin: [ALL, 'own_zone'],
   },
+  [COLLECTIONS.outreachWeeklyReports]: {
+    super_admin: [ALL, 'all'],
+    area_admin: [ALL, 'all'],
+    branch_admin: [CRU, 'own_branch'],
+    department_leader: [CRU, 'assigned_branches'],
+    volunteer: [CU, 'own_branch'],
+    none: [NONE, 'none'],
+    zone_admin: [ALL, 'own_zone'],
+  },
   [COLLECTIONS.outreachLocationSecretaries]: {
     super_admin: [ALL, 'all'],
     area_admin: [ALL, 'all'],
@@ -273,6 +287,20 @@ const MATRIX: Readonly<
   },
   // Event speakers (AFC-843): programme admin content, same hands as the
   // other event registers. No finance amounts, no FIELD_RESTRICTIONS entry.
+  // Kiosk/scanner registry (AFC-985 Phase 2): branch admins enroll and
+  // retire; volunteers and the desk roles see which device is live and when
+  // it was last used, and cannot issue or revoke a credential.
+  [COLLECTIONS.eventDevices]: {
+    super_admin: [ALL, 'all'],
+    area_admin: [ALL, 'all'],
+    branch_admin: [CRU, 'own_branch'],
+    department_leader: [R, 'assigned_branches'],
+    volunteer: [R, 'own_branch'],
+    none: [NONE, 'none'],
+    zone_admin: [CRU, 'own_zone'],
+    registration_assistant: [R, 'own_branch'],
+    registration_desk: [R, 'own_branch'],
+  },
   [COLLECTIONS.eventSpeakers]: {
     super_admin: [ALL, 'all'],
     area_admin: [ALL, 'all'],
@@ -332,7 +360,20 @@ const MATRIX: Readonly<
     none: [NONE, 'none'],
     zone_admin: [ALL, 'own_zone'],
   },
-  // Newcomer journey (AFC-471, data-model-v4 §5). Stages are reference data:
+  // Worker profile claims (board directive 2026-12-05). Proof is surname +
+  // DOB plus manual approval — no OTP channel is universal — so intake is
+  // open (public route + desk-assisted create) while review/approve stays
+  // with branch leadership inside their own scope.
+  [COLLECTIONS.workerClaims]: {
+    super_admin: [ALL, 'all'],
+    area_admin: [ALL, 'all'],
+    branch_admin: [CRU, 'own_branch'],
+    department_leader: [NONE, 'none'],
+    volunteer: [NONE, 'none'],
+    none: [NONE, 'none'],
+    zone_admin: [ALL, 'own_zone'],
+    registration_assistant: [CR, 'own_branch', 'desk-assisted intake + lookup'],
+  },
   // branch admins manage their own branch rows, everyone else reads. The
   // follow-up log and the transition audit are append-only in spirit (no D
   // for any role -- corrections are new rows); volunteers log intake
@@ -408,14 +449,25 @@ const MATRIX: Readonly<
     none: [NONE, 'none'],
     zone_admin: [NONE, 'none'],
   },
+  [COLLECTIONS.calendarReminders]: {
+    super_admin: [ALL, 'all'],
+    area_admin: [ALL, 'all'],
+    zone_admin: [ALL, 'own_zone'],
+    branch_admin: [CRU, 'own_branch'],
+    department_leader: [R, 'assigned_branches'],
+    volunteer: [R, 'own_branch'],
+    none: [NONE, 'none'],
+  },
   [COLLECTIONS.users]: {
     super_admin: [ALL, 'all'],
-    area_admin: [NONE, 'none'],
+    // Area and zone admins may open the Roles & permissions directory;
+    // actual assignment is route-scoped to their covered branches.
+    area_admin: [R, 'all', 'admin directory (covered branches)'],
     branch_admin: [NONE, 'none'],
     department_leader: [NONE, 'none'],
     volunteer: [NONE, 'none'],
     none: [NONE, 'none'],
-    zone_admin: [NONE, 'none'],
+    zone_admin: [R, 'own_zone', 'admin directory (covered zone branches)'],
   },
   [COLLECTIONS.eventDepartments]: {
     // Not in the §10 table. It is the events↔departments junction, reachable
@@ -553,6 +605,27 @@ const MATRIX: Readonly<
     none: [NONE, 'none'],
     zone_admin: [R, 'all'],
   },
+  [COLLECTIONS.financeAccountCodes]: {
+    // Phase 2 finance account codes: global staff read (selectors/reports),
+    // area/super write. Not branch-scoped: the chart of accounts is shared.
+    super_admin: [ALL, 'all'],
+    area_admin: [ALL, 'all'],
+    branch_admin: [R, 'all'],
+    department_leader: [R, 'all'],
+    volunteer: [R, 'all'],
+    none: [NONE, 'none'],
+    zone_admin: [R, 'all'],
+  },
+  [COLLECTIONS.financeAllowances]: {
+    // Batch 84 sensitive staff allowance schedule: area and super admins only.
+    super_admin: [ALL, 'all'],
+    area_admin: [ALL, 'all'],
+    branch_admin: [NONE, 'none'],
+    department_leader: [NONE, 'none'],
+    volunteer: [NONE, 'none'],
+    none: [NONE, 'none'],
+    zone_admin: [NONE, 'none'],
+  },
   [COLLECTIONS.wecaReturns]: {
     // data-model-expansion §11: CRUD / CRUD / R (zone) / R (own).
     // Zone admin: R (zone) per §11.
@@ -623,6 +696,35 @@ const MATRIX: Readonly<
     branch_admin: [ALL, 'own_branch', 'CRUD (own)'],
     department_leader: [RU, 'own_department', 'R/U (own dept)'],
     volunteer: [R, 'own_branch', 'R/U attendance via records'],
+    none: [NONE, 'none'],
+    zone_admin: [ALL, 'own_zone'],
+  },
+  // Weekly registers (0149): teachers of the day (incl. volunteers) run
+  // their branch's registers; placement columns scope the Directus rows.
+  [COLLECTIONS.sundaySchoolRegisters]: {
+    super_admin: [ALL, 'all'],
+    area_admin: [ALL, 'all'],
+    branch_admin: [ALL, 'own_branch'],
+    department_leader: [CRU, 'own_department'],
+    volunteer: [CRU, 'own_branch'],
+    none: [NONE, 'none'],
+    zone_admin: [ALL, 'own_zone'],
+  },
+  [COLLECTIONS.sundaySchoolEnrolments]: {
+    super_admin: [ALL, 'all'],
+    area_admin: [ALL, 'all'],
+    branch_admin: [ALL, 'own_branch'],
+    department_leader: [CRU, 'own_department'],
+    volunteer: [R, 'own_branch'],
+    none: [NONE, 'none'],
+    zone_admin: [ALL, 'own_zone'],
+  },
+  [COLLECTIONS.sundaySchoolAttendance]: {
+    super_admin: [ALL, 'all'],
+    area_admin: [ALL, 'all'],
+    branch_admin: [ALL, 'own_branch'],
+    department_leader: [CRU, 'own_department'],
+    volunteer: [CRU, 'own_branch'],
     none: [NONE, 'none'],
     zone_admin: [ALL, 'own_zone'],
   },
@@ -764,6 +866,15 @@ const MATRIX: Readonly<
   // Attendance split (AFC-468, data-model-expansion §11):
   // attendance_counts CRUD / CRUD / CRUD (zone) / CRUD (own) / CRU (dept) /
   // C/U (assigned). Zone admin: CRUD (zone) per §11.
+  [COLLECTIONS.attendanceSheets]: {
+    super_admin: [ALL, 'all'],
+    area_admin: [ALL, 'all'],
+    branch_admin: [ALL, 'own_branch'],
+    department_leader: [CRU, 'own_department'],
+    volunteer: [CRU, 'own_branch'],
+    none: [NONE, 'none'],
+    zone_admin: [ALL, 'own_zone'],
+  },
   [COLLECTIONS.attendanceCounts]: {
     super_admin: [ALL, 'all'],
     area_admin: [ALL, 'all'],
@@ -940,6 +1051,27 @@ const MATRIX: Readonly<
     none: [NONE, 'none'],
     zone_admin: [R, 'own_zone'],
   },
+  [COLLECTIONS.leadershipPositions]: {
+    super_admin: [ALL, 'all'],
+    // 0238: area team configures the office list (add/rename/retire roles).
+    area_admin: [CRU, 'all'],
+    branch_admin: [R, 'all'],
+    department_leader: [R, 'all'],
+    volunteer: [R, 'all'],
+    none: [NONE, 'none'],
+    zone_admin: [R, 'all'],
+  },
+  [COLLECTIONS.leadershipAppointments]: {
+    super_admin: [ALL, 'all'],
+    area_admin: [ALL, 'all'],
+    // 0238: branch/zone admins can assign roles in their own scope. The
+    // Directus policy rows were already shipped by 0146.
+    branch_admin: [CRU, 'own_branch'],
+    department_leader: [R, 'own_branch'],
+    volunteer: [NONE, 'none'],
+    none: [NONE, 'none'],
+    zone_admin: [CRU, 'own_zone'],
+  },
   // "R/C own": volunteers create tasks assigned to themselves and read their
   // own; household reads its own. Assignee-scoped views are route-enforced
   // (assignee_user = session user OR branch scope by role).
@@ -1008,6 +1140,24 @@ const MATRIX: Readonly<
     none: [NONE, 'none'],
     zone_admin: [ALL, 'own_zone'],
   },
+  [COLLECTIONS.youthPocs]: {
+    super_admin: [ALL, 'all'],
+    area_admin: [ALL, 'all'],
+    branch_admin: [ALL, 'own_branch', 'CRUD (own)'],
+    department_leader: [R, 'assigned_branches'],
+    volunteer: [R, 'own_branch'],
+    none: [NONE, 'none'],
+    zone_admin: [ALL, 'own_zone'],
+  },
+  [COLLECTIONS.youthOfficers]: {
+    super_admin: [ALL, 'all'],
+    area_admin: [ALL, 'all'],
+    branch_admin: [ALL, 'own_branch', 'CRUD (own)'],
+    department_leader: [R, 'assigned_branches'],
+    volunteer: [R, 'own_branch'],
+    none: [NONE, 'none'],
+    zone_admin: [ALL, 'own_zone'],
+  },
   [COLLECTIONS.youthProfileEvents]: {
     super_admin: [ALL, 'all'],
     area_admin: [R, 'all'],
@@ -1069,11 +1219,21 @@ const MATRIX: Readonly<
  * and this comment are the two places that change.
  */
 const FIELD_RESTRICTIONS: Readonly<
-  Record<string, { fields: readonly string[]; roles: readonly StaffRole[]; note: string }>
+  Record<
+    string,
+    {
+      fields: readonly string[]
+      roles: readonly string[]
+      /** Custom youth-leader roles (e.g. "Youth Access") may read the same fields. */
+      youthLeader?: boolean
+      note: string
+    }
+  >
 > = {
   [COLLECTIONS.people]: {
     fields: ['safeguarding_flag', 'notes', 'date_of_birth', 'marriage_date'],
     roles: ['super_admin', 'area_admin', 'branch_admin'],
+    youthLeader: true,
     note: 'designated safeguarding lead is not a staff_role; excluded. marriage_date joins the restricted set per expansion §11.1 (AFC-476).',
   },
   // Youth PII (AFC-476, least-privilege lens): a volunteer sees that a youth
@@ -1092,6 +1252,7 @@ const FIELD_RESTRICTIONS: Readonly<
       'youth_leadership_role',
     ],
     roles: ['super_admin', 'area_admin', 'branch_admin', 'department_leader'],
+    youthLeader: true,
     note: 'youth detail: youth leader reads own-scope youth (record-level, enforced in policy); volunteers and public never see PII',
   },
   [COLLECTIONS.eventRegistrations]: {
@@ -1128,10 +1289,24 @@ const FIELD_RESTRICTIONS: Readonly<
   // precedent as safeguarding lead above): it grants no field here, which
   // errs towards hiding amounts. Branch-admin-own scoping is record-level and
   // lives in the Directus policy; this table only hides whole fields by role.
+  [COLLECTIONS.financeAllowances]: {
+    fields: [
+      'basic_stipend',
+      'data_allowance',
+      'housekeep_allowance',
+      'vehicle_allowance',
+      'driver_allowance',
+      'fuel_allowance',
+      'newspaper_allowance',
+      'others_allowance',
+    ],
+    roles: ['super_admin', 'area_admin'],
+    note: 'sensitive staff allowance schedule: area+ only; branch/zone roles hold no read cell',
+  },
   [COLLECTIONS.branchFinancialRecords]: {
     fields: ['income', 'intervention', 'faith_city'],
-    roles: ['super_admin', 'area_admin', 'branch_admin'],
-    note: 'amounts: branch admin (own records only, enforced by policy), area+, finance lead (not a staff_role; excluded)',
+    roles: ['super_admin', 'area_admin', 'zone_admin', 'branch_admin'],
+    note: 'amounts: branch admin (own records only, enforced by policy), zone admin (own zone, profile/finance reads), area+, finance lead (not a staff_role; excluded)',
   },
   // AFC-801: expense amounts + notes hide from non-finance roles, same as
   // finance amounts. No finance-amount role exists outside this list
@@ -1171,16 +1346,19 @@ const FIELD_RESTRICTIONS: Readonly<
   [COLLECTIONS.campusStudents]: {
     fields: ['financial_support_total'],
     roles: ['super_admin', 'area_admin', 'branch_admin'],
+    youthLeader: true,
     note: 'derived total: branch admin (own records, enforced by policy), area+',
   },
   [COLLECTIONS.examResults]: {
     fields: ['scores', 'aggregate'],
     roles: ['super_admin', 'area_admin', 'branch_admin'],
+    youthLeader: true,
     note: 'scores: branch admin (own records, enforced by policy), area+',
   },
   [COLLECTIONS.campusFinancialSupport]: {
     fields: ['amount'],
     roles: ['super_admin', 'area_admin', 'branch_admin'],
+    youthLeader: true,
     note: 'amounts: branch admin (own records, enforced by policy), area+',
   },
   // Newcomer follow-up notes (AFC-471, data-model-v4 §5: restricted to
@@ -1234,10 +1412,38 @@ export function grantsForRole(role: StaffRole): Grant[] {
   return sortGrants(grants)
 }
 
-export function hiddenFieldsForRole(role: StaffRole): Record<string, string[]> {
+export function grantsForRoles(roles: readonly StaffRole[]): Grant[] {
+  const merged = new Map<string, Grant>()
+  for (const role of roles) {
+    for (const grant of grantsForRole(role)) {
+      merged.set(`${grant.collection}:${grant.action}`, grant)
+    }
+  }
+  return sortGrants([...merged.values()])
+}
+
+function restrictionAllowsRole(
+  role: string,
+  restriction: { roles: readonly string[]; youthLeader?: boolean },
+): boolean {
+  if (restriction.roles.includes(role)) return true
+  return restriction.youthLeader === true && /youth/i.test(role)
+}
+
+export function hiddenFieldsForRole(role: string): Record<string, string[]> {
   const hidden: Record<string, string[]> = {}
   for (const [collection, restriction] of Object.entries(FIELD_RESTRICTIONS)) {
-    if (restriction.roles.includes(role)) continue
+    if (restrictionAllowsRole(role, restriction)) continue
+    hidden[collection] = [...restriction.fields]
+  }
+  return hidden
+}
+
+export function hiddenFieldsForRoles(roles: readonly string[]): Record<string, string[]> {
+  const hidden: Record<string, string[]> = {}
+  for (const [collection, restriction] of Object.entries(FIELD_RESTRICTIONS)) {
+    // A field is hidden only when NO role held by the user is allowed to see it.
+    if (roles.some((role) => restrictionAllowsRole(role, restriction))) continue
     hidden[collection] = [...restriction.fields]
   }
   return hidden
@@ -1252,17 +1458,19 @@ export function hiddenFieldsForRole(role: StaffRole): Record<string, string[]> {
  * that level, never all.
  */
 export function isScopedSession(input: {
-  staffRole: StaffRole
+  staffRole?: StaffRole
   branchId: string | null
   zoneId?: string | null
   zoneIds?: string[]
+  areaId?: string | null
 }): boolean {
   if (input.staffRole === 'area_admin' || input.staffRole === 'super_admin') {
     return true
   }
   if (input.branchId !== null) return true
   if (input.zoneId != null) return true
-  return (input.zoneIds ?? []).length > 0
+  if ((input.zoneIds ?? []).length > 0) return true
+  return typeof input.areaId === 'string' && input.areaId.length > 0
 }
 
 export function capabilitiesForRole(input: {
@@ -1270,6 +1478,7 @@ export function capabilitiesForRole(input: {
   branchId: string | null
   zoneId?: string | null
   zoneIds?: string[]
+  areaId?: string | null
 }): CapabilitiesPayload {
   const grants = isScopedSession(input) ? grantsForRole(input.staffRole) : []
   return {

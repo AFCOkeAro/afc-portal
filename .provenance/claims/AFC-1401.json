@@ -1,0 +1,17 @@
+{
+  "issue": "AFC-1401",
+  "authorAgentId": "7b4aae3b-0da5-4de2-a1d8-4737943ef561",
+  "authorName": "Operator (Board directive 2026-12-02)",
+  "claimedAt": "2026-12-02T10:55:00Z",
+  "paths": [
+    "services/directus/schema/migrations/20261202_0088_session_schedule_details.sql",
+    "services/directus/schema/migrations/rollback/20261202_0088_session_schedule_details.down.sql",
+    "tests/db/53_event_speakers.sql",
+    "tests/db/86_events_registrations.sql",
+    "tests/db/88_attendance_sessions.sql",
+    ".provenance/claims/AFC-1401.json"
+  ],
+  "status": "Board directive 2026-12-02: make event session type editable with breakout/panel/talk/Q&A/workshop/worship, add start/end time, venue and session-level speaker, and add bulk participant-type editing plus an explicit search button on the registrations list.",
+  "basis": "AFC-1401. 0088 extends attendance_sessions.session_type, adds start_time/end_time/venue/speaker and the speaker FK, with column-scoped grants. The session PATCH route edits schedule detail without touching capture counts; session speakers are checked against the event. Tests restore 0088 after the 0023 rebuild and park its speaker FK around the 0053 rollback.",
+  "verification": "Typecheck, lint, format, migration privilege, rollback and the full DB suite (91 suites, 2577 assertions) pass locally. Production migrations 0086/0087 and the main build are deployed separately."
+}

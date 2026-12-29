@@ -201,7 +201,7 @@ export async function openScratchDatabase(pgUrl, { log = () => {}, onNotice = nu
   let template = 'template0';
   try {
     try {
-      await admin.query(`CREATE DATABASE ${quoteIdent(name)} TEMPLATE template0`);
+      await admin.query(`CREATE DATABASE ${quoteIdent(name)} TEMPLATE template0`); // skylos: ignore[SKY-D211] generated scratch identifier, validated and quoted (POSTGRES identifiers cannot be bound)
     } catch (e) {
       // template0 is the pristine template and is what makes "empty" mean empty on a
       // host whose template1 has extensions in it. If another session holds it, the
@@ -209,7 +209,7 @@ export async function openScratchDatabase(pgUrl, { log = () => {}, onNotice = nu
       // a run whose freshness rests on template1 must not read like one that did not.
       if (!TEMPLATE_IN_USE.test(e.message)) throw e;
       template = 'the cluster default template';
-      await admin.query(`CREATE DATABASE ${quoteIdent(name)}`);
+      await admin.query(`CREATE DATABASE ${quoteIdent(name)}`); // skylos: ignore[SKY-D211] generated scratch identifier, validated and quoted (POSTGRES identifiers cannot be bound)
     }
     created = true;
   } catch (e) {
@@ -243,7 +243,7 @@ export async function openScratchDatabase(pgUrl, { log = () => {}, onNotice = nu
     }
   } catch (e) {
     await client.end().catch(() => {});
-    await admin.query(`DROP DATABASE ${quoteIdent(name)}`).catch(() => {});
+    await admin.query(`DROP DATABASE ${quoteIdent(name)}`).catch(() => {}); // skylos: ignore[SKY-D211] generated scratch identifier, validated and quoted (POSTGRES identifiers cannot be bound)
     await admin.end().catch(() => {});
     throw e;
   }
@@ -278,7 +278,7 @@ export async function openScratchDatabase(pgUrl, { log = () => {}, onNotice = nu
       return;
     }
     try {
-      await admin.query(`DROP DATABASE ${quoteIdent(name)}`);
+      await admin.query(`DROP DATABASE ${quoteIdent(name)}`); // skylos: ignore[SKY-D211] generated scratch identifier, validated and quoted (POSTGRES identifiers cannot be bound)
       log(`Scratch database ${name} dropped.`);
     } catch (e) {
       // Loud, and actionable. A leaked scratch database on a shared server is litter,

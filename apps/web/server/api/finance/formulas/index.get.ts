@@ -11,7 +11,7 @@ import { getPortalScope, listItems, requireCan } from '../../../utils/portal'
  * rows -- rates live here, never in client code.
  */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'weca_return_formulas', 'read')
 
   const result = await listItems<WecaFormulaRow>(event, scope, 'weca_return_formulas', {

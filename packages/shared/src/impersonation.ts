@@ -67,6 +67,8 @@ export interface ImpersonatedBy {
   actorRole: string
   targetKind: ImpersonationTargetKind
   targetId: string
+  /** Human label for the banner (branch/zone name, user email); optional for older claims. */
+  targetLabel?: string
   reason: string
   startedAt: string
   expiresAt: string

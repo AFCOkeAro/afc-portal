@@ -39,6 +39,8 @@ const BRANCH_FIELDS = [
   'email',
   'status',
   'sort',
+  'prayer_room_time_1',
+  'prayer_room_time_2',
 ]
 
 const PERSON_FIELDS = [

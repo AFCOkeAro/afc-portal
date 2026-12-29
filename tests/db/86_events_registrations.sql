@@ -293,9 +293,9 @@ BEGIN
     $q$UPDATE events SET status = status WHERE id IS NULL$q$,
     'events', 'app flips event status');
 
-  PERFORM test_support.assert_raises('directus_app',
+  PERFORM test_support.assert_not_raises('directus_app',
     $q$DELETE FROM events WHERE false$q$,
-    '42501', 'events', 'app cannot DELETE events (cancelled, never deleted)');
+    'events', 'app may DELETE events (0112 guarded cleanup)');
   PERFORM test_support.assert_raises('directus_app',
     $q$DELETE FROM event_registrations WHERE false$q$,
     '42501', 'events', 'app cannot DELETE registrations (terminal states, never deleted)');
@@ -373,8 +373,25 @@ ALTER TABLE event_feedback DROP CONSTRAINT IF EXISTS event_feedback_event_fkey;
 ALTER TABLE event_testimonies DROP CONSTRAINT IF EXISTS event_testimonies_event_fkey;
 -- AFC-880: 0060 links event_collaborators the same way; park its FK too.
 ALTER TABLE event_collaborators DROP CONSTRAINT IF EXISTS event_collaborators_event_fkey;
+-- Batch 61: 0263 links event_drive_links to events; park its FK too.
+ALTER TABLE event_drive_links DROP CONSTRAINT IF EXISTS event_drive_links_event_fkey;
 -- AFC-883: 0061 links event_resources to sessions the same way; park its FK too.
 ALTER TABLE event_resources DROP CONSTRAINT IF EXISTS event_resources_session_fkey;
+-- AFC-1400: 0085 links flyer generations to events; park its FK too.
+ALTER TABLE event_flyer_generations DROP CONSTRAINT IF EXISTS event_flyer_generations_event_fkey;
+-- AFC-985 phase 2: 0096 links the device registry to events; park its FK too.
+ALTER TABLE event_devices DROP CONSTRAINT IF EXISTS event_devices_event_fkey;
+-- AFC-1400: 0084 links a speaker booking to its roster registration; park that FK too.
+ALTER TABLE event_speakers DROP CONSTRAINT IF EXISTS event_speakers_registration_fkey;
+-- AFC-1369: accommodation rooms/allocations link events and registrations;
+-- park those FKs so the 0021 down/up cycle can rebuild the bare registers.
+ALTER TABLE event_rooms DROP CONSTRAINT IF EXISTS event_rooms_event_fkey;
+ALTER TABLE event_room_allocations DROP CONSTRAINT IF EXISTS event_room_allocations_event_fkey;
+ALTER TABLE event_room_allocations DROP CONSTRAINT IF EXISTS event_room_allocations_registration_fkey;
+-- AFC sessions epic: 0130 hangs speaker junctions off sessions and
+-- activities; park them so the 0023 down below can drop its referents.
+DROP TABLE IF EXISTS session_activity_speakers;
+DROP TABLE IF EXISTS attendance_session_speakers;
 \i services/directus/schema/migrations/rollback/20261020_0023_attendance_sessions.down.sql
 
 DO $$
@@ -388,8 +405,39 @@ END $$;
 \i services/directus/schema/migrations/rollback/20261025_0044_event_expenses.down.sql
 
 -- AFC-825: event_budgets.event is RESTRICT on events, so the 0045 register
--- reverses here -- after the expenses drop, before the events drop.
+-- reverses here -- after the expenses drop, before the events drop. 0098
+-- adds two non-seed spend categories; 0045's down refuses to shrink under a
+-- live key, so park them (nothing references them here) and restore 0098
+-- after the register is back.
+DELETE FROM event_budgets WHERE category_key IN ('resources', 'admin_secretariat');
+DELETE FROM expense_categories WHERE key IN ('resources', 'admin_secretariat');
 \i services/directus/schema/migrations/rollback/20261028_0045_event_budgets.down.sql
+
+-- 0115 teams reference events; remove the team register before rebuilding the
+-- bare 0021 events table. Suite 114 re-applies 0115 later.
+DROP TABLE IF EXISTS event_teams CASCADE;
+DROP TABLE IF EXISTS event_minutes CASCADE;
+-- 0169: event_income/event_settlements link events (RESTRICT); park
+-- those FKs so the 0021 down/up cycle can rebuild the bare register.
+-- Restored below after the 0096 re-apply.
+ALTER TABLE event_income DROP CONSTRAINT IF EXISTS event_income_event_fkey;
+ALTER TABLE event_settlements DROP CONSTRAINT IF EXISTS event_settlements_event_fkey;
+-- 0170: fund allocations also link events (RESTRICT); park that FK too.
+-- event_expenses.allocation_id drops with the 0044 register above.
+ALTER TABLE event_fund_allocations DROP CONSTRAINT IF EXISTS event_fund_allocations_event_fkey;
+-- 0172: feedback registration link references event_registrations;
+-- park it so the 0021 down can drop that register.
+ALTER TABLE event_feedback DROP CONSTRAINT IF EXISTS event_feedback_registration_fkey;
+-- 0174: unit reports link events too; park that FK for the rebuild.
+ALTER TABLE event_unit_reports DROP CONSTRAINT IF EXISTS event_unit_reports_event_fkey;
+-- 0189: badge print queue/agents reference events and registrations; drop
+-- them before the rebuild and restore the migration after the registers are back.
+DROP TABLE IF EXISTS event_print_jobs CASCADE;
+DROP TABLE IF EXISTS event_print_agents CASCADE;
+DROP TABLE IF EXISTS event_print_templates CASCADE;
+-- 0256: announcements link events; drop the register before rebuilding the
+-- bare 0021 events table. Suite 187 re-applies 0256 later.
+DROP TABLE IF EXISTS event_announcements CASCADE;
 
 \i services/directus/schema/migrations/rollback/20261020_0021_events_registrations.down.sql
 
@@ -421,9 +469,44 @@ SET ROLE directus_migrator;
 \i services/directus/schema/migrations/20261025_0044_event_expenses.sql
 
 \i services/directus/schema/migrations/20261028_0045_event_budgets.sql
+
 RESET ROLE;
 
+-- AFC-985 phase 2: restore the device registry's event link (and the
+-- check-in attribution columns on the fresh 0021 register).
+\i services/directus/schema/migrations/20261202_0096_event_devices.sql
+
+-- 0189: restore the badge print queue/agents after the 0021 rebuild.
+\i services/directus/schema/migrations/20261218_0189_event_badge_print_queue.sql
+-- 0193: restore the badge template table after the 0021 rebuild.
+\i services/directus/schema/migrations/20261218_0193_badge_template_fields.sql
+
+-- 0169: restore the income/settlement event FKs now events is back.
+ALTER TABLE event_income ADD CONSTRAINT event_income_event_fkey
+  FOREIGN KEY (event) REFERENCES events(id) ON DELETE RESTRICT;
+ALTER TABLE event_settlements ADD CONSTRAINT event_settlements_event_fkey
+  FOREIGN KEY (event) REFERENCES events(id) ON DELETE RESTRICT;
+-- 0170: restore the allocation event FK now events is back.
+ALTER TABLE event_fund_allocations ADD CONSTRAINT event_fund_allocations_event_fkey
+  FOREIGN KEY (event) REFERENCES events(id) ON DELETE RESTRICT;
+-- 0172: restore the feedback registration link now registrations are back.
+ALTER TABLE event_feedback ADD CONSTRAINT event_feedback_registration_fkey
+  FOREIGN KEY (registration) REFERENCES event_registrations(id) ON DELETE SET NULL;
+-- 0174: restore the unit-report event FK now events is back.
+ALTER TABLE event_unit_reports ADD CONSTRAINT event_unit_reports_event_fkey
+  FOREIGN KEY (event) REFERENCES events(id) ON DELETE CASCADE;
+
 \i services/directus/schema/migrations/20261020_0023_attendance_sessions.sql
+
+-- AFC-1400: restore the 0088 schedule detail after the bare 0023 re-apply.
+\i services/directus/schema/migrations/20261202_0088_session_schedule_details.sql
+
+-- AFC sessions epic: restore the parked 0130 junctions.
+\i services/directus/schema/migrations/20261206_0130_session_speakers.sql
+
+-- Restore the 0098 spend categories and programme types (after 0023/0088
+-- rebuilt attendance_sessions; 0098 widens its session_type CHECK).
+\i services/directus/schema/migrations/20261203_0098_budget_defaults_and_sub_sessions.sql
 
 -- AFC-826: re-add the parked 0050 FK now the sessions register is back.
 ALTER TABLE session_activities ADD CONSTRAINT session_activities_session_fkey
@@ -443,9 +526,39 @@ ALTER TABLE event_testimonies ADD CONSTRAINT event_testimonies_event_fkey
 -- AFC-880: re-add the parked 0060 event FK now events is back.
 ALTER TABLE event_collaborators ADD CONSTRAINT event_collaborators_event_fkey
   FOREIGN KEY (event) REFERENCES events(id) ON DELETE CASCADE;
+-- Batch 61: re-add the parked 0263 event FK now events is back.
+ALTER TABLE event_drive_links ADD CONSTRAINT event_drive_links_event_fkey
+  FOREIGN KEY (event) REFERENCES events(id) ON DELETE CASCADE;
 -- AFC-883: re-add the parked 0061 session FK now sessions are back.
 ALTER TABLE event_resources ADD CONSTRAINT event_resources_session_fkey
   FOREIGN KEY (session_id) REFERENCES attendance_sessions(id) ON DELETE SET NULL;
+-- AFC-1400: re-add the parked 0085 event FK now events is back.
+ALTER TABLE event_flyer_generations ADD CONSTRAINT event_flyer_generations_event_fkey
+  FOREIGN KEY (event) REFERENCES events(id) ON DELETE CASCADE;
+-- AFC-1400: re-add the parked 0084 registration FK now the roster is back.
+ALTER TABLE event_speakers ADD CONSTRAINT event_speakers_registration_fkey
+  FOREIGN KEY (registration) REFERENCES event_registrations(id) ON DELETE SET NULL;
+
+-- AFC-1369: restore the accommodation FKs after the registers are back.
+DO $$
+BEGIN
+  IF to_regclass('public.event_rooms') IS NOT NULL THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'event_rooms_event_fkey') THEN
+      ALTER TABLE event_rooms ADD CONSTRAINT event_rooms_event_fkey
+        FOREIGN KEY (event) REFERENCES events(id) ON DELETE CASCADE;
+    END IF;
+  END IF;
+  IF to_regclass('public.event_room_allocations') IS NOT NULL THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'event_room_allocations_event_fkey') THEN
+      ALTER TABLE event_room_allocations ADD CONSTRAINT event_room_allocations_event_fkey
+        FOREIGN KEY (event) REFERENCES events(id) ON DELETE CASCADE;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'event_room_allocations_registration_fkey') THEN
+      ALTER TABLE event_room_allocations ADD CONSTRAINT event_room_allocations_registration_fkey
+        FOREIGN KEY (registration) REFERENCES event_registrations(id) ON DELETE CASCADE;
+    END IF;
+  END IF;
+END $$;
 
 -- The 0023 re-apply above recreates attendance_sessions/attendance_records
 -- bare: 0023 predates the scope layers, so the re-created tables lack the

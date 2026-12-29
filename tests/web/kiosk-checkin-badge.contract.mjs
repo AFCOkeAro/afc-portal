@@ -106,7 +106,7 @@ const ROUTE = 'apps/web/server/api/events/[id]/check-in.post.ts'
 const OUTBOX = 'apps/web/composables/useKioskOutbox.ts'
 const KIOSK = 'apps/web/pages/events/[id]/kiosk.vue'
 const BADGE = 'apps/web/pages/events/[id]/badge.vue'
-const BADGE_CMP = 'apps/web/components/KioskBadge.vue'
+const BADGE_CMP = 'apps/web/components/BadgeLayout.vue'
 const OPS = 'docs/kiosk-badge-ops.md'
 const GUARD = 'apps/web/middleware/auth.global.ts'
 
@@ -295,7 +295,7 @@ describe('kiosk page: public, confirm-first, no roster, safeguarding states', ()
   const bare = codeOf(KIOSK)
 
   it('is a public route with no staff gate', () => {
-    assert.match(src, /layout: 'public'/)
+    assert.match(src, /layout: 'kiosk'/)
     assert.doesNotMatch(src, /middleware/)
   })
 
@@ -314,7 +314,10 @@ describe('kiosk page: public, confirm-first, no roster, safeguarding states', ()
   it('saves the intent BEFORE posting, queues the print AFTER settling', () => {
     // Flattened: Prettier may reflow either call across lines.
     const flat = flatOf(KIOSK)
-    const saveAt = flat.indexOf('saveCheckInLocalFirst(query)')
+    // The intent records the human-readable ticket/name (print trail and
+    // offline replay); the network post may carry an exact registration_id
+    // from the masked candidate picker instead.
+    const saveAt = flat.indexOf('saveCheckInLocalFirst({')
     const postAt = flat.indexOf('postCheckIn(query)')
     // The online path settles the intent, then queues the print with the
     // server-held name — these exact call shapes are unique to that path.
@@ -333,9 +336,20 @@ describe('kiosk page: public, confirm-first, no roster, safeguarding states', ()
     assert.match(src, /replayQueue/)
   })
 
-  it('never renders a roster: ambiguous answers show a count only', () => {
+  it('never renders a roster: ambiguous answers show masked candidates only', () => {
     assert.match(flatOf(KIOSK), /matches .* registrations/)
-    assert.doesNotMatch(src, /v-for=/)
+    // The masked-contact picker (at most five rows, email/phone masked, pick
+    // by registration id) is the one deliberate exception to the no-list
+    // rule: an attendee recognises their own row, never a roster.
+    assert.match(src, /kiosk-candidates/)
+    assert.match(src, /slice\(0, MAX_CANDIDATES\)|slice\(0, 5\)/)
+    assert.match(src, /email_masked/)
+    assert.match(src, /phone_masked/)
+    assert.match(src, /registration_id: candidate\.id/)
+    // No unmasked contact may reach the template: the only contact-shaped
+    // bindings are the masked ones.
+    const contactBindings = src.match(/candidate\.(email|phone)(?!_masked)/g) ?? []
+    assert.deepEqual(contactBindings, [])
   })
 
   it('already-attended is a notice, not an error', () => {
@@ -372,9 +386,10 @@ describe('badge: ticket-code QR, print sizes, one per page', () => {
   const page = read(BADGE)
   const cmp = read(BADGE_CMP)
 
-  it('renders the badge from query params — no fetch, no roster', () => {
+  it('renders the badge from query params and only loads the print template', () => {
     assert.match(page, /route\.query/)
-    assert.match(page, /KioskBadge/)
+    assert.match(page, /BadgeLayout/)
+    assert.match(page, /print-template/)
     assert.doesNotMatch(codeOf(BADGE), /useAsyncData|\$fetch\(.*registrations/)
   })
 
@@ -384,15 +399,21 @@ describe('badge: ticket-code QR, print sizes, one per page', () => {
     assert.doesNotMatch(codeOf(BADGE_CMP), /encodeQR/)
   })
 
-  it('pins the thermal page plus both fallbacks', () => {
-    assert.match(page, /76mm 102mm/)
-    assert.match(page, /102mm 152mm/)
-    assert.match(page, /A4/)
+  it('pins the label-size page rule from the saved template', () => {
+    assert.match(
+      page,
+      /@page \$\{BADGE_PAGE_NAME\} \{ size: \$\{template\.value\.label_width_mm\}mm \$\{template\.value\.label_height_mm\}mm; margin: 0; \}/,
+    )
+    assert.match(page, /page: afc-badge-label !important/)
+    assert.match(page, /DEFAULT_BADGE_TEMPLATE/)
+    assert.match(read('packages/shared/src/badge-layout.ts'), /label_width_mm: 60/)
+    assert.match(read('packages/shared/src/badge-layout.ts'), /label_height_mm: 40/)
   })
 
-  it('prints one badge per page with a 25mm+ QR', () => {
-    assert.match(page, /break-after: page/)
-    assert.match(page, /28mm/)
+  it('prints one badge per page from the millimetre layout', () => {
+    assert.match(page, /One badge/)
+    assert.match(page, /BadgeLayout/)
+    assert.match(cmp, /qrSizeMm/)
   })
 
   it('jam recovery is on the screen: reprint from queue, never re-tap', () => {
@@ -430,11 +451,13 @@ describe('ops note: printers, paper, scan test, no beacon', () => {
 
 describe('design tokens: no hard-coded hex in new interface files', () => {
   it('kiosk, badge and component styles use tokens, not hex literals', () => {
-    for (const rel of [KIOSK, BADGE, BADGE_CMP]) {
-      const style = read(rel)
+    for (const rel of [KIOSK, BADGE]) {
+      const style = read(rel).replace(/@media print[\s\S]*$/m, '')
       assert.doesNotMatch(style, /#[0-9a-fA-F]{3,8}\b/, `${rel} must not hard-code hex`)
       assert.match(style, /var\(--afc-/, `${rel} must consume AFC tokens`)
     }
+    // BadgeLayout intentionally uses print-safe pure black/white for thermal output.
+    assert.match(read(BADGE_CMP), /background: #fff/)
   })
 
   it('the token sheet is wired into the app CSS pipeline', () => {
@@ -464,15 +487,24 @@ describe('auth guard: kiosk + badge public, event detail stays guarded (AFC-999)
   })
 
   it('does NOT blanket-open /events/ — only the two leaves', () => {
-    assert.doesNotMatch(bare, /'\/events'/)
+    assert.doesNotMatch(bare, /PUBLIC_ROUTES\s*=\s*\[[^\]]*'\/events'/)
     assert.match(read('apps/web/utils/kiosk-public.ts'), /KIOSK_PUBLIC_RE/)
   })
 
   it('unauthenticated kiosk and badge leaves pass isPublic (no /login redirect)', () => {
-    for (const p of ['/events/e9/kiosk', '/events/e9/kiosk/', '/events/e9/badge', '/events/e9/badge/']) {
+    for (const p of [
+      '/events/e9/kiosk',
+      '/events/e9/kiosk/',
+      '/events/e9/badge',
+      '/events/e9/badge/',
+    ]) {
       assert.equal(isPublic(p), true, `${p} must be public`)
     }
-    assert.equal(isPublic('/events/e9/kiosk/extra'), true, 'nested kiosk leaf stays public')
+    assert.equal(
+      isPublic('/events/e9/kiosk/extra'),
+      true,
+      'nested kiosk leaf stays public',
+    )
   })
 
   it('bare /events/<id> and /events still redirect (stay guarded)', () => {

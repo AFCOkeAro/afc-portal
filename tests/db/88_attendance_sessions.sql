@@ -251,9 +251,13 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------------
--- 88.5  GUARDS. The app reads/inserts/updates operational columns and
---        deletes nothing; validation rejects bad rows for the app too.
+-- 88.5  GUARDS. The app reads/inserts/updates operational columns; 0112 gives
+--        the guarded event-cleanup route DELETE on an empty schedule, while
+--        check-in rows remain undeletable. Validation rejects bad rows too.
 -- ---------------------------------------------------------------------------
+-- Suite 86 rebuilds the 0021 registers and drops their grants; re-assert the
+-- 0112 layer so this suite pins the deployed state (deploys run 0112 last).
+\i services/directus/schema/migrations/20261203_0112_event_delete_grants.sql
 DO $$
 DECLARE
   v_session uuid;
@@ -276,9 +280,12 @@ BEGIN
     $q$UPDATE attendance_sessions SET headcount_total = headcount_total WHERE id IS NULL$q$,
     'attendance', 'app corrects session headers (UPDATE path, no delete)');
 
-  PERFORM test_support.assert_raises('directus_app',
+  -- 0112: an empty event's schedule may be cleared with the event. Sessions
+  -- that carry check-ins, counts or summaries block the route before this
+  -- grant is reached.
+  PERFORM test_support.assert_not_raises('directus_app',
     $q$DELETE FROM attendance_sessions WHERE false$q$,
-    '42501', 'attendance', 'app cannot DELETE sessions (audited facts)');
+    'attendance', 'app may DELETE sessions (0112 guarded event cleanup)');
   PERFORM test_support.assert_raises('directus_app',
     $q$DELETE FROM attendance_records WHERE false$q$,
     '42501', 'attendance', 'app cannot DELETE check-ins (trail survives)');
@@ -326,6 +333,10 @@ ALTER TABLE blessing_recipients DROP CONSTRAINT IF EXISTS blessing_recipients_ev
 ALTER TABLE session_activities DROP CONSTRAINT IF EXISTS session_activities_session_fkey;
 -- AFC-883: 0061 links event_resources to sessions the same way; park its FK too.
 ALTER TABLE event_resources DROP CONSTRAINT IF EXISTS event_resources_session_fkey;
+-- AFC sessions epic: 0130 hangs speaker junctions off sessions and
+-- activities; park them so the register drop below can proceed.
+DROP TABLE IF EXISTS session_activity_speakers;
+DROP TABLE IF EXISTS attendance_session_speakers;
 \i services/directus/schema/migrations/rollback/20261020_0023_attendance_sessions.down.sql
 
 DO $$
@@ -346,6 +357,12 @@ END $$;
 -- re-apply the idempotent 0030 + 0031 forwards in apply order (AFC-698),
 -- or suite 94's shape contract fails on these tables.
 \i services/directus/schema/migrations/20261020_0023_attendance_sessions.sql
+
+-- AFC-1400: 0088 adds the schedule detail columns after the base register.
+\i services/directus/schema/migrations/20261202_0088_session_schedule_details.sql
+
+-- AFC sessions epic: restore the parked 0130 junctions.
+\i services/directus/schema/migrations/20261206_0130_session_speakers.sql
 
 -- AFC-826: re-add the parked 0050 FK now the sessions register is back.
 ALTER TABLE session_activities ADD CONSTRAINT session_activities_session_fkey

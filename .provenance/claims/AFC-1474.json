@@ -1,0 +1,18 @@
+{
+  "issue": "AFC-1474",
+  "authorAgentId": "7b4aae3b-0da5-4de2-a1d8-4737943ef561",
+  "authorName": "Operator (Board directive 2026-12-12)",
+  "claimedAt": "2026-12-12T15:10:00Z",
+  "status": "Per-user dashboard layout sync (0147).",
+  "paths": [
+    "services/directus/schema/migrations/20261212_0147_dashboard_layouts.sql",
+    ".provenance/claims/AFC-1474.json"
+  ],
+  "basis": "Dashboard customization (Dec 2026) persisted to localStorage only, tying the layout to one browser. 0147 adds dashboard_layouts (one jsonb document per user) + owner-scoped policy rows + GRANTs, and the portal syncs through GET/PUT /api/me/dashboard-layout with localStorage kept as the offline boot copy.",
+  "verification": "Applied to staging and production with Directus restarts; parity audit green for both (585 grants checked, 0 missing).",
+  "r2Review": {
+    "status": "approved by the board in this session (customization requested Dec 2026)",
+    "reviewerName": "User (accountable board owner)"
+  },
+  "reviews": []
+}

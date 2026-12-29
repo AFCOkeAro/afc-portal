@@ -66,20 +66,20 @@ describe('AFC-854 balances register', () => {
 describe('AFC-854 time-off page and nav', () => {
   it('Time Off lives under Church Office', () => {
     const src = codeOf(NAV)
-    assert.equal(groupOf(src, '/time-off'), 'office')
+    assert.equal(groupOf(src, '/leave'), 'office')
     assert.match(src, /requires: \['leave_balances', 'read'\]/)
   })
 
   it('the page manages allowances and counts working days', () => {
-    const src = codeOf('apps/web/pages/time-off.vue')
+    const src = codeOf('apps/web/pages/leave.vue')
     assert.match(src, /workingDaysBetween/)
-    assert.match(src, /setAllowance/)
-    assert.match(src, /removeBalance/)
+    assert.match(src, /saveGlobal/)
+    assert.match(src, /removeGroupRule/)
   })
 
   it('the counter skips weekends and fails closed on bad input', () => {
     const src = codeOf('packages/shared/src/leave.ts')
-    assert.match(src, /getUTCDay/)
+    assert.match(src, /isoToDayNumber/)
     assert.match(src, /return null/)
   })
 

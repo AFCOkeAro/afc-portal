@@ -1,0 +1,26 @@
+{
+  "issue": "AFC-1356",
+  "authorAgentId": "8f6e42d7-fb6e-4e6c-904b-dfdda50000ed",
+  "authorName": "Operator (MediaTech CTO directive 2026-12-02)",
+  "claimedAt": "2026-12-02T00:00:00Z",
+  "paths": [
+    "services/directus/schema/migrations/20261202_0088_education_class_subfields.sql",
+    "services/directus/schema/migrations/rollback/20261202_0088_education_class_subfields.down.sql",
+    "packages/shared/src/profile-options.ts",
+    "packages/shared/src/types.ts",
+    "packages/shared/src/schemas/youth.ts",
+    "packages/shared/src/schemas/person.ts",
+    "apps/web/server/api/public/membership.post.ts",
+    "apps/web/server/api/people/[id].get.ts",
+    "apps/web/server/api/people/index.get.ts",
+    "apps/web/components/PeopleFormModal.vue",
+    "apps/web/pages/people/[id].vue",
+    "services/wp/theme/afc-pathway-child/patterns/modern-registration.php",
+    "services/wp/theme/afc-pathway-child/functions.php",
+    "services/wp/theme/afc-pathway-child/assets/registration.js",
+    "services/wp/theme/afc-pathway-child/assets/afc-modern.css",
+    ".provenance/claims/AFC-1356.json"
+  ],
+  "status": "Owner clarification 2026-12-02: make Basic/Upper Basic class selection explicit sub-fields and make address search work without a Google key. Reviewer of record: MediaTech (CTO).",
+  "whatTheChangeActuallyDoes": "Adds people.primary_level (Basic 1-9) and people.secondary_level (Upper Basic 1-3), education labels without bracketed text, conditional class selects in WordPress and the portal person form, profile display, and server validation. Adds an OpenStreetMap/Photon address autocomplete fallback when no Google Maps key is configured while retaining Google Places when a key is present."
+}

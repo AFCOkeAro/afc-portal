@@ -191,7 +191,8 @@ export function requireInviteCap(
  *  and widening that union is the role-matrix owner's change, not this
  *  slice's. */
 export function isMemberSession(scope: PortalScope): boolean {
-  return (scope.role as string) === 'member'
+  const roles = (scope.roles?.length ? scope.roles : [scope.role]).map(String)
+  return roles.every((role) => role === 'member' || role === 'none')
 }
 
 /**
@@ -368,6 +369,7 @@ export interface InviteEventBrief {
   visibility: string
   invite_eligible: boolean
   invite_requires_approval: boolean
+  invite_a_friend_enabled: boolean
   start_at: string | null
   location: string | null
 }
@@ -388,7 +390,7 @@ export async function loadInviteEvent(
       accessToken: scope.token,
       query: {
         fields:
-          'id,title,branch,visibility,invite_eligible,invite_requires_approval,start_at,location,live_join_url',
+          'id,title,branch,visibility,invite_eligible,invite_requires_approval,invite_a_friend_enabled,start_at,location,live_join_url',
       },
     },
   ).then(
@@ -409,6 +411,10 @@ export async function loadInviteEvent(
     invite_eligible:
       row.invite_eligible === undefined ? true : row.invite_eligible === true,
     invite_requires_approval: row.invite_requires_approval === true,
+    invite_a_friend_enabled:
+      row.invite_a_friend_enabled === undefined
+        ? true
+        : row.invite_a_friend_enabled === true,
     start_at: typeof row.start_at === 'string' ? row.start_at : null,
     location: typeof row.location === 'string' ? row.location : null,
   }

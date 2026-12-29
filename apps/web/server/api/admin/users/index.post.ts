@@ -1,7 +1,13 @@
-import { STAFF_ROLES } from '@afc/shared'
-import { requireArea, requireSuperAdmin } from '../../../utils/admin-guard'
+import { STAFF_ROLES, primaryStaffRole } from '@afc/shared'
+import { requireAccessViewer, requireSuperAdmin } from '../../../utils/admin-guard'
+import {
+  coverageAllowsAssignment,
+  loadAccessCoverage,
+} from '../../../utils/access-coverage'
 import { directusFetch } from '../../../utils/directus'
 import { directusAdminToken } from '../../../utils/directus-admin'
+import { sendAccountSetupLink } from '../../../utils/account-setup-link'
+import { isPublicServiceRole } from '../../../utils/custom-grants'
 
 /**
  * POST /api/admin/users — add a person with a permission level and coverage
@@ -24,6 +30,8 @@ import { directusAdminToken } from '../../../utils/directus-admin'
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+/** Directus No Access role every member login carries. */
+const MEMBER_NO_ACCESS_ROLE = 'b9f6ca03-313f-533d-9315-851744a4b21d'
 
 const BUILT_IN_ROLE_NAMES: Record<string, string> = {
   super_admin: 'Administrator',
@@ -31,6 +39,7 @@ const BUILT_IN_ROLE_NAMES: Record<string, string> = {
   zone_admin: 'Zone Admin',
   branch_admin: 'Branch Admin',
   registration_assistant: 'Registration Assistant',
+  registration_desk: 'Registration Desk',
   department_leader: 'Department Leader',
   volunteer: 'Volunteer',
   none: 'No Access',
@@ -67,53 +76,153 @@ async function roleIdByName(
 }
 
 export default defineEventHandler(async (event) => {
-  await requireArea(event)
+  const scope = await requireAccessViewer(event)
+  const actor = scope.session.user
   const adminToken = await directusAdminToken(event)
+  const coverage = await loadAccessCoverage(event, scope, adminToken)
   const body = await readBody<Record<string, unknown>>(event)
 
-  const email = asText(body?.email, 254)?.toLowerCase() ?? null
-  if (!email || !EMAIL_PATTERN.test(email)) {
-    invalid('A valid email address is required', { email: 'Required' })
+  const personId = asUuid(body?.person_id)
+  if (!personId) {
+    invalid('Choose an existing person profile', { person_id: 'Required' })
   }
-  const firstName = asText(body?.first_name, 100)
-  const lastName = asText(body?.last_name, 100)
 
-  const staffRole = asText(body?.staff_role, 60)
-  if (!staffRole) {
+  const requestedRoles = Array.isArray(body?.staff_roles)
+    ? body.staff_roles
+        .map((value) => asText(value, 60))
+        .filter((value): value is string => Boolean(value))
+    : []
+  const roleInput =
+    requestedRoles.length > 0
+      ? requestedRoles
+      : [asText(body?.staff_role, 60)].filter((value): value is string => Boolean(value))
+  if (roleInput.length === 0) {
     invalid('A staff role is required', { staff_role: 'Required' })
   }
-  // AFC-1077: minting a super_admin is a one-way door — it maps to the
+  const staffRoles = [...new Set(roleInput)]
+  if (staffRoles.some((roleKey) => isPublicServiceRole(roleKey))) {
+    invalid('Public portal service roles cannot be assigned to people', {
+      staff_role: 'Not allowed',
+    })
+  }
+  const staffRole = String(primaryStaffRole(staffRoles))
+  // AFC-1077: promoting to super_admin is a one-way door — it maps to the
   // Directus Administrator system role, which bypasses every Directus
   // policy. Only a super admin may assign it (either spelling the selects
   // submit); area admins keep every other assignment.
   if (staffRole === 'super_admin' || staffRole === 'Administrator') {
     await requireSuperAdmin(event)
   }
-  const builtIn = (STAFF_ROLES as readonly string[]).includes(staffRole)
-  const roleName = builtIn ? (BUILT_IN_ROLE_NAMES[staffRole] ?? null) : staffRole
-  if (!roleName) {
-    invalid(`No Directus role for “${staffRole}”`, { staff_role: 'Unknown role' })
+  // AFC-1427 (mirrors PATCH /api/admin/users/:id): minting an area_admin is
+  // creating a peer of the actor — behind the same one-way door.
+  if (staffRole === 'area_admin' && actor.staffRole !== 'super_admin') {
+    invalid('Area admins are minted by a super admin', { staff_role: 'Not allowed' })
   }
-  const roleId = await roleIdByName(event, adminToken, roleName)
-  if (!roleId) {
-    invalid(
-      builtIn
-        ? `Seeded Directus role “${roleName}” is missing`
-        : `No Directus role named “${staffRole}” — create it on the Roles tab first`,
-      { staff_role: 'Unknown role' },
-    )
-  }
-
-  const existing = await directusFetch<{ data: Array<{ id: string }> }>(event, '/users', {
-    accessToken: adminToken,
-    query: { filter: { email: { _eq: email } }, fields: 'id', limit: 1 },
-  })
-  if ((existing.data ?? []).length > 0) {
-    throw createError({
-      statusCode: 409,
-      statusMessage: 'A user with that email already exists — use Edit instead',
-      data: { code: 'already_exists', fields: { email: 'Already registered' } },
+  if (
+    actor.staffRole === 'zone_admin' &&
+    ['super_admin', 'Administrator', 'area_admin', 'zone_admin'].includes(staffRole)
+  ) {
+    invalid('Zone admins can only assign branch-level roles', {
+      staff_role: 'Not allowed',
     })
+  }
+  let roleId: string | null = null
+  for (const roleKey of staffRoles) {
+    const builtInRole = (STAFF_ROLES as readonly string[]).includes(roleKey)
+    const roleName = builtInRole ? (BUILT_IN_ROLE_NAMES[roleKey] ?? null) : roleKey
+    if (!roleName) {
+      invalid(`No Directus role for “${roleKey}”`, { staff_role: 'Unknown role' })
+    }
+    const foundRoleId = await roleIdByName(event, adminToken, roleName)
+    if (!foundRoleId) {
+      invalid(
+        builtInRole
+          ? `Seeded Directus role “${roleName}” is missing`
+          : `No Directus role named “${roleKey}” — create it on the Roles tab first`,
+        { staff_role: 'Unknown role' },
+      )
+    }
+    if (roleKey === staffRole) roleId = foundRoleId
+  }
+  if (!roleId) roleId = await roleIdByName(event, adminToken, staffRole)
+
+  // Existing profile only: read the people row with the admin token.
+  interface PersonProfile {
+    id: string
+    first_name: string | null
+    last_name: string | null
+    email: string | null
+    branch: string | null
+    status: string | null
+  }
+  const personRes = await directusFetch<{ data: PersonProfile | null }>(
+    event,
+    `/items/people/${personId}`,
+    {
+      accessToken: adminToken,
+      query: { fields: 'id,first_name,last_name,email,branch,status' },
+    },
+  ).catch(() => ({ data: null }))
+  const person = personRes.data
+  if (!person) {
+    throw createError({
+      statusCode: 404,
+      statusMessage: 'That person profile was not found',
+      data: { code: 'person_not_found' },
+    })
+  }
+  if (!coverage.all && !coverageAllowsAssignment(coverage, { branch: person.branch })) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'That person is outside the branches you cover',
+      data: { code: 'out_of_scope' },
+    })
+  }
+  const email = asText(person.email, 254)?.toLowerCase() ?? null
+  if (!email || !EMAIL_PATTERN.test(email)) {
+    invalid('Add an email address to this person profile before granting access', {
+      person_id: 'Email required on the profile',
+    })
+  }
+  const firstName = asText(person.first_name, 100)
+  const lastName = asText(person.last_name, 100)
+
+  interface ExistingLogin {
+    id: string
+    email: string | null
+    role: string | null
+    staff_role: string | null
+    person: string | null
+    member_person: string | null
+  }
+  const existing = await directusFetch<{ data: ExistingLogin[] }>(event, '/users', {
+    accessToken: adminToken,
+    query: {
+      filter: {
+        _or: [
+          { email: { _eq: email } },
+          { person: { _eq: personId } },
+          { member_person: { _eq: personId } },
+        ],
+      },
+      fields: 'id,email,role,staff_role,person,member_person',
+      limit: 5,
+    },
+  })
+  const login = (existing.data ?? [])[0] ?? null
+  if (login) {
+    const linkedPerson = login.person ?? login.member_person ?? null
+    const isMemberLogin =
+      String(login.staff_role ?? 'none') === 'none' &&
+      String(login.role ?? '') === MEMBER_NO_ACCESS_ROLE
+    if (!isMemberLogin || (linkedPerson && linkedPerson !== personId)) {
+      throw createError({
+        statusCode: 409,
+        statusMessage:
+          'This profile already has a portal login with access — use Edit on their row instead',
+        data: { code: 'already_exists', fields: { person_id: 'Login already exists' } },
+      })
+    }
   }
 
   // Coverage: explicit branch/zone/area UUIDs, plus AVS/BSC pickers that
@@ -136,7 +245,6 @@ export default defineEventHandler(async (event) => {
   }
 
   const bsc = asUuid(body?.bsc)
-  let bscZone: string | null = null
   if (bsc) {
     const row = await directusFetch<{
       data: { parent_branch: string | null; zone: string | null }
@@ -148,17 +256,19 @@ export default defineEventHandler(async (event) => {
       invalid('That BSC has no parent branch', { bsc: 'No branch' })
     }
     branchCandidates.push(row.data.parent_branch)
-    bscZone = row.data.zone
   }
 
   const uniqueBranches = [...new Set(branchCandidates)]
   if (uniqueBranches.length > 1) {
     invalid('Coverage branches disagree — pick one branch', { branch: 'Conflict' })
   }
-  const branch = uniqueBranches[0] ?? null
-
-  let zone = asUuid(body?.zone) ?? bscZone
+  const zone = asUuid(body?.zone)
   let area = asUuid(body?.area)
+  const requestedBranch = uniqueBranches[0] ?? null
+  // Zone-only coverage stays zone-only (do not auto-fill the person's home
+  // branch); branch-only coverage stays branch-only (do not derive zone_ids
+  // from the branch, which would widen it to the whole zone).
+  const branch = requestedBranch ?? (zone ? null : (person.branch ?? null))
   if (branch) {
     const row = await directusFetch<{
       data: { zone: string | null; area: string | null }
@@ -166,7 +276,11 @@ export default defineEventHandler(async (event) => {
       accessToken: adminToken,
       query: { fields: 'zone,area' },
     })
-    zone = zone ?? row.data?.zone ?? null
+    if (zone && row.data?.zone && String(row.data.zone) !== zone) {
+      invalid('That branch is not in the selected zone', {
+        branch: 'Branch is not in the selected zone',
+      })
+    }
     area = area ?? row.data?.area ?? null
   } else if (zone && !area) {
     const row = await directusFetch<{ data: { area: string | null } }>(
@@ -177,39 +291,170 @@ export default defineEventHandler(async (event) => {
     area = row.data?.area ?? null
   }
 
-  // Invite first so Directus sends the set-password email; this route never
-  // sees a password. Then stamp identity + role + scope on the invited row.
-  await directusFetch(event, '/users/invite', {
-    accessToken: adminToken,
-    method: 'POST',
-    body: { email, role: roleId },
-  })
-  const invited = await directusFetch<{ data: Array<{ id: string }> }>(event, '/users', {
-    accessToken: adminToken,
-    query: { filter: { email: { _eq: email } }, fields: 'id', limit: 1 },
-  })
-  const id = (invited.data ?? [])[0]?.id ?? null
-  if (!id) {
-    throw createError({
-      statusCode: 502,
-      statusMessage: 'Invite sent but the user row was not found',
-      data: { code: 'invite_lookup_failed' },
-    })
+  // AFC-1427: scope containment, extended (Dec 2026) for zone admins. The
+  // coverage resolution above derives area from the branch/zone, so the
+  // resolved links are what get checked here; the pickers that feed this
+  // route are already scoped and this is the backstop.
+  if (actor.staffRole !== 'super_admin') {
+    if (actor.staffRole === 'area_admin' && !scope.areaId) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: 'Your account has no area link, so it cannot assign user scope',
+        data: { code: 'out_of_scope' },
+      })
+    }
+    if (branch) {
+      const branchRow = await directusFetch<{
+        data: { zone: string | null; area: string | null } | null
+      }>(event, `/items/branches/${branch}`, {
+        accessToken: adminToken,
+        query: { fields: 'zone,area' },
+      }).catch(() => null)
+      if (!branchRow?.data) {
+        invalid('Unknown branch', { branch: 'Unknown branch' })
+      }
+      if (
+        actor.staffRole === 'area_admin' &&
+        branchRow.data?.area &&
+        branchRow.data.area !== scope.areaId
+      ) {
+        throw createError({
+          statusCode: 403,
+          statusMessage: 'That branch is outside your area',
+          data: { code: 'out_of_scope' },
+        })
+      }
+    }
+    if (zone) {
+      const zoneRow = await directusFetch<{
+        data: { area: string | null } | null
+      }>(event, `/items/zones/${zone}`, {
+        accessToken: adminToken,
+        query: { fields: 'area' },
+      }).catch(() => null)
+      if (!zoneRow?.data) {
+        invalid('Unknown zone', { zone: 'Unknown zone' })
+      }
+      if (
+        actor.staffRole === 'area_admin' &&
+        zoneRow.data?.area &&
+        zoneRow.data.area !== scope.areaId
+      ) {
+        throw createError({
+          statusCode: 403,
+          statusMessage: 'That zone is outside your area',
+          data: { code: 'out_of_scope' },
+        })
+      }
+    }
+    if (area && actor.staffRole === 'area_admin' && area !== scope.areaId) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: 'You can only create users inside your own area',
+        data: { code: 'out_of_scope' },
+      })
+    }
+    if (actor.staffRole === 'zone_admin' && !branch && !zone) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: 'Choose a branch inside your zone',
+        data: { code: 'out_of_scope' },
+      })
+    }
+    if (!coverageAllowsAssignment(coverage, { branch, zone, area })) {
+      throw createError({
+        statusCode: 403,
+        statusMessage:
+          actor.staffRole === 'zone_admin'
+            ? 'You can only create users inside branches you cover'
+            : 'You can only create users inside your own area',
+        data: { code: 'out_of_scope' },
+      })
+    }
   }
-  await directusFetch(event, `/users/${id}`, {
-    accessToken: adminToken,
-    method: 'PATCH',
-    body: {
-      first_name: firstName,
-      last_name: lastName,
+
+  let id: string
+  let setupEmailSent: boolean | null
+  if (login) {
+    // Existing No-Access member login linked to this profile: upgrade it in
+    // place instead of creating a duplicate login.
+    await directusFetch(event, `/users/${login.id}`, {
+      accessToken: adminToken,
+      method: 'PATCH',
+      body: {
+        first_name: firstName,
+        last_name: lastName,
+        staff_role: staffRole,
+        staff_roles: staffRoles,
+        role: roleId,
+        person: personId,
+        branch,
+        branch_ids: branch ? [branch] : [],
+        zone,
+        zone_ids: zone ? [zone] : [],
+        area,
+      },
+    })
+    id = login.id
+    try {
+      await sendAccountSetupLink(event, {
+        personId,
+        userId: id,
+        email,
+        firstName: firstName ?? '',
+        adminToken,
+      })
+      setupEmailSent = true
+    } catch {
+      setupEmailSent = false
+    }
+  } else {
+    // Directus /users/invite rejects the seeded roles (Joi requires UUIDv4,
+    // seeded role ids are UUIDv5). Create the login directly without a
+    // password, then send our own portal set-password link (purpose=staff).
+    const createdUser = await directusFetch<{ data: { id: string } }>(event, '/users', {
+      accessToken: adminToken,
+      method: 'POST',
+      body: {
+        email,
+        first_name: firstName,
+        last_name: lastName,
+        staff_role: staffRole,
+        staff_roles: staffRoles,
+        role: roleId,
+        status: 'active',
+        person: personId,
+        branch,
+        branch_ids: branch ? [branch] : [],
+        zone,
+        zone_ids: zone ? [zone] : [],
+        area,
+        email_notifications: true,
+      },
+    })
+    id = String(createdUser.data.id)
+    try {
+      await sendAccountSetupLink(event, {
+        personId,
+        userId: id,
+        email,
+        firstName: firstName ?? '',
+        adminToken,
+      })
+      setupEmailSent = true
+    } catch {
+      setupEmailSent = false
+    }
+  }
+  return {
+    data: {
+      id,
+      email,
+      person_id: personId,
       staff_role: staffRole,
-      role: roleId,
-      branch,
-      branch_ids: branch ? [branch] : [],
-      zone,
-      zone_ids: zone ? [zone] : [],
-      area,
+      staff_roles: staffRoles,
+      upgraded: Boolean(login),
+      setup_email_sent: setupEmailSent,
     },
-  })
-  return { data: { id, email } }
+  }
 })

@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
+import type { Paginated } from '~/types/portal'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
-const { personOptions, personPending, onPersonSearch } = usePersonSearch()
+const { personOptions, personPending, onPersonSearch, personById } = usePersonSearch()
 const { branchOptions, branchesPending } = useBranchOptions()
 const route = useRoute()
 
@@ -28,11 +30,18 @@ const form = ref({
   person: '',
   from_branch: '',
   to_branch: '',
+  other_branch: '',
   transfer_type: 'domestic',
   destination_country: '',
   reason: '',
   effective_date: '',
 })
+/**
+ * Outside-area destination (board request Dec 2026): "Other" clears the
+ * branch picker and takes a typed name for reference — no portal branch row
+ * exists beyond the area, so the transfer records the name instead.
+ */
+const isOther = ref(false)
 const error = ref('')
 
 watch(
@@ -40,6 +49,13 @@ watch(
   async (personId: string) => {
     if (!personId) {
       form.value.from_branch = ''
+      return
+    }
+    // Auto-fill from the person's own branch (search row first, then the
+    // detail record) — branch is the person's home branch on people.
+    const hit = personById.value.get(personId)
+    if (hit?.branch) {
+      form.value.from_branch = String(hit.branch)
       return
     }
     try {
@@ -74,7 +90,8 @@ async function create() {
     await api.post('/api/transfers', {
       person: form.value.person,
       from_branch: form.value.from_branch,
-      to_branch: form.value.to_branch,
+      to_branch: isOther.value ? null : form.value.to_branch,
+      other_branch: isOther.value ? form.value.other_branch.trim() : null,
       transfer_type: form.value.transfer_type,
       ...(form.value.destination_country
         ? { destination_country: form.value.destination_country }
@@ -87,6 +104,7 @@ async function create() {
       person: '',
       from_branch: '',
       to_branch: '',
+      other_branch: '',
       transfer_type: 'domestic',
       destination_country: '',
       reason: '',
@@ -108,6 +126,63 @@ const statusOptions = [
 ]
 
 const rows = computed(() => data.value?.data ?? [])
+
+/** Table columns (board Dec 2026): toggleable + exported with the filters. */
+const transferColumns: TableColumnDef<Record<string, unknown>>[] = [
+  { key: 'person', label: 'Person', value: (r) => String(r.person ?? '') },
+  {
+    key: 'route',
+    label: 'From → To',
+    value: (r) => `${String(r.from_branch ?? '')} → ${String(r.to_branch ?? '')}`,
+  },
+  { key: 'status', label: 'Status', value: (r) => String(r.status ?? '') },
+  {
+    key: 'effective',
+    label: 'Effective date',
+    defaultVisible: false,
+    value: (r) => String(r.effective_date ?? ''),
+  },
+  {
+    key: 'type',
+    label: 'Type',
+    defaultVisible: false,
+    value: (r) => String(r.transfer_type ?? ''),
+  },
+  {
+    key: 'reason',
+    label: 'Reason',
+    defaultVisible: false,
+    value: (r) => String(r.reason ?? ''),
+  },
+]
+const {
+  visibleKeys: transferVisibleKeys,
+  orderedVisibleColumns: transferVisibleColumns,
+  isVisible: transferColumnVisible,
+} = useColumnVisibility('transfers', transferColumns)
+
+const exportingTransfers = ref(false)
+/** Export exactly the filtered set (all pages) with the visible columns. */
+async function exportTransfersCsv(): Promise<void> {
+  exportingTransfers.value = true
+  try {
+    const all = await fetchAllPages<Record<string, unknown>>(
+      (page) =>
+        api.get<{ data: Record<string, unknown>[]; meta: { total: number } }>(
+          '/api/transfers',
+          { query: { ...query.value, page, limit: 200 } },
+        ) as unknown as Promise<Paginated<Record<string, unknown>>>,
+    )
+    const cols: TableColumnDef<Record<string, unknown>>[] = transferVisibleColumns.value
+    downloadCsv(
+      `transfers-${new Date().toISOString().slice(0, 10)}.csv`,
+      cols.map((c) => c.label),
+      all.map((r) => cols.map((c) => c.value?.(r) ?? '')),
+    )
+  } finally {
+    exportingTransfers.value = false
+  }
+}
 
 /** Dashboard strip (AFC-588): figures from list-meta counts, no new backend. */
 async function countTransfers(params: Record<string, string>): Promise<number> {
@@ -179,76 +254,110 @@ const stripItems = computed(() => [
         </PermissionGate>
       </template>
     </PageHeader>
+    <SectionHubTabs group="office" active="/transfers" />
 
     <DashboardStrip :items="stripItems" />
 
-    <UCard v-if="showForm" class="mb-4">
-      <template #header>
-        <h2 class="font-semibold">New transfer</h2>
+    <UModal v-model:open="showForm" title="New transfer" :dismissible="false">
+      <template #body>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <UFormField label="Person">
+            <EntitySelect
+              v-model="form.person"
+              :items="personOptions"
+              placeholder="Type a name to search…"
+              :loading="personPending"
+              server-search
+              class="w-full"
+              @update:search-term="onPersonSearch"
+            />
+          </UFormField>
+          <UFormField label="Effective date">
+            <UInput v-model="form.effective_date" type="date" class="w-full" />
+          </UFormField>
+          <UFormField label="From branch (auto-filled from person)">
+            <EntitySelect
+              v-model="form.from_branch"
+              :items="branchOptions"
+              placeholder="Pick a person first…"
+              :loading="branchesPending"
+              disabled
+              class="w-full"
+              aria-label="From branch"
+            />
+          </UFormField>
+          <UFormField label="Transfer type">
+            <USelect
+              v-model="form.transfer_type"
+              :items="[
+                { label: 'Within Nigeria', value: 'domestic' },
+                { label: 'International', value: 'international' },
+              ]"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Destination">
+            <USelect
+              v-model="isOther"
+              :items="[
+                { label: 'A branch in this area', value: false },
+                { label: 'Other (outside area) — type the name', value: true },
+              ]"
+              value-key="value"
+              class="w-full"
+              aria-label="Destination kind"
+            />
+          </UFormField>
+          <UFormField v-if="isOther" label="Outside branch name (reference)">
+            <UInput
+              v-model="form.other_branch"
+              placeholder="e.g. Ibadan Central"
+              class="w-full"
+              aria-label="Outside branch name"
+            />
+          </UFormField>
+          <UFormField v-if="!isOther" label="To branch">
+            <EntitySelect
+              v-model="form.to_branch"
+              :items="branchOptions"
+              placeholder="Select destination branch…"
+              :loading="branchesPending"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField
+            v-if="form.transfer_type === 'international'"
+            label="Destination country"
+          >
+            <UInput
+              v-model="form.destination_country"
+              class="w-full"
+              placeholder="e.g. United Kingdom"
+            />
+          </UFormField>
+          <UFormField label="Reason" class="sm:col-span-2">
+            <UTextarea v-model="form.reason" class="w-full" placeholder="Reason" />
+          </UFormField>
+        </div>
+        <UAlert
+          v-if="error"
+          class="mt-4"
+          color="error"
+          variant="subtle"
+          title="Could not record the transfer"
+          :description="error"
+        />
+        <div class="mt-4 flex justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            label="Cancel"
+            @click="showForm = false"
+          />
+          <UButton label="Save" icon="i-lucide-check" @click="create" />
+        </div>
       </template>
-      <div class="grid gap-3 sm:grid-cols-2">
-        <UFormField label="Person">
-          <EntitySelect
-            v-model="form.person"
-            :items="personOptions"
-            placeholder="Type a name to search…"
-            :loading="personPending"
-            server-search
-            class="w-full"
-            @update:search-term="onPersonSearch"
-          />
-        </UFormField>
-        <UFormField label="Effective date">
-          <UInput v-model="form.effective_date" type="date" class="w-full" />
-        </UFormField>
-        <UFormField label="From branch (auto-filled)">
-          <UInput v-model="form.from_branch" class="w-full" disabled />
-        </UFormField>
-        <UFormField label="Transfer type">
-          <USelect
-            v-model="form.transfer_type"
-            :items="[
-              { label: 'Within Nigeria', value: 'domestic' },
-              { label: 'International', value: 'international' },
-            ]"
-            class="w-full"
-          />
-        </UFormField>
-        <UFormField label="To branch">
-          <EntitySelect
-            v-model="form.to_branch"
-            :items="branchOptions"
-            placeholder="Select destination branch…"
-            :loading="branchesPending"
-            class="w-full"
-          />
-        </UFormField>
-        <UFormField
-          v-if="form.transfer_type === 'international'"
-          label="Destination country"
-        >
-          <UInput
-            v-model="form.destination_country"
-            class="w-full"
-            placeholder="e.g. United Kingdom"
-          />
-        </UFormField>
-        <UFormField label="Reason" class="sm:col-span-2">
-          <UTextarea v-model="form.reason" class="w-full" placeholder="Reason" />
-        </UFormField>
-      </div>
-      <UAlert
-        v-if="error"
-        class="mt-4"
-        color="error"
-        variant="subtle"
-        title="Could not record the transfer"
-        :description="error"
-      />
-      <div class="mt-4">
-        <UButton label="Save" icon="i-lucide-check" @click="create" />
-      </div>
-    </UCard>
+    </UModal>
 
     <UCard>
       <div class="grid gap-3 sm:grid-cols-3">
@@ -257,6 +366,19 @@ const stripItems = computed(() => [
           :items="statusOptions"
           class="w-full"
           aria-label="Filter by status"
+        />
+      </div>
+
+      <div class="mt-4 flex flex-wrap justify-end gap-2">
+        <ColumnVisibilityMenu v-model="transferVisibleKeys" :columns="transferColumns" />
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-download"
+          label="Export CSV"
+          :loading="exportingTransfers"
+          aria-label="Export filtered transfers as CSV"
+          @click="exportTransfersCsv"
         />
       </div>
 
@@ -280,9 +402,24 @@ const stripItems = computed(() => [
             <tr
               class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
             >
-              <th class="px-3 py-2 font-medium">Person</th>
-              <th class="px-3 py-2 font-medium">From → To</th>
-              <th class="px-3 py-2 font-medium">Status</th>
+              <th v-if="transferColumnVisible('person')" class="px-3 py-2 font-medium">
+                Person
+              </th>
+              <th v-if="transferColumnVisible('route')" class="px-3 py-2 font-medium">
+                From → To
+              </th>
+              <th v-if="transferColumnVisible('status')" class="px-3 py-2 font-medium">
+                Status
+              </th>
+              <th v-if="transferColumnVisible('effective')" class="px-3 py-2 font-medium">
+                Effective date
+              </th>
+              <th v-if="transferColumnVisible('type')" class="px-3 py-2 font-medium">
+                Type
+              </th>
+              <th v-if="transferColumnVisible('reason')" class="px-3 py-2 font-medium">
+                Reason
+              </th>
               <th class="px-3 py-2"><span class="sr-only">Open</span></th>
             </tr>
           </thead>
@@ -292,12 +429,38 @@ const stripItems = computed(() => [
               :key="String(row.id)"
               class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
             >
-              <td class="px-3 py-3 text-gray-600 dark:text-gray-300">{{ row.person }}</td>
-              <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+              <td
+                v-if="transferColumnVisible('person')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
+                {{ row.person }}
+              </td>
+              <td
+                v-if="transferColumnVisible('route')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
                 {{ row.from_branch }} → {{ row.to_branch }}
               </td>
-              <td class="px-3 py-3">
+              <td v-if="transferColumnVisible('status')" class="px-3 py-3">
                 <UBadge color="neutral" variant="subtle">{{ row.status }}</UBadge>
+              </td>
+              <td
+                v-if="transferColumnVisible('effective')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
+                {{ row.effective_date ?? '—' }}
+              </td>
+              <td
+                v-if="transferColumnVisible('type')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
+                {{ row.transfer_type ?? '—' }}
+              </td>
+              <td
+                v-if="transferColumnVisible('reason')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
+                {{ row.reason ?? '—' }}
               </td>
               <td class="px-3 py-3 text-right">
                 <UButton

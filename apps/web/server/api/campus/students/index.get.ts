@@ -1,9 +1,12 @@
+import { computeYearOnCampus } from '@afc/shared'
+import { loadCampusDirectory } from '../../../utils/campus-institutions'
 import {
   campusStudentScopeFilter,
   CAMPUS_STUDENT_FIELDS,
   stripStudents,
 } from '../../../utils/campus'
 import {
+  can,
   getPortalScope,
   listItems,
   mergeFilters,
@@ -57,8 +60,56 @@ export default defineEventHandler(async (event) => {
     },
   )
 
+  const stripped = stripStudents(scope, result.data)
+  const relatedIds = [
+    ...new Set(
+      stripped
+        .flatMap((row: Record<string, unknown>) => [
+          row.person,
+          row.mentor_person,
+          row.poc_person,
+        ])
+        .filter((v): v is string => typeof v === 'string' && v.length > 0),
+    ),
+  ]
+  const personNames = new Map<string, string>()
+  if (relatedIds.length > 0 && can(scope, 'people', 'read')) {
+    const people = await listItems<Record<string, unknown>>(event, scope, 'people', {
+      filter: { id: { _in: relatedIds } },
+      fields: ['id', 'first_name', 'last_name', 'preferred_name'],
+      limit: relatedIds.length,
+    }).catch(() => ({ data: [] as Array<Record<string, unknown>> }))
+    for (const person of people.data) {
+      const name =
+        String(person.preferred_name ?? '').trim() ||
+        [person.first_name, person.last_name].filter(Boolean).join(' ').trim()
+      personNames.set(String(person.id), name || 'Unnamed')
+    }
+  }
+  const nameOf = (value: unknown): string | null =>
+    typeof value === 'string' && value ? (personNames.get(value) ?? null) : null
+  const institutionNames = new Map<string, string>()
+  try {
+    const directory = await loadCampusDirectory(event)
+    for (const row of directory) {
+      institutionNames.set(row.id, row.name)
+    }
+  } catch {
+    // Institution names are best-effort enrichment.
+  }
   return {
-    data: stripStudents(scope, result.data),
+    data: stripped.map((row: Record<string, unknown>) => ({
+      ...row,
+      person_name: nameOf(row.person),
+      mentor_name: nameOf(row.mentor_person),
+      poc_name: nameOf(row.poc_person),
+      institution_name: row.institution
+        ? (institutionNames.get(String(row.institution)) ?? null)
+        : null,
+      year_on_campus: computeYearOnCampus(
+        row.admission_year == null ? null : Number(row.admission_year),
+      ),
+    })),
     meta: { total: result.meta.total, page, limit },
   }
 })

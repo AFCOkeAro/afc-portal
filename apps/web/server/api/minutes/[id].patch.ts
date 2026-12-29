@@ -16,20 +16,60 @@ import { writeOfficeAudit } from '../../utils/office'
  *
  * Branch-scoped like the other minutes routes: requireCan enforces the
  * matrix (§11 — writes are area-only) and the scoped load makes a
- * cross-scope id a 404, never a foreign edit. Validation is the same
+ * cross-scope id a 404, never a foreign edit. The creator may additionally
+ * edit their own draft (fail-closed 403 otherwise). Validation is the same
  * minutesFormSchema as POST, partial so any subset of fields may move.
  * Every edit writes an `updated` row to office_minute_events.
  */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
-  requireCan(scope, 'office_minutes', 'update')
-
   const id = assertUuidParam(getRouterParam(event, 'id'), 'minutes', 'invalid_minutes_id')
 
-  await findScopedItem(event, scope, 'office_minutes', id, {
-    fields: ['id'],
+  // Area roles edit via the matrix. The creator may additionally edit their
+  // own DRAFT (mirrors the creator self-read on GET and the attach carve-out
+  // in minutes-policy.ts) — a draft has no published truth to protect, and
+  // without this the author of blank minutes can never fill them in.
+  let ownerDraft = false
+  try {
+    requireCan(scope, 'office_minutes', 'update')
+  } catch {
+    const own = await findScopedItem<Record<string, unknown>>(
+      event,
+      scope,
+      'office_minutes',
+      id,
+      {
+        fields: ['id', 'status'],
+        scope: { created_by: { _eq: scope.session.user.id } },
+      },
+    ).catch(() => null)
+    if (!own || String((own as Record<string, unknown>).status ?? '') !== 'draft') {
+      throw createError({
+        statusCode: 403,
+        statusMessage: 'Only area administrators can edit minutes',
+        data: { code: 'forbidden' },
+      })
+    }
+    ownerDraft = true
+  }
+
+  const row = await findScopedItem(event, scope, 'office_minutes', id, {
+    fields: ['id', 'status', 'created_by'],
     scope: scopeFilter(scope),
+  }).catch(async () => {
+    if (!ownerDraft) return null
+    return findScopedItem(event, scope, 'office_minutes', id, {
+      fields: ['id', 'status', 'created_by'],
+      scope: { created_by: { _eq: scope.session.user.id } },
+    }).catch(() => null)
   })
+  if (!row) {
+    throw createError({
+      statusCode: 404,
+      statusMessage: 'Minutes not found',
+      data: { code: 'minutes_not_found' },
+    })
+  }
 
   /**
    * Same validation as POST: the shared form schema, partial so any subset of

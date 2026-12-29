@@ -10,7 +10,9 @@ import {
 } from '../../../utils/portal'
 
 const callStatusSchema = z.object({
-  call_status: z.enum(['registered', 'called', 'confirmed', 'declined']),
+  call_status: z.enum(['registered', 'called', 'confirmed', 'declined']).optional(),
+  subjects: z.array(z.string().trim().min(1).max(200)).optional(),
+  all_subjects: z.boolean().optional(),
   status: z.enum(['active', 'inactive']).optional(),
 })
 
@@ -56,16 +58,23 @@ export default defineEventHandler(async (event) => {
 
   void row
 
+  const body: Record<string, unknown> = { updated_at: new Date().toISOString() }
+  if (parsed.data.call_status) body.call_status = parsed.data.call_status
+  if (parsed.data.status) body.status = parsed.data.status
+  if (parsed.data.subjects !== undefined) {
+    const subjects = [
+      ...new Set(parsed.data.subjects.map((s) => s.trim()).filter(Boolean)),
+    ]
+    body.subjects = subjects
+    body.subject = subjects[0] ?? null
+  }
+  if (parsed.data.all_subjects !== undefined) body.all_subjects = parsed.data.all_subjects
   const updated = await updateItem<Record<string, unknown>>(
     event,
     scope,
     'coaching_facilitators',
     id,
-    {
-      call_status: parsed.data.call_status,
-      ...(parsed.data.status ? { status: parsed.data.status } : {}),
-      updated_at: new Date().toISOString(),
-    },
+    body,
   )
 
   return { data: { ...updated, id: String(updated.id ?? id) } }

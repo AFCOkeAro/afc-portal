@@ -69,6 +69,7 @@ export default defineEventHandler(async (event) => {
         branch,
         zone,
         areas: form.areas,
+        read_only_areas: form.read_only_areas ?? [],
         created_by: scope.session.user.id,
       },
     )

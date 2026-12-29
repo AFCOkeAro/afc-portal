@@ -1,0 +1,14 @@
+{
+  "issue": "AFC-1357",
+  "authorAgentId": "8f6e42d7-fb6e-4e6c-904b-dfdda50000ed",
+  "authorName": "Operator (MediaTech CTO directive 2026-12-02)",
+  "claimedAt": "2026-12-02T00:00:00Z",
+  "paths": [
+    "services/wp/theme/afc-pathway-child/patterns/modern-registration.php",
+    "services/wp/theme/afc-pathway-child/assets/registration.js",
+    "services/wp/theme/afc-pathway-child/assets/afc-modern.css",
+    ".provenance/claims/AFC-1357.json"
+  ],
+  "status": "Google key configured; key project has Places API (New) but not legacy Places. Reviewer of record: MediaTech (CTO).",
+  "whatTheChangeActuallyDoes": "Uses google.maps.places.PlaceAutocompleteElement when available, maps its addressComponents/location into the structured fields, retains the legacy Autocomplete fallback, and keeps Photon as the no-key fallback. The Google error previously surfaced because the legacy widget was called against a new-API-only project."
+}

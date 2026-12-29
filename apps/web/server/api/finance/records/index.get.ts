@@ -8,6 +8,7 @@ import {
   scopeFilter,
   stripHiddenMany,
   visibleFields,
+  resolveZoneAreaBranchIds,
 } from '../../../utils/portal'
 
 const RECORD_FIELDS = [
@@ -35,14 +36,33 @@ const RECORD_FIELDS = [
  * split portal.ts documents for every other scoped list.
  */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'read')
 
   const query = getQuery(event)
   const page = Math.max(1, Number(query.page) || 1)
   const limit = Math.min(100, Math.max(1, Number(query.limit) || 25))
   const branch = typeof query.branch === 'string' ? query.branch : undefined
+  // Zone/area picks (finance dashboard filter bar): resolve to branch ids;
+  // an explicit branch pick is intersected (board Dec 2026 audit).
+  const pickBranchIds = await resolveZoneAreaBranchIds(
+    event,
+    scope,
+    typeof query.zone === 'string' && query.zone !== '' ? query.zone : undefined,
+    typeof query.area === 'string' && query.area !== '' ? query.area : undefined,
+  )
+  const branchFilter = pickBranchIds
+    ? branch
+      ? pickBranchIds.includes(branch)
+        ? { branch: { _eq: branch } }
+        : { branch: { _in: [] as string[] } }
+      : { branch: { _in: pickBranchIds } }
+    : branch
+      ? { branch: { _eq: branch } }
+      : undefined
   const month = typeof query.month === 'string' ? query.month : undefined
+  const year =
+    typeof query.year === 'string' && /^\d{4}$/.test(query.year) ? query.year : undefined
   const status = typeof query.status === 'string' ? query.status : undefined
 
   const result = await listItems<Record<string, unknown>>(
@@ -51,8 +71,16 @@ export default defineEventHandler(async (event) => {
     'branch_financial_records',
     {
       filter: mergeFilters(
-        branch ? { branch: { _eq: branch } } : undefined,
+        branchFilter,
         month ? { month: { _eq: month } } : undefined,
+        year
+          ? {
+              _and: [
+                { month: { _gte: `${year}-01-01` } },
+                { month: { _lte: `${year}-12-31` } },
+              ],
+            }
+          : undefined,
         status && status !== 'all' ? { status: { _eq: status } } : undefined,
         scopeFilter(scope),
       ),

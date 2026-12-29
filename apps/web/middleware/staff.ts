@@ -10,6 +10,7 @@
  * Named middleware: applied per page with
  * `definePageMeta({ middleware: 'staff' })`.
  */
+import { isMemberOnlyStaffRoles, userStaffRoles } from '@afc/shared'
 import { isPublicKioskLeaf } from '~/utils/kiosk-public'
 
 export default defineNuxtRouteMiddleware(async (to) => {
@@ -21,13 +22,19 @@ export default defineNuxtRouteMiddleware(async (to) => {
   const session = await auth.ensureSession()
   if (!session) return navigateTo('/login', { replace: true })
 
-  if (session.user.staffRole === 'none') {
-    return abortNavigation(
-      createError({
-        statusCode: 403,
-        statusMessage:
-          'This account has no staff role. Ask an area administrator for one.',
-      }),
-    )
+  if (isMemberOnlyStaffRoles(userStaffRoles(session.user).map(String))) {
+    const permissions = usePermissions()
+    const capabilities = session.user.personId
+      ? await permissions.load().catch(() => null)
+      : null
+    if (!capabilities?.positionalAccess) {
+      return abortNavigation(
+        createError({
+          statusCode: 403,
+          statusMessage:
+            'This account has no staff role. Ask an area administrator for one. If access was just updated, sign out and sign back in.',
+        }),
+      )
+    }
   }
 })

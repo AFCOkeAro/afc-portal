@@ -8,7 +8,7 @@ import {
   throwStoreUnavailable,
 } from '../../../../utils/portal'
 
-const FIELDS = ['id', 'event', 'person', 'areas', 'created_at']
+const FIELDS = ['id', 'event', 'person', 'areas', 'read_only_areas', 'created_at']
 
 /**
  * GET /api/events/:id/collaborators — scoped list of the event's
@@ -62,6 +62,7 @@ export default defineEventHandler(async (event) => {
     return {
       data: result.data.map((row) => ({
         ...row,
+        read_only_areas: Array.isArray(row.read_only_areas) ? row.read_only_areas : [],
         person_name: names.get(String(row.person)) ?? 'Someone',
       })),
     }

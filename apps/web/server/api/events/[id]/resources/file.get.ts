@@ -1,9 +1,11 @@
 import {
+  can,
   findScopedItem,
   getPortalScope,
   listItems,
   requireCan,
 } from '../../../../utils/portal'
+import { resourceVisibleTo } from '../../../../utils/resource-access'
 import { directusBaseUrl } from '../../../../utils/directus'
 
 /**
@@ -25,12 +27,24 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: 'A file id is required' })
 
   await findScopedItem(event, scope, 'events', id, { fields: ['id'] })
-  const found = await listItems<{ id: string }>(event, scope, 'event_resources', {
+  const found = await listItems<{
+    id: string
+    visibility: string | null
+    allowed_roles: string[] | null
+  }>(event, scope, 'event_resources', {
     filter: { event: { _eq: id }, file_id: { _eq: file } },
-    fields: ['id'],
+    fields: ['id', 'visibility', 'allowed_roles'],
     limit: 1,
-  }).catch(() => ({ data: [] as Array<{ id: string }> }))
-  if (found.data.length === 0) {
+  }).catch(() => ({
+    data: [] as Array<{
+      id: string
+      visibility: string | null
+      allowed_roles: string[] | null
+    }>,
+  }))
+  const canManage = can(scope, 'event_resources', 'update')
+  const row = found.data[0]
+  if (!row || !resourceVisibleTo(row, scope.role, canManage)) {
     throw createError({
       statusCode: 404,
       statusMessage: 'That file was not found on this event',

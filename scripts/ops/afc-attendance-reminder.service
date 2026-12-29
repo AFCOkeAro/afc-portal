@@ -1,0 +1,9 @@
+[Unit]
+Description=Sunday/Monday branch attendance reminder
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/afc-attendance-reminder.py --mode auto
+Nice=10

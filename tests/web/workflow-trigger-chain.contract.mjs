@@ -345,10 +345,10 @@ describe('page + navigation: read-only surface, builder deferred', () => {
     assert.match(page, /Not a scheduled run|not a scheduled run/)
   })
 
-  it('registers the Workflows entry under communications', () => {
+  it('registers the Workflows entry under Church Office', () => {
     assert.match(nav, /label: 'Workflows'/)
     assert.match(nav, /to: '\/workflows'/)
-    assert.match(nav, /group: 'communications'/)
+    assert.match(nav, /group: 'office'/)
   })
 })
 

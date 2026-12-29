@@ -1,0 +1,19 @@
+{
+  "authorAgentId": "opencode-staging-sync",
+  "authorName": "OpenCode session syncing legacy staging branch to main",
+  "claimedAt": "2026-12-29T20:45:00Z",
+  "issue": "AFC-1476-STAGING",
+  "paths": [
+    ".github/workflows/ci.yml",
+    "services/directus/schema/engine/**",
+    "services/directus/schema/migrations/**",
+    "services/directus/schema/bootstrap/**",
+    "tests/db/**",
+    "scripts/retention-literal-gate.sh",
+    "scripts/r2-grandfathered.json",
+    "scripts/dirty-path-guard.sh",
+    ".provenance/claims/000-staging-sync.json"
+  ],
+  "scopeOfTheClaim": "R1 authorship record for the single squash-sync commit that moves the legacy staging branch tree to the current main snapshot. Every underlying change already landed on main with its own commit history, claims and reviews; this claim only attributes the staging-branch snapshot commit itself.",
+  "whatThisFileIs": "An R1 authorship claim for the staging branch sync commit, not a review record; R2 is satisfied by the Reviewed-by trailer on that commit."
+}

@@ -14,6 +14,11 @@
  */
 import { z } from 'zod'
 import { dateSchema, optionalNote, optionalText } from './common'
+import {
+  YOUTH_CANDIDATE_STATUSES,
+  YOUTH_SECONDARY_CLASSES,
+  YOUTH_SECONDARY_DEPARTMENTS,
+} from '../youth-trackers'
 
 /** §6.1 education levels, in document order. */
 export const YOUTH_EDUCATION_LEVELS = [
@@ -69,6 +74,17 @@ export interface YouthProfile {
   professional_status: string | null
   is_entrepreneur: boolean
   youth_leadership_role: string | null
+  /** Mentor paired to this candidate (0267). */
+  mentor_person: string | null
+  /** Youth education POC paired to this candidate (0267). */
+  poc_person: string | null
+  /** Secondary tracker (0179): current class/department for senior class. */
+  secondary_class: string | null
+  secondary_department: string | null
+  /** Candidate progress status (0184). */
+  candidate_status: string | null
+  /** Candidate checklist map (keys -> true), 0179. */
+  checklist: Record<string, boolean> | null
   /** Denorm via branch (Flow-maintained). */
   branch: string | null
   zone: string | null
@@ -90,6 +106,7 @@ export interface YouthProfileEvent {
 export const CELEBRATION_TYPES = [
   'birthday',
   'wedding_anniversary',
+  'new_birth',
   'academic_success',
   'admission',
   'graduation',
@@ -187,6 +204,11 @@ const youthProfileBaseSchema = z.object({
   professional_status: optionalText(255),
   is_entrepreneur: z.boolean().default(false),
   youth_leadership_role: optionalText(255),
+  mentor_person: z.string().uuid().nullish(),
+  poc_person: z.string().uuid().nullish(),
+  secondary_class: z.enum(YOUTH_SECONDARY_CLASSES).nullish(),
+  secondary_department: z.enum(YOUTH_SECONDARY_DEPARTMENTS).nullish(),
+  candidate_status: z.enum(YOUTH_CANDIDATE_STATUSES).nullish(),
   branch: optionalText(36),
   zone: optionalText(36),
   status: z.enum(YOUTH_PROFILE_STATUSES).default('active'),
@@ -305,19 +327,59 @@ export type PersonMilestoneForm = z.infer<typeof personMilestoneSchema>
  * decision (migration 0012 header) -- no form may offer values the table
  * refuses.
  */
+const optionalYear = z.preprocess(
+  (value) => (value === '' || value === null ? undefined : value),
+  z.coerce.number().int().min(1950).max(2100).optional(),
+)
+
 export const personExtensionSchema = z.object({
   marital_status: z
-    .enum(['single', 'married', 'widowed', 'divorced', 'separated', 'unspecified'])
+    .enum(['single', 'married', 'widowed', 'divorced', 'separated'])
     .optional(),
   marriage_date: dateSchema.optional(),
   occupation: optionalText(255),
+  years_experience: z.preprocess(
+    (value) => (value === '' || value === null ? undefined : value),
+    z.coerce.number().int().min(0).max(80).optional(),
+  ),
   employment_status: z
     .enum(['employed', 'self_employed', 'unemployed', 'student', 'retired', 'other'])
     .optional(),
   education_level: z
-    .enum(['none', 'primary', 'secondary', 'undergraduate', 'postgraduate', 'other'])
+    .enum([
+      'none',
+      'primary',
+      'secondary',
+      'post_secondary',
+      'undergraduate',
+      'post_tertiary',
+    ])
     .optional(),
+  primary_level: z
+    .enum([
+      'basic_1',
+      'basic_2',
+      'basic_3',
+      'basic_4',
+      'basic_5',
+      'basic_6',
+      'basic_7',
+      'basic_8',
+      'basic_9',
+    ])
+    .optional(),
+  secondary_level: z.enum(['upper_basic_1', 'upper_basic_2', 'upper_basic_3']).optional(),
+  secondary_department: z.enum(['art', 'commercial', 'science']).optional(),
+  post_secondary_status: z.enum(['awaiting_result', 'processing_admission']).optional(),
+  post_secondary_level: z.enum(['nd_1', 'nd_2', 'hnd_1', 'hnd_2']).optional(),
+  undergraduate_level: z.enum(['100', '200', '300', '400', '500', '600']).optional(),
+  admission_year: optionalYear,
+  course_of_study: optionalText(200),
   institution: optionalText(255),
+  graduation_year: optionalYear,
+  post_tertiary_status: z
+    .enum(['graduated', 'nysc_awaiting', 'nysc_serving', 'postgraduate'])
+    .optional(),
   is_entrepreneur: z.boolean().optional(),
   professional_status: optionalText(255),
   /** Derived (age band) / overridable (expansion §4.2): a form may set it. */
@@ -325,6 +387,26 @@ export const personExtensionSchema = z.object({
   locality: optionalText(255),
   sub_location: optionalText(255),
   person_type: z.enum(['visitor', 'member']).optional(),
+  alternate_phone: optionalText(40),
+  address_house_number: optionalText(120),
+  address_street: optionalText(200),
+  address_bus_stop: optionalText(200),
+  address_landmark: optionalText(200),
+  address_lga: optionalText(120),
+  address_city: optionalText(120),
+  address_state: optionalText(120),
+  address_country: optionalText(80),
+  address_latitude: z.preprocess(
+    (value) => (value === '' || value === null ? undefined : value),
+    z.coerce.number().min(-90).max(90).optional(),
+  ),
+  address_longitude: z.preprocess(
+    (value) => (value === '' || value === null ? undefined : value),
+    z.coerce.number().min(-180).max(180).optional(),
+  ),
+  member_origin: z.enum(['member', 'other_area', 'visitor']).optional(),
+  other_area: optionalText(160),
+  other_branch: optionalText(160),
 })
 
 export type PersonExtension = z.infer<typeof personExtensionSchema>

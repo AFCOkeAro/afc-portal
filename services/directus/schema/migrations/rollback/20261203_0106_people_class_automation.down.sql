@@ -1,0 +1,11 @@
+DROP TRIGGER IF EXISTS people_classes_set ON people;
+DROP FUNCTION IF EXISTS afc_set_person_classes();
+DROP FUNCTION IF EXISTS afc_refresh_people_classes();
+DROP FUNCTION IF EXISTS afc_promote_person_level(text, text, text, text, text);
+DROP FUNCTION IF EXISTS afc_sunday_school_class(date, date);
+ALTER TABLE people DROP CONSTRAINT IF EXISTS people_post_secondary_level_check;
+ALTER TABLE people DROP CONSTRAINT IF EXISTS people_sunday_school_class_check;
+ALTER TABLE people DROP COLUMN IF EXISTS education_class_as_of;
+ALTER TABLE people DROP COLUMN IF EXISTS post_secondary_level;
+ALTER TABLE people DROP COLUMN IF EXISTS sunday_school_class_updated_at;
+ALTER TABLE people DROP COLUMN IF EXISTS sunday_school_class;

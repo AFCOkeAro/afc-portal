@@ -1,0 +1,31 @@
+{
+  "issue": "AFC-1359",
+  "authorAgentId": "8f6e42d7-fb6e-4e6c-904b-dfdda50000ed",
+  "authorName": "Operator (MediaTech CTO directive 2026-12-02)",
+  "claimedAt": "2026-12-02T00:00:00Z",
+  "paths": [
+    "services/directus/schema/migrations/20261202_0090_registration_desk_role.sql",
+    "services/directus/schema/migrations/rollback/20261202_0090_registration_desk_role.down.sql",
+    "services/directus/schema/migrations/20261202_0091_session_public_visibility.sql",
+    "services/directus/schema/migrations/rollback/20261202_0091_session_public_visibility.down.sql",
+    "packages/shared/src/auth.ts",
+    "packages/shared/src/role-matrix.ts",
+    "packages/shared/src/types.ts",
+    "packages/shared/src/schemas/operations.ts",
+    "apps/web/server/utils/admin-catalog.ts",
+    "apps/web/server/utils/custom-grants.ts",
+    "apps/web/server/api/admin/users/index.post.ts",
+    "apps/web/server/api/admin/users/[id].patch.ts",
+    "apps/web/server/api/attendance/index.get.ts",
+    "apps/web/server/api/attendance/index.post.ts",
+    "apps/web/server/api/attendance/[id].patch.ts",
+    "apps/web/server/api/attendance/sessions/[id].patch.ts",
+    "apps/web/server/api/events/[id].get.ts",
+    "apps/web/components/ScheduleBuilder.vue",
+    "apps/web/pages/events/[id].vue",
+    "apps/web/types/portal.ts",
+    ".provenance/claims/AFC-1359.json"
+  ],
+  "status": "Next owner batch; reviewer of record MediaTech (CTO).",
+  "whatTheChangeActuallyDoes": "Adds a Registration Desk staff role and Directus policy with branch event/registration read and registration update only. Fixes the attendance index limit=-1 clamp so every session is returned. Adds public_visible and requires_checkout to attendance sessions with ScheduleBuilder toggles and API support. Replaces the duplicate Attendance subtab with a sex/age check-in breakdown (Children, Teenagers, Youth, Adult/Senior Friends, Facilitator) while Unit reports keeps session headcount capture."
+}

@@ -66,6 +66,9 @@
  * literals, so `scripts/retention-literal-gate.sh` stays clean.
  */
 
+import type { H3Event } from 'h3'
+import { logCommsSend } from './communication-log'
+import { directusFetch } from './directus'
 import {
   resolveTicketChannel,
   type TicketBlockReason,
@@ -74,6 +77,7 @@ import {
 } from './ticket-delivery'
 import {
   buildTicketWhatsappComponents,
+  formatWhatsappEventDate,
   type WhatsappSendOutcome,
   type WhatsappTemplateComponent,
 } from './whatsapp-transport'
@@ -89,9 +93,12 @@ export interface ConfirmationInput {
   registrantFirstName: string
   eventTitle: string
   eventStartAt: string | null
+  eventEndAt?: string | null
   eventLocation: string | null
+  /** v6 {{5}} — event address (area detail under the venue line). */
+  eventAddress?: string | null
   ticketCode: string | null
-  registrationStatus: 'pending' | 'waitlisted'
+  registrationStatus: 'pending' | 'confirmed' | 'waitlisted'
   ageGroup: string
   guardianName: string | null
 }
@@ -138,7 +145,7 @@ function eventLine(input: ConfirmationInput): string {
   return `${input.eventTitle} · ${date} · ${place}`
 }
 
-function statusLine(status: 'pending' | 'waitlisted'): string {
+function statusLine(status: 'pending' | 'confirmed' | 'waitlisted'): string {
   return status === 'waitlisted'
     ? 'You are on the waitlist. We will confirm your place if one opens up — keep this code either way.'
     : 'Your place is registered. Show this code at the welcome desk for check-in.'
@@ -506,17 +513,33 @@ export function resolveTicketWhatsappRecipient(
   }
 }
 
-/** Template components for the ticket message (see whatsapp-transport.ts). */
+/** Friendly Lagos start–end range for v6 {{3}} (shared formatter, see whatsapp-transport). */
+export function confirmationEventDate(input: ConfirmationInput): string {
+  return formatWhatsappEventDate(input.eventStartAt, input.eventEndAt ?? null)
+}
+
+/** Template components for the v6 ticket message (7 fields + 3 buttons). */
 export function buildTicketWhatsappComponentsFor(
   input: ConfirmationInput,
   qrLink: string | null,
+  qrMediaId?: string | null,
+  teamName?: string | null,
+  flyerCode?: string | null,
 ): WhatsappTemplateComponent[] {
+  const ticketCode = String(input.ticketCode ?? '').trim()
   return buildTicketWhatsappComponents({
     registrantName: input.registrantFirstName,
+    firstName: input.registrantFirstName,
     eventName: input.eventTitle,
     eventLine: eventLine(input),
-    ticketCode: String(input.ticketCode ?? '').trim(),
+    eventDate: confirmationEventDate(input),
+    eventVenue: input.eventLocation,
+    eventArea: input.eventAddress ?? null,
+    teamName: teamName ?? null,
+    ticketCode,
     qrLink,
+    qrMediaId,
+    flyerCode: flyerCode ?? ticketCode,
   })
 }
 
@@ -547,6 +570,7 @@ export const stubTicketWhatsappSendSeam: TicketWhatsappSendSeam & {
       accepted: true,
       providerReference: `stub:whatsapp:${stubTicketWhatsappSendSeam.recorded.length}`,
       error: null,
+      providerCode: null,
     })
   },
 }
@@ -564,16 +588,48 @@ export function resetStubTicketWhatsappSeam(): void {
  * the email leg.
  */
 export async function sendTicketWhatsappHook(input: {
+  event: H3Event
   registrationId: string
   confirmation: ConfirmationInput
   recipient: TicketRecipient
   template: TicketTemplateRef
   qrLink?: string | null
+  qrMediaId?: string | null
+  /** v6 {{7}} team display ("Name – Colour"); required when requireTeam is set. */
+  teamName?: string | null
+  /** v6 holds the WhatsApp leg until the Teams tab assigns a team. */
+  requireTeam?: boolean
   seam?: TicketWhatsappSendSeam
   log?: (line: string) => void
+  /**
+   * Comms-history logging (comms history UI). When present, an accepted or
+   * provider-refused send writes one communications header + recipient row;
+   * skips are never logged. Best-effort: a log write failure never changes
+   * the returned outcome.
+   */
+  logComms?: { serverToken: string; messageRef: string; eventId?: string }
+  /**
+   * Server token used to stamp event_registrations.ticket_whatsapp_sent_at on
+   * an accepted live send. Callers pass it only when a live WhatsApp seam is
+   * configured, so the recording stub can never mark a ticket as sent.
+   */
+  serverToken?: string
 }): Promise<{ outcome: 'sent' | 'failed' | 'skipped'; reason: string | null }> {
   const emit = input.log ?? (() => {})
   ticketWhatsappMetrics.attempted += 1
+  if (input.requireTeam === true && String(input.teamName ?? '').trim() === '') {
+    ticketWhatsappMetrics.skipped += 1
+    ticketWhatsappMetrics.skippedByReason['team_not_assigned'] =
+      (ticketWhatsappMetrics.skippedByReason['team_not_assigned'] ?? 0) + 1
+    emit(
+      formatTicketWhatsappLog({
+        registrationId: input.registrationId,
+        outcome: 'skipped',
+        reason: 'team_not_assigned',
+      }),
+    )
+    return { outcome: 'skipped', reason: 'team_not_assigned' }
+  }
   const decision = resolveTicketChannel({
     recipient: input.recipient,
     template: input.template,
@@ -597,6 +653,8 @@ export async function sendTicketWhatsappHook(input: {
   const components = buildTicketWhatsappComponentsFor(
     input.confirmation,
     input.qrLink ?? null,
+    input.qrMediaId ?? null,
+    input.teamName ?? null,
   )
   let result: WhatsappSendOutcome
   try {
@@ -608,9 +666,41 @@ export async function sendTicketWhatsappHook(input: {
       accepted: false,
       providerReference: null,
       error: 'network_error',
+      providerCode: null,
+    }
+  }
+  if (input.logComms) {
+    // Comms history: an attempted send writes one header + recipient row.
+    // A send to a minor only happens with guardian consent (the channel
+    // gate above enforces it), hence the guardian basis.
+    const phone = String(input.recipient.phone ?? '')
+    if (phone !== '') {
+      await logCommsSend(input.event, input.logComms.serverToken, {
+        channel: 'whatsapp',
+        contact: phone,
+        consentBasis: input.recipient.isMinor ? 'guardian' : 'explicit_opt_in',
+        event: input.logComms.eventId ?? null,
+        status: result.accepted ? 'sent' : 'failed',
+        providerReference: result.providerReference,
+        errorDetail: result.accepted ? null : (result.error ?? 'whatsapp_failed'),
+        messageRef: input.logComms.messageRef,
+      }).catch(() => null)
     }
   }
   if (result.accepted) {
+    if (input.serverToken) {
+      // Same marker the manual ticket resend writes: the event roster uses it
+      // to show which registrations already received their WhatsApp ticket.
+      await directusFetch(
+        input.event,
+        `/items/event_registrations/${input.registrationId}`,
+        {
+          method: 'PATCH',
+          accessToken: input.serverToken,
+          body: { ticket_whatsapp_sent_at: new Date().toISOString() },
+        },
+      ).catch(() => null)
+    }
     ticketWhatsappMinuteWindow.count += 1
     ticketWhatsappMetrics.sent += 1
     emit(

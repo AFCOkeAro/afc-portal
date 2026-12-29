@@ -50,6 +50,7 @@ export default defineEventHandler(async (event) => {
         contact_name: form.contact_name ?? null,
         contact_phone: form.contact_phone ?? null,
         visiting_days: form.visiting_days ?? null,
+        status: form.status ?? 'active',
         notes: form.notes ?? null,
         created_by: scope.session.user.id,
       },

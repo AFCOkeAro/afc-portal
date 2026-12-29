@@ -159,7 +159,18 @@ export async function validateWelfareOfficer(
       { accessToken: scope.token, query: { fields: 'id,person' } },
     )
     user = response.data
-  } catch {
+  } catch (cause) {
+    // A 404 here is a DATA answer (unknown user id), not an outage: report
+    // it as unverifiable rather than unavailable so the caller does not
+    // retry a lookup that can never succeed.
+    if ((cause as { statusCode?: number })?.statusCode === 404) {
+      throw createError({
+        statusCode: 400,
+        statusMessage:
+          'That officer could not be found, so the Welfare position cannot be verified',
+        data: { code: 'officer_not_verifiable' },
+      })
+    }
     throw createError({
       statusCode: 503,
       statusMessage:

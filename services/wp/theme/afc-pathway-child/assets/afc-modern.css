@@ -1,5 +1,5 @@
 /* ==========================================================================
-   AFC Oke Aro — modern public site layer (AFC-1300).
+   Apostolic Faith Church, Oke Aro — modern public site layer (AFC-1300).
    Built from the approved AFC design-system v1.1.0 (AFC-1304 rev 4:
    Fraunces / Figtree / Literata, self-hosted) and the AFC-1301 mockups.
    Loaded only on the public home and event-registration pages.
@@ -605,6 +605,7 @@ html:has(.afc-topbar) { scroll-padding-top: calc(var(--afc-topbar-h) + var(--afc
   padding: var(--afc-space-5);
 }
 @media (min-width: 48rem) { .afc-container { padding: var(--afc-space-7) var(--afc-space-6); } }
+@media (max-width: 30rem) { .afc-container { padding: var(--afc-space-4); } }
 
 /* ==========================================================================
    3. BUTTON — measured from production .c_button_link
@@ -692,7 +693,11 @@ html:has(.afc-topbar) { scroll-padding-top: calc(var(--afc-topbar-h) + var(--afc
    Norman's constraints: the control only accepts the expected shape, and
    inline validation states the problem next to the thing that is wrong.
    ========================================================================== */
-.afc-field { display: flex; flex-direction: column; gap: var(--afc-space-2); }
+.afc-field { display: flex; flex-direction: column; gap: var(--afc-space-2); min-width: 0; }
+/* Grid children default to min-width: auto, which lets one long unbroken
+   string (email, address suggestion, select option) force the column wider
+   than a small viewport. */
+.afc-field-grid > * { min-width: 0; }
 .afc-field + .afc-field { margin-top: var(--afc-space-5); }
 
 .afc-field__label {
@@ -1236,7 +1241,7 @@ a:focus-visible, button:focus-visible, [tabindex]:focus-visible, summary:focus-v
 
 
 /* ==========================================================================
-   AFC Oke Aro — landing page mockup layer
+   Apostolic Faith Church, Oke Aro — landing page mockup layer
    Every value resolves to an afc-tokens.css token. No literals.
    Imagery: photo plates carry the shot direction; production supplies
    real AFC photography (see the design spec, §Imagery).
@@ -1590,7 +1595,7 @@ a:focus-visible, button:focus-visible, [tabindex]:focus-visible, summary:focus-v
 
 
 /* ==========================================================================
-   AFC Oke Aro — event registration page mockup layer
+   Apostolic Faith Church, Oke Aro — event registration page mockup layer
    Every value resolves to an afc-tokens.css token. No literals.
    Replaces the 7-step wizard with one page, four grouped sections,
    and a sticky event rail. Field set = PUBLIC_REGISTRATION_FIELDS.
@@ -1955,4 +1960,142 @@ body.afc .next-steps { padding: 0; }
 .afc-phone .afc-input { min-width: 0; }
 @media (max-width: 30rem) {
   .afc-phone { grid-template-columns: 1fr; }
+}
+
+/* AFC-1355 address search: Google Places when a key is configured, and an
+   OpenStreetMap/Photon fallback so the field is never a dead input. */
+.afc-address-results {
+  position: relative;
+  z-index: 30;
+  margin-top: var(--afc-space-2);
+  max-height: min(260px, 40dvh);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  border: 1px solid var(--afc-ink-50);
+  border-radius: var(--afc-radius-md);
+  background: var(--afc-paper-0);
+  box-shadow: 0 12px 28px rgba(9, 11, 25, 0.12);
+}
+.afc-address-results button {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 10px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--afc-ink-50);
+  background: transparent;
+  color: var(--afc-ink-900);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.afc-address-results button:last-child { border-bottom: 0; }
+.afc-address-results button:hover,
+.afc-address-results button:focus-visible {
+  background: var(--afc-paper-100);
+  outline: none;
+}
+.afc-address-results__meta {
+  display: block;
+  margin-top: 2px;
+  color: var(--afc-ink-400);
+  font-size: var(--afc-text-xs);
+}
+
+
+/* Places API (New) widget. The web component owns its inner input; the
+   wrapper only needs to occupy the field width. */
+.afc-google-address { margin-top: var(--afc-space-2); }
+.afc-google-address gmp-place-autocomplete,
+.afc-google-address .gmp-place-autocomplete {
+  width: 100%;
+  display: block;
+}
+
+
+/* Public multi-day schedule tabs (AFC-1361). */
+.afc-schedule { margin-top: var(--afc-space-5); }
+.afc-schedule__tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 4px;
+  border: 1px solid var(--afc-ink-50);
+  border-radius: var(--afc-radius-lg);
+  background: var(--afc-paper-0);
+}
+.afc-schedule__tab {
+  flex: 0 0 auto;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: var(--afc-radius-md);
+  background: transparent;
+  color: var(--afc-ink-400);
+  font: inherit;
+  font-size: var(--afc-text-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.afc-schedule__tab.is-active,
+.afc-schedule__tab:focus-visible {
+  background: var(--afc-blue-600);
+  color: #ffffff;
+  font-weight: 600;
+}
+.afc-schedule__days { margin-top: var(--afc-space-4); }
+.afc-schedule__list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.afc-schedule__item {
+  display: flex;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--afc-ink-50);
+  border-radius: var(--afc-radius-md);
+  background: var(--afc-paper-0);
+}
+.afc-schedule__time {
+  flex: 0 0 92px;
+  color: var(--afc-ink-400);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--afc-text-xs);
+}
+.afc-schedule__title { margin: 0; font-weight: 600; color: var(--afc-ink-900); }
+.afc-schedule__meta { margin: 2px 0 0; color: var(--afc-ink-400); font-size: var(--afc-text-xs); }
+@media (max-width: 640px) {
+  .afc-schedule__item { flex-direction: column; gap: 4px; }
+  .afc-schedule__time { flex: none; }
+}
+.afc-schedule__venues { display: flex; flex-wrap: wrap; gap: 6px; margin: var(--afc-space-3) 0 var(--afc-space-2); }
+.afc-schedule__chip {
+  padding: 6px 12px;
+  border: 1px solid var(--afc-ink-50);
+  border-radius: 999px;
+  background: var(--afc-paper-0);
+  color: var(--afc-ink-400);
+  font: inherit;
+  font-size: var(--afc-text-xs);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.afc-schedule__chip.is-active,
+.afc-schedule__chip:focus-visible {
+  background: var(--afc-blue-600);
+  border-color: var(--afc-blue-600);
+  color: #ffffff;
+  font-weight: 600;
+}
+.afc-schedule__slots { display: grid; gap: 12px; }
+.afc-schedule__slot { margin: 0; padding: 0; }
+.afc-schedule__parallel {
+  margin: 0 0 6px;
+  color: var(--afc-ink-400);
+  font-size: var(--afc-text-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.afc-schedule__list--parallel { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+@media (max-width: 640px) {
+  .afc-schedule__list--parallel { grid-template-columns: 1fr; }
 }
