@@ -230,61 +230,113 @@ def send_email(env: dict[str, str], to: str, branch_name: str, service_date: dat
         return False, f"email failed: {type(exc).__name__}"
 
 
+def first_value(*values):
+    for value in values:
+        if value:
+            return value
+    return ""
+
+
+def recipient_for(row: dict) -> tuple[str, str]:
+    phone = digits(row.get("pastor_phone") or row.get("branch_phone"))
+    to = first_value(
+        row.get("pastor_email"), row.get("branch_email"), row.get("contact_email")
+    )
+    return phone, to
+
+
+def record_sent(value: str, code: str) -> None:
+    psql(
+        "update branch_attendance_codes set sent_at = now(), sent_to = %s "
+        "where code_hash = %s"
+        % (sql_quote(value), sql_quote(hashlib.sha256(code.encode()).hexdigest()))
+    )
+
+
+def try_whatsapp(env: dict[str, str], phone: str, row: dict, service_date: date,
+                 purpose: str, can_whatsapp: bool, template: dict) -> tuple[bool, str]:
+    if not (can_whatsapp and phone):
+        return False, ""
+    code = issue_code(row["id"], service_date, purpose)
+    first_name = first_value(
+        row.get("pastor_first"), row.get("contact_first"), "Pastor"
+    )
+    ok, detail = send_whatsapp(
+        env, phone, first_name, row["name"], service_date, code, template
+    )
+    if ok:
+        record_sent(phone, code)
+    return ok, detail
+
+
+def try_email(env: dict[str, str], to: str, row: dict, service_date: date,
+              purpose: str) -> tuple[bool, str]:
+    if not to:
+        return False, "no email recipient"
+    code = issue_code(row["id"], service_date, purpose)
+    ok, detail = send_email(env, to, row["name"], service_date, code)
+    if ok:
+        record_sent(to, code)
+    return ok, detail
+
+
+def whatsapp_ready(template: dict | None) -> bool:
+    return bool(template and template.get("approval_status") == "approved"
+                and template.get("provider_template_id") and template.get("active"))
+
+
+def select_targets(rows: list[dict], purpose: str) -> list[dict]:
+    if purpose == "invite":
+        return rows
+    return [row for row in rows if not row.get("submitted_service")]
+
+
+def print_summary(service_date: date, purpose: str, rows: list[dict],
+                  targets: list[dict], can_whatsapp: bool) -> None:
+    summary = {
+        "branches": len(rows),
+        "missing": len(rows) - len(targets),
+        "targets": len(targets),
+        "whatsapp_template": "approved" if can_whatsapp else "pending",
+    }
+    print(f"{purpose} {service_date}: branches={summary['branches']} "
+          f"missing={summary['missing']} targets={summary['targets']} "
+          f"whatsapp_template={summary['whatsapp_template']}")
+
+
+def deliver_row(env: dict[str, str], row: dict, service_date: date, purpose: str,
+                can_whatsapp: bool, template: dict | None) -> str:
+    phone, to = recipient_for(row)
+    if not phone and not to:
+        print(f"  skip {row['name']}: no phone or email")
+        return "skipped"
+    ok, detail = try_whatsapp(
+        env, phone, row, service_date, purpose, can_whatsapp, template or {}
+    )
+    if ok:
+        return "sent"
+    mail_ok, mail_detail = try_email(env, to, row, service_date, purpose)
+    if mail_ok:
+        return "emailed"
+    print(f"  skip {row['name']}: whatsapp={detail or 'off'} email={mail_detail}")
+    return "skipped"
+
+
 def run(service_date: date, purpose: str, check: bool) -> int:
     env = load_env()
     template = template_row()
-    can_whatsapp = bool(template and template.get("approval_status") == "approved"
-                        and template.get("provider_template_id") and template.get("active"))
+    can_whatsapp = whatsapp_ready(template)
     rows = branches_for(service_date)
-    missing = [row for row in rows if not row.get("submitted_service")]
-    targets = rows if purpose == "invite" else missing
-    print(f"{purpose} {service_date}: branches={len(rows)} missing={len(missing)} "
-          f"targets={len(targets)} whatsapp_template={'approved' if can_whatsapp else 'pending'}")
+    targets = select_targets(rows, purpose)
+    print_summary(service_date, purpose, rows, targets, can_whatsapp)
     if check:
         return 0
 
-    sent = emailed = skipped = 0
+    counts = {"sent": 0, "emailed": 0, "skipped": 0}
     for row in targets:
-        phone = digits(row.get("pastor_phone") or row.get("branch_phone"))
-        to = (row.get("pastor_email") or row.get("branch_email")
-              or row.get("contact_email") or "")
-        if not phone and not to:
-            skipped += 1
-            print(f"  skip {row['name']}: no phone or email")
-            continue
-        code = issue_code(row["id"], service_date, purpose)
-        ok = False
-        detail = ""
-        if can_whatsapp and phone:
-            ok, detail = send_whatsapp(
-                env, phone,
-                row.get("pastor_first") or row.get("contact_first") or "Pastor",
-                row["name"], service_date, code, template or {},
-            )
-        if ok:
-            sent += 1
-            psql(
-                "update branch_attendance_codes set sent_at = now(), sent_to = %s "
-                "where code_hash = %s"
-                % (sql_quote(phone), sql_quote(hashlib.sha256(code.encode()).hexdigest()))
-            )
-            continue
-        # WhatsApp is not usable yet (template pending or no phone): the church
-        # office still gets the reminder by email so the Sunday is not lost.
-        # Fall back to the active branch contact whose phone matches the
-        # branch phone when no pastor/branch email is configured.
-        mail_ok, mail_detail = send_email(env, to, row["name"], service_date, code)
-        if mail_ok:
-            emailed += 1
-            psql(
-                "update branch_attendance_codes set sent_at = now(), sent_to = %s "
-                "where code_hash = %s"
-                % (sql_quote(to), sql_quote(hashlib.sha256(code.encode()).hexdigest()))
-            )
-        else:
-            skipped += 1
-            print(f"  skip {row['name']}: whatsapp={detail or 'off'} email={mail_detail}")
-    print(f"done: whatsapp={sent} email={emailed} skipped={skipped}")
+        outcome = deliver_row(env, row, service_date, purpose, can_whatsapp, template)
+        counts[outcome] += 1
+    print(f"done: whatsapp={counts['sent']} email={counts['emailed']} skipped={counts['skipped']}")
     return 0
 
 

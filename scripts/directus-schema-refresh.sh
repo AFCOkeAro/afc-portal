@@ -27,20 +27,36 @@ PASSWORD="$(sed -n 's/^DIRECTUS_ADMIN_PASSWORD=//p' "$ENV_FILE" | head -1)"
 }
 IP="$(docker inspect "$CONTAINER" --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' 2>/dev/null | tr -d '[:space:]')"
 [ -n "$IP" ] || { echo "cannot resolve $CONTAINER" >&2; exit 1; }
+if ! [[ "$IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+  echo "container $CONTAINER has an unexpected network address" >&2
+  exit 1
+fi
+IFS=. read -r -a IP_OCTETS <<< "$IP"
+for octet in "${IP_OCTETS[@]}"; do
+  if (( 10#$octet > 255 )); then
+    echo "container $CONTAINER has an invalid network address" >&2
+    exit 1
+  fi
+done
+DIRECTUS_URL="http://${IP}:8055"
+LOGIN_URL="${DIRECTUS_URL}/auth/login"
+CACHE_URL="${DIRECTUS_URL}/utils/cache/clear?system"
 
 for attempt in 1 2 3 4 5; do
-  TOKEN="$(curl -fsS --max-time 15 -X POST "http://$IP:8055/auth/login" \
+  # skylos: ignore-start SKY-D216 DIRECTUS_URL uses an IPv4 address validated from docker inspect on the directus container
+  RESPONSE="$(curl -fsS --max-time 15 -X POST "$LOGIN_URL" \
     -H 'content-type: application/json' \
-    -d "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}" 2>/dev/null \
-    | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')" || TOKEN=""
+    -d "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}" 2>/dev/null || true)"
+  TOKEN="$(printf '%s' "$RESPONSE" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')"
   if [ -n "$TOKEN" ]; then
     if curl -fsS --max-time 30 -X POST \
       -H "Authorization: Bearer $TOKEN" \
-      "http://$IP:8055/utils/cache/clear?system" >/dev/null 2>&1; then
+      "$CACHE_URL" >/dev/null 2>&1; then
       echo "Directus schema cache cleared on $CONTAINER"
       exit 0
     fi
   fi
+  # skylos: ignore-end
   sleep $((attempt * 5))
 done
 

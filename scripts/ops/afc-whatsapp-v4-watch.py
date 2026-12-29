@@ -25,7 +25,7 @@ from pathlib import Path
 ENV_PATH = "/opt/afc-production-spec/services/directus/.env"
 STATE_DIR = Path("/var/lib/afc-whatsapp-v4")
 STATE_PATH = STATE_DIR / "state.json"
-TEMPLATE_KEY = "ticket_confirmation_wa_v4"
+TEMPLATE_NAME = "ticket_confirmation_wa_v4"
 TEST_PHONE = "2347015124113"          # board operator, E.164 digits
 ALERT_EMAIL = "tobsowo@gmail.com"
 QR_URL = "https://afc.afcokearo.org/api/tickets/qr/V4TEST"
@@ -51,7 +51,7 @@ def template_row() -> dict[str, str] | None:
         "'active',active,"
         "'variables',variables,"
         "'buttons',buttons"
-        f")::text from message_templates where key='{TEMPLATE_KEY}'"
+        f")::text from message_templates where key='{TEMPLATE_NAME}'"
     )
     out = subprocess.run(
         ["docker", "exec", "afc-production-postgres-1", "psql", "-U", "afc_portal",
@@ -171,6 +171,71 @@ def send_test(env: dict[str, str], row: dict) -> tuple[bool, str]:
         return False, f"request failed: {type(exc).__name__}"
 
 
+def alert_missing_provider(state: dict, stamp: str, check_only: bool) -> int:
+    if state.get("approved_alerted"):
+        return 0
+    if check_only:
+        print("approved without a provider id; would alert the board")
+        return 0
+    env = load_env()
+    mail = send_email(
+        env,
+        "WhatsApp v4 approved — provider template id is missing",
+        "Meta reports ticket_confirmation_wa_v4 as approved, but the local row has "
+        "no provider_template_id, so the test ticket cannot be sent. Copy the "
+        "approved template name into the row, then delete "
+        "/var/lib/afc-whatsapp-v4/state.json to arm the test send.\n",
+    )
+    state["approved_alerted"] = True
+    state["last_attempt"] = stamp
+    save_state(state)
+    print(f"{stamp} approved without provider id; alert {mail}")
+    return 0
+
+
+def build_test_body(ok: bool, attempts: int, provider: str, status: str, result: str) -> str:
+    if ok:
+        tail = (
+            "The test message was accepted by Meta. Check the phone, then switch "
+            "WHATSAPP_TEMPLATE_NAME_TICKET and deploy the v4 sender.\n"
+        )
+    else:
+        tail = (
+            "Meta rejected the test. Confirm the approved template's header/button "
+            "shape, correct the row, then delete /var/lib/afc-whatsapp-v4/state.json "
+            "to retry.\n"
+        )
+    return (
+        f"Template: {TEMPLATE_NAME}\n"
+        f"Provider name: {provider}\n"
+        f"Status: {status}\n"
+        f"Test recipient: {TEST_PHONE}\n"
+        f"Result: {result}\n\n" + tail
+    )
+
+
+def run_test(row: dict, state: dict, stamp: str) -> int:
+    env = load_env()
+    ok, result = send_test(env, row)
+    attempts = int(state.get("attempts", 0)) + 1
+    state.update({"attempts": attempts, "last_result": result, "last_attempt": stamp})
+    if ok or attempts >= MAX_SEND_ATTEMPTS:
+        state["alerted"] = True
+    save_state(state)
+    subject = (
+        "WhatsApp v4 approved — test ticket sent"
+        if ok
+        else f"WhatsApp v4 approved — test ticket FAILED (attempt {attempts})"
+    )
+    body = build_test_body(
+        ok, attempts, str(row.get("provider_template_id") or ""),
+        str(row.get("approval_status") or ""), result,
+    )
+    mail = send_email(env, subject, body)
+    print(f"{stamp} {subject}; {result}; {mail}")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true", help="report state without sending")
@@ -186,69 +251,16 @@ def main() -> int:
     status = str(row.get("approval_status") or "")
     provider = str(row.get("provider_template_id") or "")
     print(f"{stamp} status={status} provider={provider or '<none>'} active={row.get('active')}")
-
     if status != "approved":
         return 0
     if not provider:
-        # Approved but the operator has not stamped the provider template name
-        # yet. Alert once so the gap does not sit silently, but do not attempt
-        # a send that cannot name a template.
-        if state.get("approved_alerted"):
-            return 0
-        if args.check:
-            print("approved without a provider id; would alert the board")
-            return 0
-        env = load_env()
-        mail = send_email(
-            env,
-            "WhatsApp v4 approved — provider template id is missing",
-            "Meta reports ticket_confirmation_wa_v4 as approved, but the local row has "
-            "no provider_template_id, so the test ticket cannot be sent. Copy the "
-            "approved template name into the row, then delete "
-            "/var/lib/afc-whatsapp-v4/state.json to arm the test send.\n",
-        )
-        state["approved_alerted"] = True
-        state["last_attempt"] = stamp
-        save_state(state)
-        print(f"{stamp} approved without provider id; alert {mail}")
-        return 0
+        return alert_missing_provider(state, stamp, args.check)
     if state.get("alerted"):
         return 0
     if args.check:
         print("approved and not yet alerted; would send the v4 test now")
         return 0
-
-    env = load_env()
-    ok, result = send_test(env, row)
-    attempts = int(state.get("attempts", 0)) + 1
-    state.update({"attempts": attempts, "last_result": result, "last_attempt": stamp})
-    if ok or attempts >= MAX_SEND_ATTEMPTS:
-        state["alerted"] = True
-    save_state(state)
-
-    subject = (
-        "WhatsApp v4 approved — test ticket sent"
-        if ok
-        else f"WhatsApp v4 approved — test ticket FAILED (attempt {attempts})"
-    )
-    body = (
-        f"Template: {TEMPLATE_KEY}\n"
-        f"Provider name: {provider}\n"
-        f"Status: {status}\n"
-        f"Test recipient: {TEST_PHONE}\n"
-        f"Result: {result}\n\n"
-        + (
-            "The test message was accepted by Meta. Check the phone, then switch "
-            "WHATSAPP_TEMPLATE_NAME_TICKET and deploy the v4 sender.\n"
-            if ok
-            else "Meta rejected the test. Confirm the approved template's header/button "
-            "shape, correct the row, then delete /var/lib/afc-whatsapp-v4/state.json "
-            "to retry.\n"
-        )
-    )
-    mail = send_email(env, subject, body)
-    print(f"{stamp} {subject}; {result}; {mail}")
-    return 0
+    return run_test(row, state, stamp)
 
 
 if __name__ == "__main__":

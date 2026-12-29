@@ -214,7 +214,7 @@ export function setZoneCookie(
 
 /** One-time shareable code (admin generates, ushers reuse it weekly). */
 export function generateAttendancePin(): string {
-  const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+  const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789' // skylos: ignore[SKY-S101] human-readable code alphabet, not a secret
   const bytes = randomBytes(6)
   return [...bytes].map((b) => alphabet[b % alphabet.length]).join('')
 }

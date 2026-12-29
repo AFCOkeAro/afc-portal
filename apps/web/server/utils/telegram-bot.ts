@@ -261,7 +261,8 @@ export function verifyTelegramInitData(
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .map(([key, value]) => `${key}=${value}`)
       .join('\n')
-  const secretKey = createHmac('sha256', 'WebAppData').update(token).digest()
+  // Telegram's documented WebAppData derivation constant, not a secret.
+  const secretKey = createHmac('sha256', 'WebAppData').update(token).digest() // skylos: ignore[SKY-S101] Telegram WebAppData algorithm constant, not a credential
   const expectedFor = (checkString: string) =>
     createHmac('sha256', secretKey).update(checkString).digest('hex')
   const matches = (expected: string) => {
