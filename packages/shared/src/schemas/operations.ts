@@ -474,11 +474,23 @@ export type ResourceDecision = z.infer<typeof resourceDecisionSchema>
 export const FEEDBACK_QUESTION_TYPES = [
   'text',
   'textarea',
+  'number',
+  'date',
+  'email',
+  'phone',
+  'url',
   'radio',
   'checkbox',
+  'select',
   'stars',
   'branch',
 ] as const
+
+export const FEEDBACK_QUESTION_OPTION_TYPES = ['radio', 'checkbox', 'select'] as const
+
+export function feedbackQuestionTypeHasOptions(type: string): boolean {
+  return (FEEDBACK_QUESTION_OPTION_TYPES as readonly string[]).includes(type)
+}
 
 export type FeedbackQuestionType = (typeof FEEDBACK_QUESTION_TYPES)[number]
 
@@ -486,8 +498,10 @@ export const feedbackQuestionSchema = z.object({
   key: z.string().trim().min(1).max(60),
   label: z.string().trim().min(1).max(200),
   type: z.enum(FEEDBACK_QUESTION_TYPES),
-  options: z.array(z.string().trim().min(1).max(120)).max(12).optional(),
+  options: z.array(z.string().trim().min(1).max(120)).max(20).optional(),
   required: z.boolean().default(false),
+  /** Let the responder add a free-text note beside their answer. */
+  allow_note: z.boolean().optional(),
 })
 
 export type FeedbackQuestion = z.infer<typeof feedbackQuestionSchema>

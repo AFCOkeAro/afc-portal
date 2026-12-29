@@ -21,6 +21,8 @@ interface SessionRow {
   young_people_service?: boolean | null
   preacher_name?: string | null
   sermon_topic?: string | null
+  lesson_number?: string | null
+  lesson_title?: string | null
 }
 
 interface CountRow {
@@ -43,6 +45,8 @@ const SESSION_FIELDS = [
   'young_people_service',
   'preacher_name',
   'sermon_topic',
+  'lesson_number',
+  'lesson_title',
   'headcount_total',
   'headcount_men',
   'headcount_women',
@@ -197,6 +201,39 @@ export async function loadTeacherConferenceMarker(
   } catch {
     return empty
   }
+}
+
+function buildSheetCountRows(
+  counts: CountRow[] | undefined,
+  labelFor: (category: string, other: string | null) => string,
+) {
+  const rowsMap = new Map<
+    string,
+    {
+      category: string
+      label: string
+      male: number | null
+      female: number | null
+      total: number | null
+    }
+  >()
+  for (const c of counts ?? []) {
+    const key = `${c.category}|${c.category_other_label ?? ''}`
+    const row = rowsMap.get(key) ?? {
+      category: c.category,
+      label: labelFor(c.category, c.category_other_label),
+      male: null,
+      female: null,
+      total: null,
+    }
+    if (c.sex === 'male') row.male = c.count
+    else if (c.sex === 'female') row.female = c.count
+    else row.total = c.count
+    rowsMap.set(key, row)
+  }
+  return [...rowsMap.values()].filter(
+    (r) => (r.male ?? 0) + (r.female ?? 0) + (r.total ?? 0) > 0,
+  )
 }
 
 /** Assemble one sheet: sessions + counts regrouped into form rows. */
@@ -386,34 +423,7 @@ export async function assembleWeeklySheet(
   }
 
   const services = sessionRows.map((session) => {
-    const rowsMap = new Map<
-      string,
-      {
-        category: string
-        label: string
-        male: number | null
-        female: number | null
-        total: number | null
-      }
-    >()
-    for (const c of countsBySession.get(session.id) ?? []) {
-      const key = `${c.category}|${c.category_other_label ?? ''}`
-      const row = rowsMap.get(key) ?? {
-        category: c.category,
-        label: labelFor(c.category, c.category_other_label),
-        male: null,
-        female: null,
-        total: null,
-      }
-      if (c.sex === 'male') row.male = c.count
-      else if (c.sex === 'female') row.female = c.count
-      else row.total = c.count
-      rowsMap.set(key, row)
-    }
-    // Zeroed rows are removals from a re-save, not entered figures.
-    const visibleRows = [...rowsMap.values()].filter(
-      (r) => (r.male ?? 0) + (r.female ?? 0) + (r.total ?? 0) > 0,
-    )
+    const visibleRows = buildSheetCountRows(countsBySession.get(session.id), labelFor)
     return {
       centre_id: (session as SessionRow & { bsc?: string | null }).bsc ?? null,
       centre_label:
@@ -432,6 +442,8 @@ export async function assembleWeeklySheet(
       young_people_service: session.young_people_service === true,
       preacher_name: session.preacher_name ?? null,
       sermon_topic: session.sermon_topic ?? null,
+      lesson_number: session.lesson_number ?? null,
+      lesson_title: session.lesson_title ?? null,
       special_note: session.special_note,
       rows: visibleRows,
     }

@@ -264,6 +264,9 @@ export const attendanceSheetServiceSchema = z.object({
   /** Preacher/minister name and sermon topic for Devotional/Revival services. */
   preacher_name: z.string().trim().max(200).nullable().optional(),
   sermon_topic: z.string().trim().max(500).nullable().optional(),
+  /** Sunday School lesson number and title for Adult/Elementary/Afternoon Sunday School. */
+  lesson_number: z.string().trim().max(60).nullable().optional(),
+  lesson_title: z.string().trim().max(300).nullable().optional(),
   rows: z.array(attendanceSheetRowSchema).max(200).default([]),
 })
 

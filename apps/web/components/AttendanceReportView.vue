@@ -133,6 +133,126 @@ const summaryTotals = computed(() => {
     average: rows.reduce((sum, row) => sum + row.average, 0),
   }
 })
+type SummaryRow = AttendanceReport['summaries'][number]
+type BreakdownRow = AttendanceReport['rows'][number]
+
+const summaryColumns: TableColumnDef<SummaryRow>[] = [
+  { key: 'group', label: 'Branch / Zone', value: (row) => groupLabel(row) },
+  { key: 'zone', label: 'Zone', value: (row) => row.zone_name ?? '' },
+  { key: 'sessions', label: 'Recorded dates', value: (row) => row.sessions },
+  { key: 'male', label: 'Male', value: (row) => row.male },
+  { key: 'female', label: 'Female', value: (row) => row.female },
+  { key: 'total', label: 'Total (sum)', value: (row) => row.total },
+  { key: 'average', label: 'Average', value: (row) => row.average },
+]
+const { visibleKeys: summaryVisibleKeys, isVisible: summaryColumnVisible } =
+  useColumnVisibility('attendance-report-summary', summaryColumns)
+const summarySortKey = ref<string | null>(null)
+const summarySortDir = ref<'asc' | 'desc'>('asc')
+function toggleSummarySort(key: string): void {
+  if (summarySortKey.value === key) {
+    summarySortDir.value = summarySortDir.value === 'asc' ? 'desc' : 'asc'
+  } else {
+    summarySortKey.value = key
+    summarySortDir.value = 'asc'
+  }
+}
+function summarySortValue(row: SummaryRow, key: string): string | number {
+  switch (key) {
+    case 'group':
+      return groupLabel(row)
+    case 'zone':
+      return row.zone_name ?? ''
+    case 'sessions':
+      return row.sessions
+    case 'male':
+      return row.male
+    case 'female':
+      return row.female
+    case 'total':
+      return row.total
+    default:
+      return row.average
+  }
+}
+const sortedSummaries = computed<SummaryRow[]>(() => {
+  const rows = [...(data.value?.summaries ?? [])]
+  const key = summarySortKey.value
+  if (!key) return rows
+  const dir = summarySortDir.value === 'asc' ? 1 : -1
+  return rows.sort((a, b) => {
+    const av = summarySortValue(a, key)
+    const bv = summarySortValue(b, key)
+    if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * dir
+    return String(av).localeCompare(String(bv)) * dir
+  })
+})
+const summaryGroupColspan = computed(() =>
+  Math.max(
+    1,
+    Number(summaryColumnVisible('group')) + Number(summaryColumnVisible('zone')),
+  ),
+)
+
+const breakdownColumns: TableColumnDef<BreakdownRow>[] = [
+  { key: 'group', label: 'Branch / Zone', value: (row) => groupLabel(row) },
+  { key: 'service', label: 'Service', value: (row) => row.service.replace(/_/g, ' ') },
+  { key: 'date', label: 'Date', value: (row) => row.date },
+  { key: 'category', label: 'Category', value: (row) => row.category.replace(/_/g, ' ') },
+  { key: 'male', label: 'Male', value: (row) => row.male },
+  { key: 'female', label: 'Female', value: (row) => row.female },
+  { key: 'total', label: 'Total', value: (row) => row.total },
+]
+const { visibleKeys: breakdownVisibleKeys, isVisible: breakdownColumnVisible } =
+  useColumnVisibility('attendance-report-breakdown', breakdownColumns)
+const breakdownSortKey = ref<string | null>(null)
+const breakdownSortDir = ref<'asc' | 'desc'>('asc')
+function toggleBreakdownSort(key: string): void {
+  if (breakdownSortKey.value === key) {
+    breakdownSortDir.value = breakdownSortDir.value === 'asc' ? 'desc' : 'asc'
+  } else {
+    breakdownSortKey.value = key
+    breakdownSortDir.value = 'asc'
+  }
+}
+function breakdownSortValue(row: BreakdownRow, key: string): string | number {
+  switch (key) {
+    case 'group':
+      return groupLabel(row)
+    case 'service':
+      return row.service
+    case 'date':
+      return row.date
+    case 'category':
+      return row.category
+    case 'male':
+      return row.male
+    case 'female':
+      return row.female
+    default:
+      return row.total
+  }
+}
+const sortedBreakdownRows = computed<BreakdownRow[]>(() => {
+  const rows = [...(data.value?.rows ?? [])]
+  const key = breakdownSortKey.value
+  if (!key) return rows
+  const dir = breakdownSortDir.value === 'asc' ? 1 : -1
+  return rows.sort((a, b) => {
+    const av = breakdownSortValue(a, key)
+    const bv = breakdownSortValue(b, key)
+    if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * dir
+    return String(av).localeCompare(String(bv)) * dir
+  })
+})
+const breakdownLeadColspan = computed(() =>
+  Math.max(
+    1,
+    ['group', 'service', 'date', 'category'].filter((key) => breakdownColumnVisible(key))
+      .length,
+  ),
+)
+
 function weeklyPrintUrl(): string {
   const params = new URLSearchParams()
   if (pageScope.value.branch) params.set('branch', pageScope.value.branch)
@@ -174,7 +294,10 @@ function applySummary(): void {
   year.value = 'all'
 }
 
-function groupLabel(row: AttendanceReport['rows'][number]): string {
+function groupLabel(row: {
+  zone_name?: string | null
+  branch_name?: string | null
+}): string {
   return groupBy.value === 'zone'
     ? (row.zone_name ?? 'Unassigned')
     : (row.branch_name ?? 'Unassigned')
@@ -337,9 +460,15 @@ function groupLabel(row: AttendanceReport['rows'][number]): string {
                   {{ data.filters.period === 'weekly' ? 'weeks' : 'dates' }}.
                 </p>
               </div>
-              <UBadge color="neutral" variant="subtle">
-                {{ data.filters.period }}
-              </UBadge>
+              <div class="flex flex-wrap items-center gap-2">
+                <ColumnVisibilityMenu
+                  v-model="summaryVisibleKeys"
+                  :columns="summaryColumns"
+                />
+                <UBadge color="neutral" variant="subtle">
+                  {{ data.filters.period }}
+                </UBadge>
+              </div>
             </div>
           </template>
           <div class="overflow-x-auto">
@@ -350,56 +479,140 @@ function groupLabel(row: AttendanceReport['rows'][number]): string {
                 <tr
                   class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
                 >
-                  <th class="px-3 py-2 font-medium">Branch</th>
-                  <th class="px-3 py-2 font-medium">Zone</th>
-                  <th class="px-3 py-2 text-right font-medium">Recorded dates</th>
-                  <th class="px-3 py-2 text-right font-medium">Male</th>
-                  <th class="px-3 py-2 text-right font-medium">Female</th>
-                  <th class="px-3 py-2 text-right font-medium">Total (sum)</th>
-                  <th class="px-3 py-2 text-right font-medium">Average</th>
+                  <SortableTh
+                    v-if="summaryColumnVisible('group')"
+                    :label="groupBy === 'zone' ? 'Zone' : 'Branch'"
+                    column-key="group"
+                    :sort-key="summarySortKey"
+                    :sort-dir="summarySortDir"
+                    @sort="toggleSummarySort"
+                  />
+                  <SortableTh
+                    v-if="summaryColumnVisible('zone')"
+                    label="Zone"
+                    column-key="zone"
+                    :sort-key="summarySortKey"
+                    :sort-dir="summarySortDir"
+                    @sort="toggleSummarySort"
+                  />
+                  <SortableTh
+                    v-if="summaryColumnVisible('sessions')"
+                    label="Recorded dates"
+                    column-key="sessions"
+                    :sort-key="summarySortKey"
+                    :sort-dir="summarySortDir"
+                    @sort="toggleSummarySort"
+                  />
+                  <SortableTh
+                    v-if="summaryColumnVisible('male')"
+                    label="Male"
+                    column-key="male"
+                    :sort-key="summarySortKey"
+                    :sort-dir="summarySortDir"
+                    @sort="toggleSummarySort"
+                  />
+                  <SortableTh
+                    v-if="summaryColumnVisible('female')"
+                    label="Female"
+                    column-key="female"
+                    :sort-key="summarySortKey"
+                    :sort-dir="summarySortDir"
+                    @sort="toggleSummarySort"
+                  />
+                  <SortableTh
+                    v-if="summaryColumnVisible('total')"
+                    label="Total (sum)"
+                    column-key="total"
+                    :sort-key="summarySortKey"
+                    :sort-dir="summarySortDir"
+                    @sort="toggleSummarySort"
+                  />
+                  <SortableTh
+                    v-if="summaryColumnVisible('average')"
+                    label="Average"
+                    column-key="average"
+                    :sort-key="summarySortKey"
+                    :sort-dir="summarySortDir"
+                    @sort="toggleSummarySort"
+                  />
                 </tr>
               </thead>
               <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                <tr v-for="row in data.summaries" :key="`summary-${row.branch}`">
-                  <td class="px-3 py-2 font-medium">{{ row.branch_name }}</td>
-                  <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
+                <tr v-for="row in sortedSummaries" :key="`summary-${row.branch}`">
+                  <td v-if="summaryColumnVisible('group')" class="px-3 py-2 font-medium">
+                    {{ row.branch_name }}
+                  </td>
+                  <td
+                    v-if="summaryColumnVisible('zone')"
+                    class="px-3 py-2 text-gray-600 dark:text-gray-300"
+                  >
                     {{ row.zone_name || '—' }}
                   </td>
-                  <td class="px-3 py-2 text-right tabular-nums">
+                  <td
+                    v-if="summaryColumnVisible('sessions')"
+                    class="px-3 py-2 text-right tabular-nums"
+                  >
                     {{ formatInt(row.sessions) }}
                   </td>
-                  <td class="px-3 py-2 text-right tabular-nums">
+                  <td
+                    v-if="summaryColumnVisible('male')"
+                    class="px-3 py-2 text-right tabular-nums"
+                  >
                     {{ formatInt(row.male) }}
                   </td>
-                  <td class="px-3 py-2 text-right tabular-nums">
+                  <td
+                    v-if="summaryColumnVisible('female')"
+                    class="px-3 py-2 text-right tabular-nums"
+                  >
                     {{ formatInt(row.female) }}
                   </td>
-                  <td class="px-3 py-2 text-right font-semibold tabular-nums">
+                  <td
+                    v-if="summaryColumnVisible('total')"
+                    class="px-3 py-2 text-right font-semibold tabular-nums"
+                  >
                     {{ formatInt(row.total) }}
                   </td>
-                  <td class="px-3 py-2 text-right font-semibold tabular-nums">
+                  <td
+                    v-if="summaryColumnVisible('average')"
+                    class="px-3 py-2 text-right font-semibold tabular-nums"
+                  >
                     {{ formatInt(row.average) }}
                   </td>
                 </tr>
               </tbody>
               <tfoot>
                 <tr class="border-t border-gray-200 font-semibold dark:border-gray-700">
-                  <td class="px-3 py-2" colspan="2">
+                  <td class="px-3 py-2" :colspan="summaryGroupColspan">
                     Total ({{ summaryTotals.branches }} branches)
                   </td>
-                  <td class="px-3 py-2 text-right tabular-nums">
+                  <td
+                    v-if="summaryColumnVisible('sessions')"
+                    class="px-3 py-2 text-right tabular-nums"
+                  >
                     {{ formatInt(summaryTotals.sessions) }}
                   </td>
-                  <td class="px-3 py-2 text-right tabular-nums">
+                  <td
+                    v-if="summaryColumnVisible('male')"
+                    class="px-3 py-2 text-right tabular-nums"
+                  >
                     {{ formatInt(summaryTotals.male) }}
                   </td>
-                  <td class="px-3 py-2 text-right tabular-nums">
+                  <td
+                    v-if="summaryColumnVisible('female')"
+                    class="px-3 py-2 text-right tabular-nums"
+                  >
                     {{ formatInt(summaryTotals.female) }}
                   </td>
-                  <td class="px-3 py-2 text-right tabular-nums">
+                  <td
+                    v-if="summaryColumnVisible('total')"
+                    class="px-3 py-2 text-right tabular-nums"
+                  >
                     {{ formatInt(summaryTotals.total) }}
                   </td>
-                  <td class="px-3 py-2 text-right tabular-nums">
+                  <td
+                    v-if="summaryColumnVisible('average')"
+                    class="px-3 py-2 text-right tabular-nums"
+                  >
                     {{ formatInt(summaryTotals.average) }}
                   </td>
                 </tr>
@@ -430,14 +643,20 @@ function groupLabel(row: AttendanceReport['rows'][number]): string {
               @click="applySummary"
             />
           </div>
-          <UButton
-            color="neutral"
-            variant="ghost"
-            size="xs"
-            icon="i-lucide-refresh-cw"
-            label="Refresh"
-            @click="refresh()"
-          />
+          <div class="flex items-center gap-2">
+            <ColumnVisibilityMenu
+              v-model="breakdownVisibleKeys"
+              :columns="breakdownColumns"
+            />
+            <UButton
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              icon="i-lucide-refresh-cw"
+              label="Refresh"
+              @click="refresh()"
+            />
+          </div>
         </div>
 
         <EmptyState
@@ -453,45 +672,122 @@ function groupLabel(row: AttendanceReport['rows'][number]): string {
               <tr
                 class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
               >
-                <th class="px-3 py-2 font-medium">
-                  {{ groupBy === 'zone' ? 'Zone' : 'Branch' }}
-                </th>
-                <th class="px-3 py-2 font-medium">Service</th>
-                <th class="px-3 py-2 font-medium">Date</th>
-                <th class="px-3 py-2 font-medium">Category</th>
-                <th class="px-3 py-2 font-medium">Male</th>
-                <th class="px-3 py-2 font-medium">Female</th>
-                <th class="px-3 py-2 font-medium">Total</th>
+                <SortableTh
+                  v-if="breakdownColumnVisible('group')"
+                  :label="groupBy === 'zone' ? 'Zone' : 'Branch'"
+                  column-key="group"
+                  :sort-key="breakdownSortKey"
+                  :sort-dir="breakdownSortDir"
+                  @sort="toggleBreakdownSort"
+                />
+                <SortableTh
+                  v-if="breakdownColumnVisible('service')"
+                  label="Service"
+                  column-key="service"
+                  :sort-key="breakdownSortKey"
+                  :sort-dir="breakdownSortDir"
+                  @sort="toggleBreakdownSort"
+                />
+                <SortableTh
+                  v-if="breakdownColumnVisible('date')"
+                  label="Date"
+                  column-key="date"
+                  :sort-key="breakdownSortKey"
+                  :sort-dir="breakdownSortDir"
+                  @sort="toggleBreakdownSort"
+                />
+                <SortableTh
+                  v-if="breakdownColumnVisible('category')"
+                  label="Category"
+                  column-key="category"
+                  :sort-key="breakdownSortKey"
+                  :sort-dir="breakdownSortDir"
+                  @sort="toggleBreakdownSort"
+                />
+                <SortableTh
+                  v-if="breakdownColumnVisible('male')"
+                  label="Male"
+                  column-key="male"
+                  :sort-key="breakdownSortKey"
+                  :sort-dir="breakdownSortDir"
+                  @sort="toggleBreakdownSort"
+                />
+                <SortableTh
+                  v-if="breakdownColumnVisible('female')"
+                  label="Female"
+                  column-key="female"
+                  :sort-key="breakdownSortKey"
+                  :sort-dir="breakdownSortDir"
+                  @sort="toggleBreakdownSort"
+                />
+                <SortableTh
+                  v-if="breakdownColumnVisible('total')"
+                  label="Total"
+                  column-key="total"
+                  :sort-key="breakdownSortKey"
+                  :sort-dir="breakdownSortDir"
+                  @sort="toggleBreakdownSort"
+                />
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
               <tr
-                v-for="row in data.rows"
+                v-for="row in sortedBreakdownRows"
                 :key="`${row.branch ?? row.zone}-${row.service}-${row.date}-${row.category}`"
               >
-                <td class="px-3 py-3 font-medium">{{ groupLabel(row) }}</td>
-                <td class="px-3 py-3 capitalize">{{ row.service.replace(/_/g, ' ') }}</td>
-                <td class="px-3 py-3 tabular-nums">{{ row.date }}</td>
-                <td class="px-3 py-3 capitalize">
+                <td v-if="breakdownColumnVisible('group')" class="px-3 py-3 font-medium">
+                  {{ groupLabel(row) }}
+                </td>
+                <td v-if="breakdownColumnVisible('service')" class="px-3 py-3 capitalize">
+                  {{ row.service.replace(/_/g, ' ') }}
+                </td>
+                <td v-if="breakdownColumnVisible('date')" class="px-3 py-3 tabular-nums">
+                  {{ row.date }}
+                </td>
+                <td
+                  v-if="breakdownColumnVisible('category')"
+                  class="px-3 py-3 capitalize"
+                >
                   {{ row.category.replace(/_/g, ' ') }}
                 </td>
-                <td class="px-3 py-3 tabular-nums">{{ formatInt(row.male) }}</td>
-                <td class="px-3 py-3 tabular-nums">{{ formatInt(row.female) }}</td>
-                <td class="px-3 py-3 font-semibold tabular-nums">
+                <td v-if="breakdownColumnVisible('male')" class="px-3 py-3 tabular-nums">
+                  {{ formatInt(row.male) }}
+                </td>
+                <td
+                  v-if="breakdownColumnVisible('female')"
+                  class="px-3 py-3 tabular-nums"
+                >
+                  {{ formatInt(row.female) }}
+                </td>
+                <td
+                  v-if="breakdownColumnVisible('total')"
+                  class="px-3 py-3 font-semibold tabular-nums"
+                >
                   {{ formatInt(row.total) }}
                 </td>
               </tr>
             </tbody>
             <tfoot>
               <tr class="border-t border-gray-200 dark:border-gray-700">
-                <td class="px-3 py-3 font-semibold" colspan="4">Total</td>
-                <td class="px-3 py-3 font-semibold tabular-nums">
+                <td class="px-3 py-3 font-semibold" :colspan="breakdownLeadColspan">
+                  Total
+                </td>
+                <td
+                  v-if="breakdownColumnVisible('male')"
+                  class="px-3 py-3 font-semibold tabular-nums"
+                >
                   {{ formatInt(data.totals.male) }}
                 </td>
-                <td class="px-3 py-3 font-semibold tabular-nums">
+                <td
+                  v-if="breakdownColumnVisible('female')"
+                  class="px-3 py-3 font-semibold tabular-nums"
+                >
                   {{ formatInt(data.totals.female) }}
                 </td>
-                <td class="px-3 py-3 font-semibold tabular-nums">
+                <td
+                  v-if="breakdownColumnVisible('total')"
+                  class="px-3 py-3 font-semibold tabular-nums"
+                >
                   {{ formatInt(data.totals.total) }}
                 </td>
               </tr>

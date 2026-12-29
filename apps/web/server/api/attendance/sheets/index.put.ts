@@ -592,6 +592,8 @@ export default defineEventHandler(async (event) => {
           service.service_key === 'revival' && service.young_people_service === true,
         preacher_name: service.preacher_name ?? null,
         sermon_topic: service.sermon_topic ?? null,
+        lesson_number: service.lesson_number ?? null,
+        lesson_title: service.lesson_title ?? null,
         special_note: specialNote,
         public_visible: false,
         requires_checkout: false,
@@ -942,6 +944,27 @@ export default defineEventHandler(async (event) => {
               : 'Devotional'
         return `${label}: Preacher: ${service.preacher_name || '—'} · Topic: ${service.sermon_topic || '—'}`
       })
+    const lessonLines = form.services
+      .filter(
+        (service) =>
+          service.held !== false &&
+          ['sunday_school', 'elementary', 'afternoon_sunday_school'].includes(
+            service.service_key,
+          ) &&
+          (service.lesson_number || service.lesson_title),
+      )
+      .map((service) => {
+        const label =
+          service.service_key === 'sunday_school'
+            ? 'Adult Sunday School'
+            : service.service_key === 'elementary'
+              ? 'Elementary Sunday School'
+              : 'Afternoon Sunday School'
+        const number = service.lesson_number
+          ? `Lesson ${service.lesson_number}`
+          : 'Lesson'
+        return `${label}: ${number}${service.lesson_title ? ` — ${service.lesson_title}` : ''}`
+      })
     await notifyBranchSubmission(event, {
       branchId: form.branch,
       title: `${kindLabel} attendance submitted`,
@@ -951,6 +974,7 @@ export default defineEventHandler(async (event) => {
         `Blessings: ${blessingsTotal}`,
         `Newcomers: ${newcomersTotal}`,
         ...sermonLines,
+        ...lessonLines,
       ],
       path: `/attendance/weekly?branch=${form.branch}&date=${form.service_date}&kind=${form.kind}`,
     }).catch(() => 0)

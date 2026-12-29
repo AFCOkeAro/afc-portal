@@ -80,7 +80,11 @@ const questionSummaries = computed(() =>
         options: distribution,
       }
     }
-    if (question.type === 'radio' || question.type === 'checkbox') {
+    if (
+      question.type === 'radio' ||
+      question.type === 'checkbox' ||
+      question.type === 'select'
+    ) {
       const optionCounts = new Map<string, number>()
       for (const option of question.options ?? []) optionCounts.set(option, 0)
       for (const value of values) {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { FeedbackQuestion } from '@afc/shared'
+import { feedbackQuestionTypeHasOptions, type FeedbackQuestion } from '@afc/shared'
 
 const props = defineProps<{
   modelValue: Record<string, unknown>
@@ -22,6 +22,11 @@ const branchItems = computed(() =>
     value: branch.id,
   })),
 )
+function optionItems(
+  options: string[] | undefined,
+): Array<{ label: string; value: string }> {
+  return (options ?? []).map((option) => ({ label: option, value: option }))
+}
 async function loadBranches(): Promise<void> {
   if (branchesLoaded.value || !needsBranches.value) return
   branchesLoaded.value = true
@@ -45,8 +50,14 @@ watch(
 function answerFor(key: string): unknown {
   return props.modelValue[key]
 }
+function noteFor(key: string): string {
+  return String(props.modelValue[`${key}__note`] ?? '')
+}
 function setAnswer(key: string, value: unknown): void {
   emit('update:modelValue', { ...props.modelValue, [key]: value })
+}
+function setNote(key: string, value: string): void {
+  emit('update:modelValue', { ...props.modelValue, [`${key}__note`]: value })
 }
 function toggleMulti(key: string, option: string): void {
   const current = Array.isArray(answerFor(key)) ? [...(answerFor(key) as string[])] : []
@@ -58,6 +69,9 @@ function toggleMulti(key: string, option: string): void {
 function multiSelected(key: string, option: string): boolean {
   const value = answerFor(key)
   return Array.isArray(value) && value.includes(option)
+}
+function showOptions(question: FeedbackQuestion): boolean {
+  return feedbackQuestionTypeHasOptions(question.type)
 }
 </script>
 
@@ -81,6 +95,44 @@ function multiSelected(key: string, option: string): boolean {
         :model-value="String(answerFor(question.key) ?? '')"
         :rows="3"
         class="w-full"
+        @update:model-value="setAnswer(question.key, String($event))"
+      />
+      <UInput
+        v-else-if="question.type === 'number'"
+        type="number"
+        :model-value="String(answerFor(question.key) ?? '')"
+        class="w-full"
+        @update:model-value="setAnswer(question.key, String($event))"
+      />
+      <UInput
+        v-else-if="question.type === 'date'"
+        type="date"
+        :model-value="String(answerFor(question.key) ?? '')"
+        class="w-full"
+        @update:model-value="setAnswer(question.key, String($event))"
+      />
+      <UInput
+        v-else-if="question.type === 'email'"
+        type="email"
+        :model-value="String(answerFor(question.key) ?? '')"
+        class="w-full"
+        placeholder="name@example.com"
+        @update:model-value="setAnswer(question.key, String($event))"
+      />
+      <UInput
+        v-else-if="question.type === 'phone'"
+        type="tel"
+        :model-value="String(answerFor(question.key) ?? '')"
+        class="w-full"
+        placeholder="Phone number"
+        @update:model-value="setAnswer(question.key, String($event))"
+      />
+      <UInput
+        v-else-if="question.type === 'url'"
+        type="url"
+        :model-value="String(answerFor(question.key) ?? '')"
+        class="w-full"
+        placeholder="https://"
         @update:model-value="setAnswer(question.key, String($event))"
       />
       <div
@@ -147,6 +199,15 @@ function multiSelected(key: string, option: string): boolean {
           <span>{{ option }}</span>
         </button>
       </div>
+      <div v-else-if="question.type === 'select'">
+        <USelect
+          :model-value="String(answerFor(question.key) ?? '')"
+          :items="optionItems(question.options)"
+          placeholder="Choose an option"
+          class="w-full"
+          @update:model-value="setAnswer(question.key, String($event))"
+        />
+      </div>
       <div v-else-if="question.type === 'branch'">
         <USelect
           :model-value="String(answerFor(question.key) ?? '')"
@@ -195,6 +256,22 @@ function multiSelected(key: string, option: string): boolean {
           <span>{{ option }}</span>
         </button>
       </div>
+      <div v-if="question.allow_note" class="mt-2">
+        <UTextarea
+          :model-value="noteFor(question.key)"
+          :rows="2"
+          class="w-full"
+          :placeholder="`Add a note about your answer (optional)`"
+          :aria-label="`${question.label} note`"
+          @update:model-value="setNote(question.key, String($event))"
+        />
+      </div>
+      <p
+        v-if="showOptions(question) && (question.options ?? []).length === 0"
+        class="text-xs text-gray-500"
+      >
+        No options configured for this question yet.
+      </p>
     </div>
   </div>
 </template>

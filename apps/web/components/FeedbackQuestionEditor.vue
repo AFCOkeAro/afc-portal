@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import type { FeedbackQuestion, FeedbackQuestionType } from '@afc/shared'
+import {
+  feedbackQuestionTypeHasOptions,
+  type FeedbackQuestion,
+  type FeedbackQuestionType,
+} from '@afc/shared'
 import {
   cloneFeedbackQuestions,
   normalizeFeedbackQuestions,
@@ -27,7 +31,13 @@ const questions = computed(() => props.modelValue)
 const typeOptions: Array<{ label: string; value: FeedbackQuestionType }> = [
   { label: 'Short text', value: 'text' },
   { label: 'Long text', value: 'textarea' },
+  { label: 'Number', value: 'number' },
+  { label: 'Date', value: 'date' },
+  { label: 'Email', value: 'email' },
+  { label: 'Phone', value: 'phone' },
+  { label: 'Website / URL', value: 'url' },
   { label: 'One choice (tap)', value: 'radio' },
+  { label: 'Dropdown', value: 'select' },
   { label: 'Checkboxes (tap)', value: 'checkbox' },
   { label: 'Stars 1–5 (tap)', value: 'stars' },
   { label: 'Branch selector (tap)', value: 'branch' },
@@ -46,7 +56,7 @@ function patch(index: number, changes: Partial<FeedbackQuestion>): void {
 }
 
 function hasOptions(type: FeedbackQuestionType): boolean {
-  return type === 'radio' || type === 'checkbox'
+  return feedbackQuestionTypeHasOptions(type)
 }
 
 function changeType(index: number, type: unknown): void {
@@ -80,6 +90,38 @@ function addQuestion(): void {
 
 function removeQuestion(index: number): void {
   emitQuestions(questions.value.filter((_q: FeedbackQuestion, i: number) => i !== index))
+}
+
+const dragIndex = ref<number | null>(null)
+const dragOverIndex = ref<number | null>(null)
+function startDrag(index: number, event: DragEvent): void {
+  dragIndex.value = index
+  dragOverIndex.value = index
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', String(index))
+  }
+}
+function dropOn(index: number): void {
+  const from = dragIndex.value
+  dragIndex.value = null
+  dragOverIndex.value = null
+  if (from === null || from === index) return
+  moveQuestion(from, index)
+}
+function endDrag(): void {
+  dragIndex.value = null
+  dragOverIndex.value = null
+}
+function moveQuestion(from: number, to: number): void {
+  if (from === to || from < 0 || to < 0) return
+  const list = [...questions.value]
+  const item = list[from]
+  if (!item) return
+  list.splice(from, 1)
+  const target = Math.max(0, Math.min(to, list.length))
+  list.splice(target, 0, item)
+  emitQuestions(list)
 }
 
 function addOption(index: number): void {
@@ -405,9 +447,28 @@ async function deleteActiveTemplate(): Promise<void> {
     <div
       v-for="(question, index) in questions"
       :key="`${question.key}-${index}`"
-      class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+      class="rounded-lg border p-3 transition dark:border-gray-800"
+      :class="
+        dragOverIndex === index && dragIndex !== null && dragIndex !== index
+          ? 'border-primary-400 bg-primary-50/40 dark:border-primary-700 dark:bg-primary-950/20'
+          : 'border-gray-200'
+      "
+      @dragover.prevent="dragOverIndex = index"
+      @drop.prevent="dropOn(index)"
     >
-      <div class="grid gap-2 sm:grid-cols-[1fr_11rem_auto]">
+      <div class="grid gap-2 sm:grid-cols-[auto_1fr_11rem_auto]">
+        <div class="flex items-end pb-1">
+          <span
+            draggable="true"
+            class="inline-flex cursor-grab touch-none items-center rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 active:cursor-grabbing dark:hover:bg-gray-800"
+            title="Drag to reorder"
+            aria-label="Drag to reorder question"
+            @dragstart="startDrag(index, $event)"
+            @dragend="endDrag"
+          >
+            <UIcon name="i-lucide-grip-vertical" class="size-4" />
+          </span>
+        </div>
         <UFormField label="Question">
           <UInput
             :model-value="question.label"
@@ -424,7 +485,7 @@ async function deleteActiveTemplate(): Promise<void> {
             @update:model-value="changeType(index, $event)"
           />
         </UFormField>
-        <div class="flex items-end gap-2 pb-1">
+        <div class="flex flex-wrap items-end gap-2 pb-1">
           <label class="flex items-center gap-1.5 text-xs">
             <input
               type="checkbox"
@@ -436,6 +497,35 @@ async function deleteActiveTemplate(): Promise<void> {
             />
             Required
           </label>
+          <label class="flex items-center gap-1.5 text-xs">
+            <input
+              type="checkbox"
+              class="size-4 accent-primary-600"
+              :checked="question.allow_note === true"
+              @change="
+                patch(index, { allow_note: ($event.target as HTMLInputElement).checked })
+              "
+            />
+            Allow note
+          </label>
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            icon="i-lucide-arrow-up"
+            :disabled="index === 0"
+            :aria-label="`Move question ${index + 1} up`"
+            @click="moveQuestion(index, index - 1)"
+          />
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            icon="i-lucide-arrow-down"
+            :disabled="index === questions.length - 1"
+            :aria-label="`Move question ${index + 1} down`"
+            @click="moveQuestion(index, index + 1)"
+          />
           <UButton
             size="xs"
             color="neutral"
@@ -537,6 +627,15 @@ async function deleteActiveTemplate(): Promise<void> {
         icon="i-lucide-trash-2"
         label="Delete template"
         @click="deleteActiveTemplate"
+      />
+      <UButton
+        size="sm"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-settings-2"
+        label="Template manager"
+        to="/events/feedback-templates"
+        target="_blank"
       />
     </div>
 

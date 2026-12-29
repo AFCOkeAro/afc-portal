@@ -275,6 +275,13 @@ const loadError = computed(() => upcomingError.value ?? pastError.value ?? null)
       description="Plan, register, check in and report on every programme in one place."
     >
       <template #actions>
+        <UButton
+          to="/events/feedback-templates"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-layout-template"
+          label="Feedback templates"
+        />
         <PermissionGate :collection="COLLECTIONS.events" action="create">
           <UButton label="New programme" icon="i-lucide-plus" @click="showForm = true" />
         </PermissionGate>

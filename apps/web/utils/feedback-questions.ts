@@ -1,4 +1,4 @@
-import type { FeedbackQuestion } from '@afc/shared'
+import { feedbackQuestionTypeHasOptions, type FeedbackQuestion } from '@afc/shared'
 
 /**
  * Shared cleaning for feedback question lists before saving an event,
@@ -12,7 +12,7 @@ export function normalizeFeedbackQuestions(
     key: question.key.trim() || `q${index + 1}`,
     label: question.label.trim(),
     type: question.type,
-    ...(question.type === 'radio' || question.type === 'checkbox'
+    ...(feedbackQuestionTypeHasOptions(question.type)
       ? {
           options: (question.options ?? [])
             .map((option) => option.trim())
@@ -20,6 +20,7 @@ export function normalizeFeedbackQuestions(
         }
       : {}),
     required: question.required === true,
+    allow_note: question.allow_note === true,
   }))
 }
 

@@ -56,7 +56,14 @@ export const ROLE_PROFILE_TEMPLATES: readonly RoleProfileTemplate[] = [
     default_scope: 'branch',
     description:
       'Branch records and office administration — minutes, leave, tasks, transfers, people, events and Sunday School coordination, without finance.',
-    modules: ['Church Office', 'People', 'Events', 'Sunday School', 'Reports'],
+    modules: [
+      'Church Office',
+      'People',
+      'Events',
+      'Sunday School',
+      'Reports',
+      'AVS weekly reports',
+    ],
     role_name: 'profile_branch_secretary',
     collections: [
       'office_minutes',
@@ -80,6 +87,9 @@ export const ROLE_PROFILE_TEMPLATES: readonly RoleProfileTemplate[] = [
       'events',
       'announcements',
       'custom_forms',
+      'outreach_locations',
+      'outreach_location_secretaries',
+      'outreach_weekly_reports',
     ],
     actions: ['read', 'create', 'update'],
     assign_href: '/admin/roles',
@@ -333,11 +343,18 @@ export const ROLE_PROFILE_TEMPLATES: readonly RoleProfileTemplate[] = [
     default_scope: 'branch',
     description:
       'Standalone Outreach & AVS register — mission fields/locations, outreach list and secretary assignments. Does not inherit Welfare permissions.',
-    modules: ['AVS locations', 'Outreach list', 'Secretaries', 'Reports'],
+    modules: [
+      'AVS locations',
+      'Outreach list',
+      'Secretaries',
+      'Weekly reports',
+      'Reports',
+    ],
     role_name: 'profile_outreach_secretary',
     collections: [
       'outreach_locations',
       'outreach_location_secretaries',
+      'outreach_weekly_reports',
       'people',
       'branches',
     ],

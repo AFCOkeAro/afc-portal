@@ -5,6 +5,27 @@ import { checkPublicRateLimit, resolveRateLimitKey } from '../../utils/public-ra
 import { applyPublicCors } from '../../utils/public-cors'
 import { verifyTurnstileIfConfigured } from '../../utils/turnstile'
 
+function filterFeedbackAnswers(
+  rawQuestions: unknown,
+  rawAnswers: Record<string, unknown> | undefined,
+): Record<string, unknown> {
+  const questions = Array.isArray(rawQuestions)
+    ? (rawQuestions as Array<Record<string, unknown>>)
+    : []
+  const allowed = new Set<string>()
+  for (const question of questions) {
+    const key = String(question.key ?? '')
+    if (!key) continue
+    allowed.add(key)
+    if (question.allow_note === true) allowed.add(`${key}__note`)
+  }
+  const answers: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(rawAnswers ?? {})) {
+    if (allowed.has(key)) answers[key] = value
+  }
+  return answers
+}
+
 const schema = z.object({
   month: z.string().uuid('Choose a MINDShift month'),
   respondent_name: z
@@ -86,18 +107,7 @@ export default defineEventHandler(async (event) => {
       data: { code: 'not_found' },
     })
   }
-  const allowedKeys = new Set(
-    (Array.isArray(monthRes.data.feedback_questions)
-      ? (monthRes.data.feedback_questions as Array<Record<string, unknown>>)
-      : []
-    )
-      .map((question) => String(question.key ?? ''))
-      .filter(Boolean),
-  )
-  const answers: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(form.answers ?? {})) {
-    if (allowedKeys.has(key)) answers[key] = value
-  }
+  const answers = filterFeedbackAnswers(monthRes.data.feedback_questions, form.answers)
   try {
     const created = await directusFetch<{ data: { id: string } }>(
       event,

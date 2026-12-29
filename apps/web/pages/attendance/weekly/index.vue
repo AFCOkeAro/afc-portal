@@ -92,16 +92,6 @@ const recordNavItems = computed(() => {
     },
   ]
 })
-const expandedServices = ref<Record<string, boolean>>({})
-function isServiceExpanded(serviceKey: string): boolean {
-  return expandedServices.value[serviceKey] === true
-}
-function toggleService(serviceKey: string): void {
-  expandedServices.value = {
-    ...expandedServices.value,
-    [serviceKey]: !isServiceExpanded(serviceKey),
-  }
-}
 const embeddedBodyClass = 'attendance-weekly-embedded'
 watch(
   embedded,
@@ -166,6 +156,8 @@ interface ServiceState {
   young_people_service?: boolean
   preacher_name?: string
   sermon_topic?: string
+  lesson_number?: string
+  lesson_title?: string
   centre_id?: string | null
   centre_label?: string | null
   extended?: boolean
@@ -249,6 +241,8 @@ interface LoadedSheet {
     young_people_service?: boolean
     preacher_name?: string | null
     sermon_topic?: string | null
+    lesson_number?: string | null
+    lesson_title?: string | null
     special_note: string | null
     rows: Array<{
       category: string
@@ -543,6 +537,8 @@ function normalizeServiceState(service: ServiceState): ServiceState {
     ...service,
     preacher_name: service.preacher_name ?? '',
     sermon_topic: service.sermon_topic ?? '',
+    lesson_number: service.lesson_number ?? '',
+    lesson_title: service.lesson_title ?? '',
   }
 }
 
@@ -1368,7 +1364,6 @@ async function loadSheet(): Promise<void> {
   hydratingSheet.value = true
   draftSavedAt.value = null
   draftRestoredAt.value = null
-  expandedServices.value = {}
   services.value = defaultServices(kind.value).map(normalizeServiceState)
   newcomers.value = []
   childDedications.value = []
@@ -1521,6 +1516,8 @@ async function loadSheet(): Promise<void> {
         target.young_people_service = saved.young_people_service === true
         target.preacher_name = saved.preacher_name ?? ''
         target.sermon_topic = saved.sermon_topic ?? ''
+        target.lesson_number = saved.lesson_number ?? ''
+        target.lesson_title = saved.lesson_title ?? ''
         target.special_note = saved.special_note ?? ''
         if (saved.extended_sunday_school) {
           target.extended = true
@@ -1729,6 +1726,8 @@ async function saveSheet(): Promise<void> {
           s.service_key === 'revival' && s.young_people_service === true,
         preacher_name: s.preacher_name?.trim() || null,
         sermon_topic: s.sermon_topic?.trim() || null,
+        lesson_number: s.lesson_number?.trim() || null,
+        lesson_title: s.lesson_title?.trim() || null,
         extended_sunday_school: s.extended === true,
         central_class: s.service_key === 'sunday_school' && s.central_class === true,
         combined_class: s.service_key === 'elementary' && s.combined_class === true,
@@ -2943,19 +2942,6 @@ watch(
           <UCard v-for="service in services" :key="service.service_key">
             <template #header>
               <div class="flex flex-wrap items-center gap-3">
-                <UButton
-                  size="xs"
-                  color="neutral"
-                  variant="ghost"
-                  :icon="
-                    isServiceExpanded(service.service_key)
-                      ? 'i-lucide-chevron-down'
-                      : 'i-lucide-chevron-right'
-                  "
-                  :aria-expanded="isServiceExpanded(service.service_key)"
-                  :aria-label="`${isServiceExpanded(service.service_key) ? 'Collapse' : 'Expand'} ${service.label} attendance`"
-                  @click="toggleService(service.service_key)"
-                />
                 <h2 class="font-semibold">{{ service.label }}</h2>
                 <span class="ms-auto flex flex-wrap items-center gap-4 text-sm">
                   <label
@@ -3040,215 +3026,235 @@ watch(
               </div>
             </template>
 
-            <template v-if="isServiceExpanded(service.service_key)">
-              <div
-                v-if="
-                  !service.extended &&
-                  ['devotional_children', 'devotional_adults', 'revival'].includes(
-                    service.service_key,
-                  )
-                "
-                class="mb-3 grid gap-3 sm:grid-cols-2"
-              >
-                <UFormField label="Preacher's name">
-                  <UInput
-                    v-model="service.preacher_name"
-                    class="w-full"
-                    placeholder="Who preached?"
-                    :aria-label="`${service.label} preacher name`"
-                  />
-                </UFormField>
-                <UFormField label="Topic">
-                  <UInput
-                    v-model="service.sermon_topic"
-                    class="w-full"
-                    placeholder="Topic / theme"
-                    :aria-label="`${service.label} topic`"
-                  />
-                </UFormField>
-              </div>
+            <div
+              v-if="
+                !service.extended &&
+                ['devotional_children', 'devotional_adults', 'revival'].includes(
+                  service.service_key,
+                )
+              "
+              class="mb-3 grid gap-3 sm:grid-cols-2"
+            >
+              <UFormField label="Preacher's name">
+                <UInput
+                  v-model="service.preacher_name"
+                  class="w-full"
+                  placeholder="Who preached?"
+                  :aria-label="`${service.label} preacher name`"
+                />
+              </UFormField>
+              <UFormField label="Topic">
+                <UInput
+                  v-model="service.sermon_topic"
+                  class="w-full"
+                  placeholder="Topic / theme"
+                  :aria-label="`${service.label} topic`"
+                />
+              </UFormField>
+            </div>
+            <div
+              v-if="
+                ['sunday_school', 'elementary', 'afternoon_sunday_school'].includes(
+                  service.service_key,
+                )
+              "
+              class="mb-3 grid gap-3 sm:grid-cols-2"
+            >
+              <UFormField label="Lesson number">
+                <UInput
+                  v-model="service.lesson_number"
+                  class="w-full"
+                  placeholder="e.g. Lesson 12"
+                  :aria-label="`${service.label} lesson number`"
+                />
+              </UFormField>
+              <UFormField label="Lesson title">
+                <UInput
+                  v-model="service.lesson_title"
+                  class="w-full"
+                  placeholder="Lesson title / theme"
+                  :aria-label="`${service.label} lesson title`"
+                />
+              </UFormField>
+            </div>
 
-              <p v-if="service.extended" class="text-sm text-gray-500">
-                Extended Sunday School — this service shares the Sunday School attendance
-                above; no separate Devotional counts.
-              </p>
-              <p v-else-if="!service.held" class="text-sm text-gray-500">
-                Marked as not held this week — no counts needed.
-              </p>
-              <div v-else class="overflow-x-auto">
-                <table class="min-w-full text-sm">
-                  <thead>
-                    <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
-                      <th class="px-2 py-1.5 font-medium">
-                        {{
-                          service.service_key === 'prayer_room'
-                            ? 'Time'
-                            : service.service_key === 'bible_study'
-                              ? 'Centre'
-                              : service.service_key === 'sunday_school'
-                                ? service.central_class
+            <p v-if="service.extended" class="text-sm text-gray-500">
+              Extended Sunday School — this service shares the Sunday School attendance
+              above; no separate Devotional counts.
+            </p>
+            <p v-else-if="!service.held" class="text-sm text-gray-500">
+              Marked as not held this week — no counts needed.
+            </p>
+            <div v-else class="overflow-x-auto">
+              <table class="min-w-full text-sm">
+                <thead>
+                  <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
+                    <th class="px-2 py-1.5 font-medium">
+                      {{
+                        service.service_key === 'prayer_room'
+                          ? 'Time'
+                          : service.service_key === 'bible_study'
+                            ? 'Centre'
+                            : service.service_key === 'sunday_school'
+                              ? service.central_class
+                                ? 'Group'
+                                : 'Class'
+                              : service.service_key === 'elementary'
+                                ? service.combined_class
                                   ? 'Group'
                                   : 'Class'
-                                : service.service_key === 'elementary'
-                                  ? service.combined_class
-                                    ? 'Group'
-                                    : 'Class'
-                                  : kind === 'conference_centre'
-                                    ? 'Event'
-                                    : 'Group'
-                        }}
-                      </th>
-                      <th class="px-2 py-1.5 font-medium">Male</th>
-                      <th class="px-2 py-1.5 font-medium">Female</th>
-                      <th class="px-2 py-1.5 font-medium">Total</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr
-                      v-for="row in service.rows"
-                      :key="`${service.service_key}:${row.category}`"
-                      class="border-t border-gray-100 dark:border-gray-800"
-                    >
-                      <td class="px-2 py-1.5 font-medium">{{ row.label }}</td>
-                      <td class="px-2 py-1.5">
-                        <UInput
-                          :model-value="row.male"
-                          type="number"
-                          min="0"
-                          class="w-24"
-                          :disabled="row.total !== ''"
-                          :aria-label="`${service.label} ${row.label} male`"
-                          @update:model-value="
-                            (v: string | number) => {
-                              row.male = String(v ?? '')
-                              if (row.male !== '') row.total = ''
-                            }
-                          "
-                        />
-                      </td>
-                      <td class="px-2 py-1.5">
-                        <UInput
-                          :model-value="row.female"
-                          type="number"
-                          min="0"
-                          class="w-24"
-                          :disabled="row.total !== ''"
-                          :aria-label="`${service.label} ${row.label} female`"
-                          @update:model-value="
-                            (v: string | number) => {
-                              row.female = String(v ?? '')
-                              if (row.female !== '') row.total = ''
-                            }
-                          "
-                        />
-                      </td>
-                      <td class="px-2 py-1.5">
-                        <UInput
-                          :model-value="
-                            row.male !== '' || row.female !== ''
-                              ? String(rowTotal(row))
-                              : row.total
-                          "
-                          type="number"
-                          min="0"
-                          class="w-24"
-                          :readonly="row.male !== '' || row.female !== ''"
-                          :aria-label="`${service.label} ${row.label} total`"
-                          @update:model-value="
-                            (v: string | number) => {
-                              if (row.male === '' && row.female === '')
-                                row.total = String(v ?? '')
-                            }
-                          "
-                        />
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
+                                : kind === 'conference_centre'
+                                  ? 'Event'
+                                  : 'Group'
+                      }}
+                    </th>
+                    <th class="px-2 py-1.5 font-medium">Male</th>
+                    <th class="px-2 py-1.5 font-medium">Female</th>
+                    <th class="px-2 py-1.5 font-medium">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="row in service.rows"
+                    :key="`${service.service_key}:${row.category}`"
+                    class="border-t border-gray-100 dark:border-gray-800"
+                  >
+                    <td class="px-2 py-1.5 font-medium">{{ row.label }}</td>
+                    <td class="px-2 py-1.5">
+                      <UInput
+                        :model-value="row.male"
+                        type="number"
+                        min="0"
+                        class="w-24"
+                        :disabled="row.total !== ''"
+                        :aria-label="`${service.label} ${row.label} male`"
+                        @update:model-value="
+                          (v: string | number) => {
+                            row.male = String(v ?? '')
+                            if (row.male !== '') row.total = ''
+                          }
+                        "
+                      />
+                    </td>
+                    <td class="px-2 py-1.5">
+                      <UInput
+                        :model-value="row.female"
+                        type="number"
+                        min="0"
+                        class="w-24"
+                        :disabled="row.total !== ''"
+                        :aria-label="`${service.label} ${row.label} female`"
+                        @update:model-value="
+                          (v: string | number) => {
+                            row.female = String(v ?? '')
+                            if (row.female !== '') row.total = ''
+                          }
+                        "
+                      />
+                    </td>
+                    <td class="px-2 py-1.5">
+                      <UInput
+                        :model-value="
+                          row.male !== '' || row.female !== ''
+                            ? String(rowTotal(row))
+                            : row.total
+                        "
+                        type="number"
+                        min="0"
+                        class="w-24"
+                        :readonly="row.male !== '' || row.female !== ''"
+                        :aria-label="`${service.label} ${row.label} total`"
+                        @update:model-value="
+                          (v: string | number) => {
+                            if (row.male === '' && row.female === '')
+                              row.total = String(v ?? '')
+                          }
+                        "
+                      />
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
 
-              <!-- Custom Sunday School class rows -->
+            <!-- Custom Sunday School class rows -->
+            <div
+              v-if="
+                service.service_key === 'sunday_school' &&
+                service.held &&
+                !service.central_class
+              "
+              class="mt-3 border-t border-gray-100 pt-3 dark:border-gray-800"
+            >
+              <p class="mb-2 text-xs font-bold uppercase tracking-wide text-gray-500">
+                Custom class rows
+              </p>
               <div
-                v-if="
-                  service.service_key === 'sunday_school' &&
-                  service.held &&
-                  !service.central_class
-                "
-                class="mt-3 border-t border-gray-100 pt-3 dark:border-gray-800"
+                v-for="custom in customSsRows"
+                :key="custom.uid"
+                class="mb-2 flex flex-wrap items-end gap-2"
               >
-                <p class="mb-2 text-xs font-bold uppercase tracking-wide text-gray-500">
-                  Custom class rows
-                </p>
-                <div
-                  v-for="custom in customSsRows"
-                  :key="custom.uid"
-                  class="mb-2 flex flex-wrap items-end gap-2"
-                >
-                  <UFormField label="Level">
-                    <USelect
-                      v-model="custom.level"
-                      :items="SS_LEVEL_OPTIONS"
-                      class="w-32"
-                      :aria-label="`Custom class level ${custom.uid}`"
-                      @update:model-value="syncCustomSsRows"
-                    />
-                  </UFormField>
-                  <UFormField label="Age group">
-                    <UInput
-                      v-model="custom.ageGroup"
-                      placeholder="e.g. 2–4"
-                      class="w-28"
-                      :aria-label="`Custom class age group ${custom.uid}`"
-                      @update:model-value="syncCustomSsRows"
-                    />
-                  </UFormField>
-                  <UFormField label="Gender">
-                    <USelect
-                      v-model="custom.gender"
-                      :items="SS_GENDER_OPTIONS"
-                      class="w-40"
-                      :aria-label="`Custom class gender ${custom.uid}`"
-                      @update:model-value="syncCustomSsRows"
-                    />
-                  </UFormField>
-                  <UFormField label="Language">
-                    <USelect
-                      v-model="custom.language"
-                      :items="SS_LANGUAGE_OPTIONS"
-                      class="w-36"
-                      :aria-label="`Custom class language ${custom.uid}`"
-                      @update:model-value="syncCustomSsRows"
-                    />
-                  </UFormField>
-                  <span class="pb-2 text-xs text-gray-500">{{
-                    customSsLabel(custom)
-                  }}</span>
-                  <UButton
-                    size="xs"
-                    color="error"
-                    variant="ghost"
-                    icon="i-lucide-trash-2"
-                    :aria-label="`Remove custom class row ${customSsLabel(custom)}`"
-                    @click="removeCustomSsRow(custom.uid)"
+                <UFormField label="Level">
+                  <USelect
+                    v-model="custom.level"
+                    :items="SS_LEVEL_OPTIONS"
+                    class="w-32"
+                    :aria-label="`Custom class level ${custom.uid}`"
+                    @update:model-value="syncCustomSsRows"
                   />
-                </div>
+                </UFormField>
+                <UFormField label="Age group">
+                  <UInput
+                    v-model="custom.ageGroup"
+                    placeholder="e.g. 2–4"
+                    class="w-28"
+                    :aria-label="`Custom class age group ${custom.uid}`"
+                    @update:model-value="syncCustomSsRows"
+                  />
+                </UFormField>
+                <UFormField label="Gender">
+                  <USelect
+                    v-model="custom.gender"
+                    :items="SS_GENDER_OPTIONS"
+                    class="w-40"
+                    :aria-label="`Custom class gender ${custom.uid}`"
+                    @update:model-value="syncCustomSsRows"
+                  />
+                </UFormField>
+                <UFormField label="Language">
+                  <USelect
+                    v-model="custom.language"
+                    :items="SS_LANGUAGE_OPTIONS"
+                    class="w-36"
+                    :aria-label="`Custom class language ${custom.uid}`"
+                    @update:model-value="syncCustomSsRows"
+                  />
+                </UFormField>
+                <span class="pb-2 text-xs text-gray-500">{{
+                  customSsLabel(custom)
+                }}</span>
                 <UButton
                   size="xs"
-                  color="neutral"
-                  variant="outline"
-                  icon="i-lucide-plus"
-                  label="Add class row"
-                  @click="addCustomSsRow"
+                  color="error"
+                  variant="ghost"
+                  icon="i-lucide-trash-2"
+                  :aria-label="`Remove custom class row ${customSsLabel(custom)}`"
+                  @click="removeCustomSsRow(custom.uid)"
                 />
-                <p class="mt-1 text-xs text-gray-500">
-                  Sunday School still needs at least one class row with figures, besides
-                  Teachers.
-                </p>
               </div>
-            </template>
-            <p v-else class="text-xs text-gray-500">
-              Click the arrow to open {{ service.label }} attendance details.
-            </p>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-plus"
+                label="Add class row"
+                @click="addCustomSsRow"
+              />
+              <p class="mt-1 text-xs text-gray-500">
+                Sunday School still needs at least one class row with figures, besides
+                Teachers.
+              </p>
+            </div>
           </UCard>
 
           <UCard v-if="showBlessings">

@@ -55,6 +55,21 @@ const { data, pending, error, refresh } = await useAsyncData(
   { watch: [query] },
 )
 const report = computed(() => data.value?.data ?? null)
+const weekColumns: TableColumnDef<Record<string, never>>[] = [
+  { key: 'record', label: 'Record' },
+  { key: 'counts', label: 'Submitted / expected' },
+  { key: 'rate', label: 'Rate' },
+  { key: 'details', label: 'Details' },
+]
+const { visibleKeys: weekVisibleKeys, isVisible: weekColumnVisible } =
+  useColumnVisibility('attendance-tracking-weekly', weekColumns)
+const weekOrder = ref<'asc' | 'desc'>('asc')
+const orderedWeeks = computed(() => {
+  const list = [...(report.value?.weeks ?? [])]
+  return weekOrder.value === 'asc'
+    ? list.sort((a, b) => a.week_start.localeCompare(b.week_start))
+    : list.sort((a, b) => b.week_start.localeCompare(a.week_start))
+})
 function barWidth(rate: number): string {
   return `${Math.max(0, Math.min(100, rate))}%`
 }
@@ -160,19 +175,33 @@ function rateColor(rate: number): 'success' | 'warning' | 'error' {
 
       <UCard class="mt-4">
         <template #header>
-          <div>
-            <h2 class="text-sm font-semibold">
-              {{ report.month }} submission rate by week
-            </h2>
-            <p class="text-xs text-gray-500">
-              {{ report.branches.length }} branches in scope · weeks run Monday to Sunday
-              and each Sunday anchors its week.
-            </p>
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-semibold">
+                {{ report.month }} submission rate by week
+              </h2>
+              <p class="text-xs text-gray-500">
+                {{ report.branches.length }} branches in scope · weeks run Monday to
+                Sunday and each Sunday anchors its week.
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <USelect
+                v-model="weekOrder"
+                :items="[
+                  { label: 'Weeks: earliest first', value: 'asc' },
+                  { label: 'Weeks: latest first', value: 'desc' },
+                ]"
+                class="w-48"
+                aria-label="Sort weeks"
+              />
+              <ColumnVisibilityMenu v-model="weekVisibleKeys" :columns="weekColumns" />
+            </div>
           </div>
         </template>
         <div class="space-y-4">
           <div
-            v-for="week in report.weeks"
+            v-for="week in orderedWeeks"
             :key="week.week_start"
             class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
           >
@@ -192,19 +221,38 @@ function rateColor(rate: number): 'success' | 'warning' | 'error' {
               <table class="min-w-full text-left text-sm">
                 <thead>
                   <tr class="text-xs uppercase tracking-wide text-gray-500">
-                    <th class="px-2 py-1.5 font-medium">Record</th>
-                    <th class="px-2 py-1.5 font-medium">Submitted / expected</th>
-                    <th class="px-2 py-1.5 font-medium">Rate</th>
-                    <th class="px-2 py-1.5 font-medium">Details</th>
+                    <th
+                      v-if="weekColumnVisible('record')"
+                      class="px-2 py-1.5 font-medium"
+                    >
+                      Record
+                    </th>
+                    <th
+                      v-if="weekColumnVisible('counts')"
+                      class="px-2 py-1.5 font-medium"
+                    >
+                      Submitted / expected
+                    </th>
+                    <th v-if="weekColumnVisible('rate')" class="px-2 py-1.5 font-medium">
+                      Rate
+                    </th>
+                    <th
+                      v-if="weekColumnVisible('details')"
+                      class="px-2 py-1.5 font-medium"
+                    >
+                      Details
+                    </th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
                   <tr>
-                    <td class="px-2 py-2 font-medium">Sunday service (Worship)</td>
-                    <td class="px-2 py-2 tabular-nums">
+                    <td v-if="weekColumnVisible('record')" class="px-2 py-2 font-medium">
+                      Sunday service (Worship)
+                    </td>
+                    <td v-if="weekColumnVisible('counts')" class="px-2 py-2 tabular-nums">
                       {{ week.sunday.submitted }} / {{ week.sunday.expected }}
                     </td>
-                    <td class="px-2 py-2">
+                    <td v-if="weekColumnVisible('rate')" class="px-2 py-2">
                       <UBadge
                         :color="rateColor(week.sunday.rate)"
                         variant="subtle"
@@ -213,7 +261,10 @@ function rateColor(rate: number): 'success' | 'warning' | 'error' {
                         {{ week.sunday.rate }}%
                       </UBadge>
                     </td>
-                    <td class="px-2 py-2 text-xs text-gray-500">
+                    <td
+                      v-if="weekColumnVisible('details')"
+                      class="px-2 py-2 text-xs text-gray-500"
+                    >
                       <template v-if="week.sunday.missing.length === 0">
                         All branches submitted.
                       </template>
@@ -226,11 +277,13 @@ function rateColor(rate: number): 'success' | 'warning' | 'error' {
                     </td>
                   </tr>
                   <tr>
-                    <td class="px-2 py-2 font-medium">Bible Study</td>
-                    <td class="px-2 py-2 tabular-nums">
+                    <td v-if="weekColumnVisible('record')" class="px-2 py-2 font-medium">
+                      Bible Study
+                    </td>
+                    <td v-if="weekColumnVisible('counts')" class="px-2 py-2 tabular-nums">
                       {{ week.bible_study.submitted }} / {{ week.bible_study.expected }}
                     </td>
-                    <td class="px-2 py-2">
+                    <td v-if="weekColumnVisible('rate')" class="px-2 py-2">
                       <UBadge
                         :color="rateColor(week.bible_study.rate)"
                         variant="subtle"
@@ -239,7 +292,10 @@ function rateColor(rate: number): 'success' | 'warning' | 'error' {
                         {{ week.bible_study.rate }}%
                       </UBadge>
                     </td>
-                    <td class="px-2 py-2 text-xs text-gray-500">
+                    <td
+                      v-if="weekColumnVisible('details')"
+                      class="px-2 py-2 text-xs text-gray-500"
+                    >
                       <template v-if="week.bible_study.missing.length === 0">
                         All branches submitted.
                       </template>
@@ -253,8 +309,10 @@ function rateColor(rate: number): 'success' | 'warning' | 'error' {
                     </td>
                   </tr>
                   <tr>
-                    <td class="px-2 py-2 font-medium">Special programmes</td>
-                    <td class="px-2 py-2 tabular-nums">
+                    <td v-if="weekColumnVisible('record')" class="px-2 py-2 font-medium">
+                      Special programmes
+                    </td>
+                    <td v-if="weekColumnVisible('counts')" class="px-2 py-2 tabular-nums">
                       {{ week.special_programs.submitted }} /
                       {{ week.special_programs.expected }}
                       <span class="text-xs text-gray-500">
@@ -263,7 +321,7 @@ function rateColor(rate: number): 'success' | 'warning' | 'error' {
                         }})
                       </span>
                     </td>
-                    <td class="px-2 py-2">
+                    <td v-if="weekColumnVisible('rate')" class="px-2 py-2">
                       <UBadge
                         :color="rateColor(week.special_programs.rate)"
                         variant="subtle"
@@ -272,7 +330,7 @@ function rateColor(rate: number): 'success' | 'warning' | 'error' {
                         {{ week.special_programs.rate }}%
                       </UBadge>
                     </td>
-                    <td class="px-2 py-2 text-xs">
+                    <td v-if="weekColumnVisible('details')" class="px-2 py-2 text-xs">
                       <template v-if="week.special_programs.programs.length === 0">
                         <span class="text-gray-500">No special programmes recorded.</span>
                       </template>
