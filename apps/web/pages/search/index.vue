@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
+
 definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
@@ -90,6 +92,7 @@ const stripItems = computed(() => {
       title="Search"
       description="People, households, branches, BSCs, events, tasks and minutes — within your scope only."
     />
+    <SectionHubTabs group="dashboard" active="/search" />
 
     <DashboardStrip :items="stripItems" />
 

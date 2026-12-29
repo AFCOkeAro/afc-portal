@@ -8,7 +8,7 @@
 definePageMeta({ middleware: 'staff' })
 
 await navigateTo(
-  { path: '/time-off', query: { tab: 'requests' } },
+  { path: '/leave', query: { tab: 'requests' } },
   { replace: true, redirectCode: 301 },
 )
 </script>

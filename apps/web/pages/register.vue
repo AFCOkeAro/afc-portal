@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import type { RegistrationForm, RegistrationFormInput } from '@afc/shared'
-import { registrationFormSchema, toRegistrationPayload } from '@afc/shared'
+import {
+  ageGroupFromDob,
+  registrationFormSchema,
+  toRegistrationPayload,
+} from '@afc/shared'
 
 /**
  * Public event registration.
@@ -35,6 +39,7 @@ const blankForm = (): RegistrationFormInput => ({
   event: '',
   registrant_first_name: '',
   registrant_last_name: '',
+  gender: '' as RegistrationFormInput['gender'],
   email: '',
   phone: '',
   date_of_birth: '',
@@ -90,20 +95,71 @@ const eventOptions = computed(() => [
   ),
 ])
 
+interface ReviewIssue {
+  field: string
+  message: string
+}
+
+const reviewIssues = computed<ReviewIssue[]>(() => {
+  if (step.value !== 7) return []
+  const parsed = registrationFormSchema.safeParse(form)
+  if (parsed.success) return []
+  return Object.entries(collectFieldErrors(parsed.error)).map(([field, message]) => ({
+    field,
+    message: String(message),
+  }))
+})
+
 const submitting = ref(false)
 const submitted = ref<{
   ticket_code: string | null
   registration_status: string
   confirmation?: 'sent' | 'failed' | 'skipped'
+  identity?: {
+    status: string
+    login_email_sent: boolean
+    welcome_email_sent: boolean
+    account_exists: boolean
+    message: string
+  } | null
 } | null>(null)
+
+/** Next-step panel copy for the identity outcome behind the registration. */
+const identityTitle = computed(() => {
+  const status = submitted.value?.identity?.status
+  if (status === 'linked') return 'We found your record'
+  if (status === 'created') return 'Membership created'
+  if (status === 'member-claim') return 'Membership linked'
+  return 'Registration received'
+})
+const identityColor = computed(() => {
+  const outcome = submitted.value?.identity
+  if (!outcome) return 'neutral' as const
+  if (
+    outcome.status === 'linked' ||
+    outcome.status === 'created' ||
+    outcome.status === 'member-claim'
+  ) {
+    return outcome.login_email_sent ||
+      outcome.welcome_email_sent ||
+      outcome.account_exists
+      ? ('success' as const)
+      : ('warning' as const)
+  }
+  return 'neutral' as const
+})
 const errorMessage = ref<string | null>(null)
 const fieldErrors = ref<Record<string, string>>({})
 
+const derivedAgeGroup = computed<string | null>(() => ageGroupFromDob(form.date_of_birth))
 const ageGroup = computed({
-  get: () => form.age_group,
+  get: () => derivedAgeGroup.value ?? form.age_group,
   set: (value: RegistrationFormInput['age_group']) => {
-    form.age_group = value
+    if (!derivedAgeGroup.value) form.age_group = value
   },
+})
+watch(derivedAgeGroup, (derived: string | null) => {
+  if (derived) form.age_group = derived
 })
 
 const isMinor = computed(() => ageGroup.value === 'child' || ageGroup.value === 'teen')
@@ -121,6 +177,124 @@ const STEPS = [
 ] as const
 const step = ref(1)
 const stepError = ref('')
+
+/**
+ * Human verification (Cloudflare Turnstile, explicit render like the
+ * WordPress form). The server requires `turnstile_token` whenever the
+ * deploy sets the secret, so a submit without a solved challenge is a
+ * guaranteed 400. The widget renders when the review step opens; the token
+ * is minted fresh per submit attempt because tokens are one-time.
+ */
+interface TurnstileApi {
+  render: (el: string | HTMLElement, options: Record<string, unknown>) => string
+  execute: (widgetId?: string) => void
+  reset: (widgetId?: string) => void
+}
+type WindowWithTurnstile = Window & { turnstile?: TurnstileApi }
+const turnstileSiteKey = String(config.public.turnstileSiteKey ?? '').trim()
+const turnstileEl = ref<HTMLElement | null>(null)
+const turnstileWidgetId = ref<string | null>(null)
+const turnstileToken = ref('')
+const turnstileFailed = ref(false)
+let pendingTurnstileResolve: ((token: string) => void) | null = null
+
+function renderTurnstile() {
+  if (!turnstileSiteKey || !turnstileEl.value || turnstileWidgetId.value) return
+  const api = (window as unknown as WindowWithTurnstile).turnstile
+  if (!api) return
+  try {
+    turnstileWidgetId.value = api.render(turnstileEl.value, {
+      sitekey: turnstileSiteKey,
+      callback: (token: string) => {
+        turnstileToken.value = token
+        turnstileFailed.value = false
+        const resolve = pendingTurnstileResolve
+        pendingTurnstileResolve = null
+        if (resolve) resolve(token)
+      },
+      'error-callback': () => {
+        turnstileToken.value = ''
+        turnstileFailed.value = true
+        const resolve = pendingTurnstileResolve
+        pendingTurnstileResolve = null
+        if (resolve) resolve('')
+      },
+      'expired-callback': () => {
+        turnstileToken.value = ''
+      },
+    })
+  } catch {
+    turnstileFailed.value = true
+  }
+}
+
+function ensureTurnstileScript() {
+  if (!turnstileSiteKey) return
+  if ((window as unknown as WindowWithTurnstile).turnstile) {
+    renderTurnstile()
+    return
+  }
+  if (document.querySelector('script[data-afc-turnstile]')) return
+  const script = document.createElement('script')
+  script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+  script.async = true
+  script.defer = true
+  script.dataset.afcTurnstile = '1'
+  script.onload = () => renderTurnstile()
+  script.onerror = () => {
+    turnstileFailed.value = true
+  }
+  document.head.appendChild(script)
+}
+
+function resetTurnstile() {
+  turnstileToken.value = ''
+  try {
+    const api = (window as unknown as WindowWithTurnstile).turnstile
+    if (api && turnstileWidgetId.value) api.reset(turnstileWidgetId.value)
+  } catch {
+    // A failed reset just means the next execute mints a new token anyway.
+  }
+}
+
+/** Solve the challenge now (tokens are minted at submit, not at page load). */
+function executeTurnstile(): Promise<void> {
+  return new Promise((resolve) => {
+    const api = (window as unknown as WindowWithTurnstile).turnstile
+    if (!turnstileSiteKey || !api || !turnstileWidgetId.value) {
+      resolve()
+      return
+    }
+    let settled = false
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const done = () => {
+      if (!settled) {
+        settled = true
+        if (timer) clearTimeout(timer)
+        resolve()
+      }
+    }
+    pendingTurnstileResolve = () => done()
+    timer = setTimeout(done, 30000)
+    try {
+      api.execute(turnstileWidgetId.value)
+    } catch {
+      pendingTurnstileResolve = null
+      done()
+    }
+  })
+}
+
+watch(step, (value: number) => {
+  if (value === 7) {
+    turnstileToken.value = ''
+    nextTick(() => ensureTurnstileScript())
+  } else {
+    // Leaving review discards the one-time token: a token minted for a
+    // previous visit must never silently ride a later submit.
+    turnstileToken.value = ''
+  }
+})
 
 const lockedEventLabel = computed(() => {
   const row = (publicEvents.value?.data ?? []).find(
@@ -160,8 +334,8 @@ function stepValid(next: number): boolean {
     stepError.value = 'Enter the first and last name to continue.'
     return false
   }
-  if (next === 4 && !form.email.trim()) {
-    stepError.value = 'Enter an email address to continue.'
+  if (next === 3 && form.gender !== 'male' && form.gender !== 'female') {
+    stepError.value = 'Choose male or female to continue.'
     return false
   }
   if (
@@ -183,6 +357,35 @@ function goStep(next: number): void {
   step.value = clamped
 }
 
+/** Step that owns a field: mirrors the section each input renders in. */
+function stepOfField(field: string): number {
+  if (field === 'event') return 1
+  if (
+    field === 'registrant_first_name' ||
+    field === 'registrant_last_name' ||
+    field === 'gender'
+  )
+    return 2
+  if (field === 'email' || field === 'phone' || field === 'consent_whatsapp') return 3
+  if (field === 'age_group' || field === 'date_of_birth') return 4
+  if (field.startsWith('guardian_')) return 5
+  if (
+    field === 'medical_notes' ||
+    field === 'allergies' ||
+    field === 'emergency_contact_name' ||
+    field === 'emergency_contact_phone'
+  )
+    return 6
+  return 7
+}
+
+/** Move to the step holding the first errored field. */
+function jumpToFirstError(fields: Record<string, string>): void {
+  let target = 7
+  for (const key of Object.keys(fields)) target = Math.min(target, stepOfField(key))
+  step.value = target
+}
+
 async function submit() {
   submitting.value = true
   errorMessage.value = null
@@ -191,9 +394,20 @@ async function submit() {
   const parsed = registrationFormSchema.safeParse(form)
   if (!parsed.success) {
     fieldErrors.value = collectFieldErrors(parsed.error)
-    errorMessage.value = 'Check the highlighted fields and submit again.'
+    jumpToFirstError(fieldErrors.value)
+    const names = Object.keys(fieldErrors.value).join(', ')
+    errorMessage.value = `Check the highlighted fields and submit again: ${names}.`
     submitting.value = false
     return
+  }
+
+  if (turnstileSiteKey && !turnstileToken.value) {
+    await executeTurnstile()
+    if (!turnstileToken.value) {
+      errorMessage.value = 'Complete the human verification and submit again.'
+      submitting.value = false
+      return
+    }
   }
 
   try {
@@ -202,36 +416,36 @@ async function submit() {
     // allowlist. Running the shared projector here means the payload shape a
     // registrant produces is visible in the browser for anyone auditing the
     // allowlist.
-    const payload = toRegistrationPayload(parsed.data as RegistrationForm)
-    const response = await fetch('/api/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    })
-    const body = (await response.json().catch(() => ({}))) as {
-      id?: string
-      ticket_code?: string | null
-      registration_status?: string
-      confirmation?: 'sent' | 'failed' | 'skipped'
-      statusMessage?: string
-      message?: string
-      data?: { fields?: Record<string, string> }
+    const payload: Record<string, unknown> = {
+      ...toRegistrationPayload(parsed.data as RegistrationForm),
+      ...(turnstileToken.value ? { turnstile_token: turnstileToken.value } : {}),
     }
-    if (!response.ok) {
-      errorMessage.value =
-        body.statusMessage || body.message || 'The registration could not be submitted.'
+    const body = await postRegistration(payload)
+    if (!body.ok) {
       fieldErrors.value = body.data?.fields ?? {}
+      const lead =
+        body.statusMessage || body.message || 'The registration could not be submitted.'
+      const names = Object.keys(fieldErrors.value).join(', ')
+      if (Object.keys(fieldErrors.value).length > 0) {
+        jumpToFirstError(fieldErrors.value)
+        errorMessage.value = `${lead} Check: ${names}.`
+      } else {
+        errorMessage.value = lead
+      }
       return
     }
     submitted.value = {
       ticket_code: body.ticket_code ?? null,
       registration_status: body.registration_status ?? 'pending',
       confirmation: body.confirmation,
+      identity: body.identity ?? null,
     }
   } catch {
     errorMessage.value = 'The registration could not be submitted.'
   } finally {
     submitting.value = false
+    // Tokens are one-time: clear so any resubmit mints a fresh one.
+    resetTurnstile()
   }
 }
 
@@ -244,6 +458,66 @@ function collectFieldErrors(error: {
     if (key && !fields[key]) fields[key] = issue.message
   }
   return fields
+}
+
+interface RegistrationPostResult {
+  ok: boolean
+  ticket_code?: string | null
+  registration_status?: string
+  confirmation?: 'sent' | 'failed' | 'skipped'
+  identity?: {
+    status: string
+    login_email_sent: boolean
+    welcome_email_sent: boolean
+    account_exists: boolean
+    message: string
+  } | null
+  statusMessage?: string
+  message?: string
+  data?: { fields?: Record<string, string> }
+}
+
+/**
+ * POST with a deadline and one automatic retry on transport failure only (a
+ * dropped or stalled connection on a slow network): HTTP answers — even
+ * errors — are meaningful and are never retried. The retry mints a fresh
+ * one-time Turnstile token, and the server replays the existing ticket for a
+ * duplicate contact+event instead of double booking.
+ */
+async function postRegistration(
+  payload: Record<string, unknown>,
+  attempt = 1,
+): Promise<RegistrationPostResult> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 60000)
+  try {
+    const response = await fetch('/api/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    })
+    const body = (await response.json().catch(() => ({}))) as Omit<
+      RegistrationPostResult,
+      'ok'
+    >
+    return { ...body, ok: response.ok }
+  } catch (error) {
+    const aborted = error instanceof DOMException && error.name === 'AbortError'
+    if (attempt < 2 && (error instanceof TypeError || aborted)) {
+      turnstileToken.value = ''
+      resetTurnstile()
+      await executeTurnstile()
+      const retryPayload: Record<string, unknown> = {
+        ...payload,
+        ...(turnstileToken.value ? { turnstile_token: turnstileToken.value } : {}),
+      }
+      return await postRegistration(retryPayload, attempt + 1)
+    }
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
 }
 </script>
 
@@ -279,6 +553,14 @@ function collectFieldErrors(error: {
         >
           A confirmation email has been sent — check your inbox for the ticket code.
         </p>
+        <UAlert
+          v-if="submitted.identity"
+          class="mt-3 text-left"
+          :color="identityColor"
+          variant="subtle"
+          :title="identityTitle"
+          :description="submitted.identity.message"
+        />
       </div>
     </UCard>
 
@@ -350,11 +632,28 @@ function collectFieldErrors(error: {
           >
             <UInput v-model="form.registrant_last_name" class="w-full" />
           </UFormField>
+          <UFormField
+            label="Gender"
+            name="gender"
+            required
+            :error="fieldErrors.gender"
+            class="sm:col-span-2"
+          >
+            <USelect
+              v-model="form.gender"
+              :items="[
+                { label: 'Male', value: 'male' },
+                { label: 'Female', value: 'female' },
+              ]"
+              placeholder="Choose gender"
+              class="w-full"
+            />
+          </UFormField>
         </div>
 
         <!-- Step 3: contact -->
         <div v-if="step === 3" class="grid gap-4 sm:grid-cols-2">
-          <UFormField label="Email" name="email" required :error="fieldErrors.email">
+          <UFormField label="Email (optional)" name="email" :error="fieldErrors.email">
             <UInput v-model="form.email" type="email" class="w-full" />
           </UFormField>
           <UFormField label="Phone" name="phone" :error="fieldErrors.phone">
@@ -383,18 +682,19 @@ function collectFieldErrors(error: {
             <USelect
               v-model="ageGroup"
               :items="[
-                { label: 'Adult', value: 'adult' },
-                { label: 'Youth', value: 'youth' },
-                { label: 'Teen', value: 'teen' },
-                { label: 'Child', value: 'child' },
+                { label: 'Adult (36+)', value: 'adult' },
+                { label: 'Youth (18–35)', value: 'youth' },
+                { label: 'Teen (13–17)', value: 'teen' },
+                { label: 'Child (under 13)', value: 'child' },
               ]"
+              :disabled="derivedAgeGroup !== null"
               class="w-full"
             />
           </UFormField>
           <UFormField
             label="Date of birth"
             name="date_of_birth"
-            hint="Used only to check the age group and to ask for guardian consent."
+            hint="Age group is calculated from this date; it also decides guardian consent."
             :error="fieldErrors.date_of_birth"
           >
             <UInput v-model="form.date_of_birth" type="date" class="w-full" />
@@ -507,6 +807,27 @@ function collectFieldErrors(error: {
         <!-- Step 7: review -->
         <div v-if="step === 7">
           <USeparator label="Review" />
+          <UAlert
+            v-if="reviewIssues.length > 0"
+            class="mb-3"
+            color="warning"
+            variant="subtle"
+            title="Almost there — these still need attention"
+          >
+            <template #description>
+              <ul class="list-disc pl-5">
+                <li v-for="issue in reviewIssues" :key="issue.field">
+                  <button
+                    type="button"
+                    class="underline hover:text-primary-600"
+                    @click="jumpToFirstError({ [issue.field]: issue.message })"
+                  >
+                    {{ issue.message }}
+                  </button>
+                </li>
+              </ul>
+            </template>
+          </UAlert>
           <dl class="grid grid-cols-2 gap-3 text-sm">
             <div>
               <dt class="text-gray-500">Event</dt>
@@ -515,6 +836,18 @@ function collectFieldErrors(error: {
             <div>
               <dt class="text-gray-500">Name</dt>
               <dd>{{ form.registrant_first_name }} {{ form.registrant_last_name }}</dd>
+            </div>
+            <div>
+              <dt class="text-gray-500">Gender</dt>
+              <dd>
+                {{
+                  form.gender === 'male'
+                    ? 'Male'
+                    : form.gender === 'female'
+                      ? 'Female'
+                      : '—'
+                }}
+              </dd>
             </div>
             <div>
               <dt class="text-gray-500">Email</dt>
@@ -526,7 +859,7 @@ function collectFieldErrors(error: {
             </div>
             <div>
               <dt class="text-gray-500">Age group</dt>
-              <dd>{{ form.age_group }}</dd>
+              <dd>{{ ageGroup }}</dd>
             </div>
             <div>
               <dt class="text-gray-500">Guardian consent</dt>
@@ -537,6 +870,13 @@ function collectFieldErrors(error: {
               <dd>{{ form.consent_whatsapp ? 'Yes' : 'No' }}</dd>
             </div>
           </dl>
+          <UAlert
+            class="mt-4"
+            color="info"
+            variant="subtle"
+            title="What happens next"
+            description="We check these details against church records. If we find you, this registration links to your record and we email you a sign-in link; otherwise we create your membership record. Either way your event place is booked right away — nothing waits on verification."
+          />
         </div>
 
         <UAlert
@@ -547,6 +887,20 @@ function collectFieldErrors(error: {
           :description="errorMessage"
           role="alert"
         />
+        <div v-if="turnstileSiteKey" class="mt-3">
+          <p class="text-sm font-medium text-gray-700 dark:text-gray-200">
+            Human verification
+          </p>
+          <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+            One quick check that you are human, solved here on this final step — nothing
+            to do on steps 1–6.
+          </p>
+          <div ref="turnstileEl" class="mt-2" />
+          <p v-if="turnstileFailed" class="mt-1 text-xs text-gray-500">
+            Verification could not load. Check your connection, then submit — you can
+            retry once automatically.
+          </p>
+        </div>
         <UAlert
           v-if="stepError"
           color="warning"

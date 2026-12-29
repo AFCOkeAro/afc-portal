@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 /**
  * Funerals under Family (AFC-884): the household's farewell register.
@@ -43,17 +44,62 @@ function goTab(next: IndexTabId): void {
 interface FuneralRow {
   id: string
   deceased_display: string
+  branch_name: string | null
   stage: string
   funeral_date: string | null
   service_of_songs_date: string | null
 }
 
 const rows = ref<FuneralRow[]>([])
+
+/** CSV export of the loaded funeral cases (the lists are cards, not a
+ *  table, so there are no toggleable columns — export covers all fields). */
+function exportFuneralsCsv(): void {
+  downloadCsv(
+    `funerals-${new Date().toISOString().slice(0, 10)}.csv`,
+    ['Deceased', 'Stage', 'Branch', 'Funeral date', 'Service of songs date'],
+    rows.value.map((r: FuneralRow) => [
+      r.deceased_display ?? '',
+      r.stage ?? '',
+      r.branch_name ?? '',
+      r.funeral_date ?? '',
+      r.service_of_songs_date ?? '',
+    ]),
+  )
+}
 const pending = ref(false)
 const error = ref('')
 const showNew = ref(false)
+const listBranch = ref('')
+const listStage = ref('')
+const listSort = ref('-created_at')
+const listSortOptions = [
+  { label: 'Newest first', value: '-created_at' },
+  { label: 'Oldest first', value: 'created_at' },
+  { label: 'Funeral date ↑', value: 'funeral_date' },
+  { label: 'Funeral date ↓', value: '-funeral_date' },
+  { label: 'By stage', value: 'stage' },
+]
+const listStageOptions = [
+  { label: 'All stages', value: '' },
+  { label: 'Reported', value: 'reported' },
+  { label: 'Scheduled', value: 'scheduled' },
+  { label: 'Approved', value: 'approved' },
+  { label: 'Held', value: 'held' },
+  { label: 'Cancelled', value: 'cancelled' },
+]
+watch([listBranch, listStage, listSort], () => void loadFunerals())
 const saving = ref(false)
 const formError = ref('')
+
+const auth = useAuth()
+const myBranchId = computed(() => {
+  const user = auth.user.value as { branchId?: string; branchIds?: string[] } | null
+  if (!user) return ''
+  if (typeof user.branchId === 'string' && user.branchId !== '') return user.branchId
+  const ids = Array.isArray(user.branchIds) ? user.branchIds : []
+  return typeof ids[0] === 'string' ? ids[0] : ''
+})
 
 const form = ref({
   deceased_name: '',
@@ -64,7 +110,7 @@ const form = ref({
 })
 const branches = ref<Array<{ id: string; name: string }>>([])
 const personSearch = ref('')
-const personResults = ref<Array<{ id: string; label: string }>>([])
+const personResults = ref<Array<{ id: string; label: string; branch: string }>>([])
 const personPending = ref(false)
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -76,7 +122,13 @@ async function loadFunerals(): Promise<void> {
   pending.value = true
   error.value = ''
   try {
-    const res = await api.get<{ data: FuneralRow[] }>('/api/funerals')
+    const res = await api.get<{ data: FuneralRow[] }>('/api/funerals', {
+      query: {
+        ...(listBranch.value ? { branch: listBranch.value } : {}),
+        ...(listStage.value ? { stage: listStage.value } : {}),
+        sort: listSort.value,
+      },
+    })
     rows.value = res.data ?? []
   } catch (cause) {
     error.value = (cause as { message?: string }).message ?? 'Could not load funerals'
@@ -85,17 +137,27 @@ async function loadFunerals(): Promise<void> {
   }
 }
 
+const branchError = ref('')
 async function loadBranches(): Promise<void> {
+  branchError.value = ''
   try {
-    const res = await api.get<{ data: Array<{ id: string; name: string }> }>(
-      '/api/branches',
-    )
-    branches.value = (res.data ?? []).map((row) => ({
+    // GET /api/branches returns a raw array, not a { data } envelope.
+    // Accept both so a shape drift cannot silently empty the dropdown.
+    const res = await api.get<
+      Array<{ id: string; name: string }> | { data: Array<{ id: string; name: string }> }
+    >('/api/branches')
+    const rows = Array.isArray(res) ? res : (res.data ?? [])
+    branches.value = rows.map((row) => ({
       id: String(row.id),
       name: String(row.name),
     }))
-  } catch {
+    if (branches.value.length === 0) {
+      branchError.value = 'No branches available to filter by.'
+    }
+  } catch (cause) {
     branches.value = []
+    branchError.value =
+      (cause as { message?: string }).message ?? 'Could not load branches'
   }
 }
 
@@ -104,9 +166,26 @@ watch(personSearch, (value: string) => {
   searchTimer = setTimeout(() => void searchPeople(value.trim()), 300)
 })
 
-const branchOptions = computed(() => [
-  { label: 'My branch', value: '' },
-  ...branches.value.map((row: { id: string; name: string }) => ({
+const branchOptions = computed(() => {
+  const mine = myBranchId.value
+  return [
+    ...(mine
+      ? [{ label: 'My branch', value: mine }]
+      : [{ label: 'Select a branch…', value: '' }]),
+    ...branches.value.map((row: { id: string; name: string }) => ({
+      label: row.name,
+      value: row.id,
+    })),
+  ]
+})
+
+interface BranchOption {
+  label: string
+  value: string
+}
+const listBranchOptions = computed<BranchOption[]>(() => [
+  { label: 'All branches', value: '' },
+  ...branches.value.map((row: { id: string; name: string }): BranchOption => ({
     label: row.name,
     value: row.id,
   })),
@@ -120,14 +199,19 @@ async function searchPeople(term: string): Promise<void> {
     const res = await api.get<{ data: Array<Record<string, unknown>> }>('/api/people', {
       query: { search: term, limit: 8, status: 'active' },
     })
-    personResults.value = (res.data ?? []).map((row) => ({
-      id: String(row.id),
-      label: String(
+    personResults.value = (res.data ?? []).map((row) => {
+      const name = String(
         row.preferred_name ||
           [row.first_name, row.last_name].filter(Boolean).join(' ') ||
           'Someone',
-      ),
-    }))
+      )
+      const suffix = [row.branch_name, row.phone].filter(Boolean).join(' · ')
+      return {
+        id: String(row.id),
+        label: suffix ? `${name} — ${suffix}` : name,
+        branch: typeof row.branch === 'string' ? row.branch : '',
+      }
+    })
   } catch {
     personResults.value = []
   } finally {
@@ -135,9 +219,11 @@ async function searchPeople(term: string): Promise<void> {
   }
 }
 
-function pickPerson(id: string, label: string): void {
+function pickPerson(id: string, label: string, branch?: string): void {
   form.value.person = id
   form.value.deceased_name = label
+  // Auto-fill the branch from the person (board Dec 2026).
+  if (branch) form.value.branch = branch
   personResults.value = []
   personSearch.value = ''
 }
@@ -176,9 +262,10 @@ async function createFuneral(): Promise<void> {
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
+  await loadBranches()
+  if (myBranchId.value !== '') form.value.branch = myBranchId.value
   void loadFunerals()
-  void loadBranches()
 })
 </script>
 
@@ -189,11 +276,20 @@ onMounted(() => {
       description="Farewell records for the family: paper trail, programme approval, both days."
     >
       <template #actions>
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-download"
+          label="Export CSV"
+          aria-label="Export funeral cases as CSV"
+          @click="exportFuneralsCsv"
+        />
         <PermissionGate :collection="COLLECTIONS.funeralCases" action="create">
           <UButton label="New funeral" icon="i-lucide-plus" @click="showNew = true" />
         </PermissionGate>
       </template>
     </PageHeader>
+    <SectionHubTabs group="office" active="/funerals" />
 
     <div class="mb-4 flex flex-wrap gap-1" role="tablist" aria-label="Funeral sections">
       <UButton
@@ -210,6 +306,34 @@ onMounted(() => {
     </div>
 
     <section v-if="tab === 'cases'" aria-label="Cases">
+      <UAlert
+        v-if="branchError"
+        color="warning"
+        variant="subtle"
+        :description="branchError"
+        class="mb-3"
+      />
+      <div class="mb-3 grid gap-2 sm:grid-cols-3">
+        <EntitySelect
+          v-model="listBranch"
+          :items="listBranchOptions"
+          placeholder="All branches…"
+          class="w-full"
+          aria-label="Filter by branch"
+        />
+        <USelect
+          v-model="listStage"
+          :items="listStageOptions"
+          class="w-full"
+          aria-label="Filter by stage"
+        />
+        <USelect
+          v-model="listSort"
+          :items="listSortOptions"
+          class="w-full"
+          aria-label="Sort funerals"
+        />
+      </div>
       <p v-if="pending" class="py-8 text-center text-sm text-gray-500">
         Loading funerals…
       </p>
@@ -234,6 +358,9 @@ onMounted(() => {
           <UBadge color="neutral" variant="subtle" class="capitalize">{{
             stageLabel(row.stage)
           }}</UBadge>
+          <span class="text-xs text-gray-500 dark:text-gray-400">
+            {{ row.branch_name || 'Area-wide' }}
+          </span>
           <span v-if="row.funeral_date" class="text-xs text-gray-500 dark:text-gray-400">
             {{ row.funeral_date }}
           </span>
@@ -270,6 +397,9 @@ onMounted(() => {
           <UBadge color="neutral" variant="subtle" class="capitalize">{{
             stageLabel(row.stage)
           }}</UBadge>
+          <span class="text-xs text-gray-500 dark:text-gray-400">
+            {{ row.branch_name || 'Area-wide' }}
+          </span>
         </li>
       </ul>
     </section>
@@ -303,6 +433,9 @@ onMounted(() => {
           <UBadge color="neutral" variant="subtle" class="capitalize">{{
             stageLabel(row.stage)
           }}</UBadge>
+          <span class="text-xs text-gray-500 dark:text-gray-400">
+            {{ row.branch_name || 'Area-wide' }}
+          </span>
         </li>
       </ul>
     </section>
@@ -365,7 +498,7 @@ onMounted(() => {
                   size="sm"
                   class="w-full justify-start"
                   :label="person.label"
-                  @click="pickPerson(person.id, person.label)"
+                  @click="pickPerson(person.id, person.label, person.branch)"
                 />
               </li>
             </ul>

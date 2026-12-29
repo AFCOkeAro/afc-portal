@@ -13,6 +13,10 @@ import {
   updateItem,
   zoneScopeFilter,
 } from '../../../utils/portal'
+import {
+  notifyTelegramPersonGroupLeaders,
+  telegramPortalLink,
+} from '../../../utils/telegram-notify'
 
 const transitionSchema = z.object({
   /** The lifecycle move. The graph is draft -> approved -> published -> archived. */
@@ -52,7 +56,15 @@ export default defineEventHandler(async (event) => {
     'celebrations',
     id,
     {
-      fields: ['id', 'status', 'publish_channels'],
+      fields: [
+        'id',
+        'status',
+        'publish_channels',
+        'person',
+        'type',
+        'title',
+        'event_date',
+      ],
       scope: scope.isArea
         ? {}
         : scope.zoneIds.length > 0
@@ -116,6 +128,17 @@ export default defineEventHandler(async (event) => {
     actor_user: scope.session.user.id,
     created_at: now,
   })
+
+  if (to === 'published' && existing.person) {
+    void notifyTelegramPersonGroupLeaders(event, String(existing.person), {
+      text: ({ id, name }) =>
+        [
+          `📣 Celebration published for ${name}`,
+          `${String(existing.title ?? String(existing.type ?? 'Celebration').replace(/_/g, ' '))} — ${String(existing.event_date ?? '')}`,
+          `Open: ${telegramPortalLink(event, `/departments/${id}`)}`,
+        ].join('\n'),
+    }).catch(() => undefined)
+  }
 
   return { data: { ...updated, id: String(updated.id) } }
 })

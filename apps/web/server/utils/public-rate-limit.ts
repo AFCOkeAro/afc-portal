@@ -124,7 +124,18 @@ function firstHeaderValue(value: string | string[] | undefined): string {
 export function checkPublicRateLimit(
   key: string,
   now: number = Date.now(),
+  budget?: { maxRequests?: number },
 ): PublicRateLimitVerdict {
+  // Per-call cap (AFC-1428 login, AFC-1429 kiosk): the register edge shares
+  // this module, but a login attempt is far cheaper for an attacker to script
+  // than a registration, and a kiosk submission must not be held to the
+  // registration budget either. A call may pass a stricter maxRequests; the
+  // window length stays the module's, so every consumer keeps one shape of
+  // bucket. Falsy/invalid budgets fall back to the configured max.
+  const cap =
+    budget && Number.isFinite(budget.maxRequests) && Number(budget.maxRequests) > 0
+      ? Number(budget.maxRequests)
+      : maxRequests
   const existing = buckets.get(key)
   if (!existing || now >= existing.resetAt) {
     if (!existing && buckets.size >= MAX_BUCKETS) {
@@ -140,15 +151,15 @@ export function checkPublicRateLimit(
     buckets.set(key, fresh)
     return {
       allowed: true,
-      remaining: Math.max(0, maxRequests - 1),
+      remaining: Math.max(0, cap - 1),
       retryAfterMs: 0,
     }
   }
-  if (existing.count < maxRequests) {
+  if (existing.count < cap) {
     existing.count += 1
     return {
       allowed: true,
-      remaining: maxRequests - existing.count,
+      remaining: cap - existing.count,
       retryAfterMs: 0,
     }
   }

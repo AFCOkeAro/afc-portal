@@ -14,13 +14,22 @@ import TicketQr from './TicketQr.vue'
  *
  * Synthetic fixture names only in tests — never a real registrant.
  */
-const props = defineProps<{
-  eventName: string
-  registrantName: string
-  category: string
-  ticketCode: string
-  checkedInAt?: string | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    eventName: string
+    registrantName: string
+    category: string
+    ticketCode: string
+    checkedInAt?: string | null
+    /** Badge designer fields (Dec 2026): shown only when the toggles allow. */
+    branch?: string | null
+    team?: string | null
+    showQr?: boolean
+    showCode?: boolean
+    showCategory?: boolean
+  }>(),
+  { showQr: true, showCode: true, showCategory: true },
+)
 
 const displayName = computed(() => props.registrantName.trim() || 'Guest')
 </script>
@@ -29,11 +38,16 @@ const displayName = computed(() => props.registrantName.trim() || 'Guest')
   <article class="kiosk-badge" aria-label="Event badge">
     <p class="kiosk-badge__event">{{ eventName }}</p>
     <h2 class="kiosk-badge__name">{{ displayName }}</h2>
-    <p class="kiosk-badge__category">{{ category }}</p>
-    <div class="kiosk-badge__qr">
+    <p v-if="branch" class="kiosk-badge__category">{{ branch }}</p>
+    <p v-if="team" class="kiosk-badge__category">Team: {{ team }}</p>
+    <p v-else-if="showCategory && category" class="kiosk-badge__category">
+      {{ category }}
+    </p>
+    <div v-if="showQr" class="kiosk-badge__qr">
       <TicketQr :value="ticketCode" />
-      <p class="kiosk-badge__code">{{ ticketCode }}</p>
+      <p v-if="showCode" class="kiosk-badge__code">{{ ticketCode }}</p>
     </div>
+    <p v-else-if="showCode" class="kiosk-badge__code">{{ ticketCode }}</p>
     <p v-if="checkedInAt" class="kiosk-badge__meta">Checked in {{ checkedInAt }}</p>
     <p class="kiosk-badge__meta">Please keep this badge and take your seat.</p>
   </article>

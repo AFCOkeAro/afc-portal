@@ -70,6 +70,8 @@ No database is needed to build, lint or typecheck the frontend.
 | `pnpm lint` / `pnpm lint:fix` | ESLint over `apps/web`. |
 | `pnpm format` / `pnpm format:check` | Prettier over `apps`, `packages`, `package.json`, `.github`. |
 | `pnpm test:db` | Database control tests. **Not** a substitute for the retention gate. |
+| `pnpm hooks:install` | Install the Skylos pre-push gate hook into this clone (requires Skylos 5.14.0). |
+| `pnpm skylos` | Run the local-only Skylos gate (`--no-upload`, policy in `.skylos.toml`). |
 
 `format` and `format:check` are deliberately scoped to the paths above.
 `pnpm-workspace.yaml`, `docs/`, `scripts/`, `services/` and `tests/` belong to
@@ -83,6 +85,18 @@ pnpm gate:awareness      # awareness_at is never named in application source
 pnpm gate:retention      # no retention period is a literal outside the config layer
 pnpm gate:migration-privilege
 pnpm test:db
+```
+
+### Skylos pre-push gate
+
+Pushes are blocked unless the local Skylos gate passes. Install Skylos 5.14.0
+(`python3 -m pip install --user "skylos==5.14.0"`) and run
+`pnpm hooks:install` once per clone. The same local-only gate (`--no-upload`,
+thresholds in `.skylos.toml`) runs in the `skylos` CI workflow on pushes and
+pull requests.
+
+```bash
+pnpm skylos
 ```
 
 `apps/` and `packages/` are inside the awareness and retention gates' scan

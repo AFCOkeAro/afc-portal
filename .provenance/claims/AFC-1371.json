@@ -1,0 +1,22 @@
+{
+  "issue": "AFC-1371",
+  "authorAgentId": "8f6e42d7-fb6e-4e6c-904b-dfdda50000ed",
+  "authorName": "Operator (Owner directive 2026-12-03)",
+  "claimedAt": "2026-12-03T00:00:00Z",
+  "paths": [
+    "packages/shared/src/office-feed.ts",
+    "apps/web/components/CalendarViews.vue",
+    "apps/web/pages/calendar/index.vue",
+    "apps/web/components/ChurchMap.vue",
+    "apps/web/pages/churches/index.vue",
+    "apps/web/server/utils/accommodation.ts",
+    "apps/web/types/portal.ts",
+    "apps/web/package.json",
+    "pnpm-lock.yaml",
+    "services/directus/schema/migrations/20261203_0110_hq_and_bsc_cleanup.sql",
+    "services/directus/schema/migrations/rollback/20261203_0110_hq_and_bsc_cleanup.down.sql",
+    ".provenance/claims/AFC-1371.json"
+  ],
+  "status": "Owner directive: calendar type icons, accommodation fix, real map and BSC cleanup.",
+  "whatTheChangeActuallyDoes": "Adds a Lucide icon per calendar type in the legend, year chips, month/week blocks and day/list badges; reads the accommodation event row with the server token inside the caller's scope so newer fields cannot break the tab; marks Oke-Aro as area_zone (Area and Zonal HQ); replaces the schematic pin view with a client-only Leaflet/OpenStreetMap map and designed popups; and deactivates the nine BSC demo rows so they stop appearing on the churches map."
+}

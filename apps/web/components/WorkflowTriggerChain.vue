@@ -13,6 +13,9 @@
  */
 
 export interface TriggerChainNodeView {
+  /** campaign_steps row id (live nodes only; sample nodes omit it). */
+  step_id?: string | null
+  active?: boolean
   sequence: number
   name: string
   condition_label: string | null

@@ -63,7 +63,7 @@
 	admin off
 }
 
-http://afc.afcokearo.org {
+http://office.afcokearo.org {
 	encode gzip
 
 	reverse_proxy web:3000 {
@@ -81,9 +81,13 @@ http://afc.afcokearo.org {
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
-		X-Frame-Options "DENY"
+		X-Frame-Options "SAMEORIGIN"
 		Referrer-Policy "strict-origin-when-cross-origin"
 	}
+}
+
+http://afc.afcokearo.org {
+	redir https://office.afcokearo.org{uri} permanent
 }
 
 # Retired public API host. AFC-1299 cut production over to the loopback-only
@@ -140,7 +144,7 @@ http://afc-api.afcokearo.org {
 # 	header {
 # 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 # 		X-Content-Type-Options "nosniff"
-# 		X-Frame-Options "DENY"
+# 		X-Frame-Options "SAMEORIGIN"
 # 		Referrer-Policy "strict-origin-when-cross-origin"
 # 	}
 # }

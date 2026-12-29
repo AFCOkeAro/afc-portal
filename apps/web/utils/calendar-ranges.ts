@@ -27,6 +27,9 @@ export interface CalendarViewItem {
   branch_name?: string | null
   branch?: string | null
   href?: string | null
+  end_date?: string | null
+  day_index?: number | null
+  total_days?: number | null
 }
 
 export function isCalendarView(value: unknown): value is CalendarView {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { registrationFormSchema } from '@afc/shared'
+import { ageGroupFromDob, registrationFormSchema } from '@afc/shared'
 import type { BranchSummary } from '~/types/portal'
 
 /**
@@ -17,11 +17,13 @@ const props = defineProps<{
   branches: BranchSummary[]
   eventBranch?: string | null
   medicalVisible: boolean
+  canCheckIn?: boolean
+  isResidential?: boolean
 }>()
 
 const emit = defineEmits<{
   'update:open': [value: boolean]
-  saved: []
+  saved: [message?: string]
 }>()
 
 const api = useApi()
@@ -30,10 +32,10 @@ const formError = ref('')
 const fieldErrors = ref<Record<string, string>>({})
 
 const ageOptions = [
-  { label: 'Adult', value: 'adult' },
-  { label: 'Youth', value: 'youth' },
-  { label: 'Teen', value: 'teen' },
-  { label: 'Child', value: 'child' },
+  { label: 'Adult (36+)', value: 'adult' },
+  { label: 'Youth (18–35)', value: 'youth' },
+  { label: 'Teen (13–17)', value: 'teen' },
+  { label: 'Child (under 13)', value: 'child' },
   { label: 'Unknown', value: 'unknown' },
 ]
 
@@ -46,8 +48,10 @@ function empty() {
   return {
     registrant_first_name: '',
     registrant_last_name: '',
+    gender: '',
     email: '',
     phone: '',
+    date_of_birth: '',
     age_group: 'unknown',
     branch: '',
     guardian_name: '',
@@ -58,10 +62,18 @@ function empty() {
     allergies: '',
     emergency_contact_name: '',
     emergency_contact_phone: '',
+    check_in_now: false,
+    accommodation_needed: false,
   }
 }
 
 const form = reactive(empty())
+const derivedAgeGroup = computed<string | null>(() =>
+  ageGroupFromDob((form as { date_of_birth?: string }).date_of_birth ?? ''),
+)
+watch(derivedAgeGroup, (derived: string | null) => {
+  if (derived) form.age_group = derived
+})
 
 watch(
   () => props.open,
@@ -85,8 +97,11 @@ async function submit(): Promise<void> {
     event: props.eventId,
     registrant_first_name: form.registrant_first_name.trim(),
     registrant_last_name: form.registrant_last_name.trim(),
+    gender: form.gender || undefined,
     email: form.email.trim() || undefined,
     phone: form.phone.trim() || undefined,
+    date_of_birth:
+      (form as { date_of_birth?: string }).date_of_birth?.trim() || undefined,
     age_group: form.age_group,
     branch: form.branch || undefined,
     guardian_name: form.guardian_name.trim() || undefined,
@@ -111,8 +126,30 @@ async function submit(): Promise<void> {
 
   saving.value = true
   try {
-    await api.post(`/api/events/${props.eventId}/registrations`, parsed.data)
-    emit('saved')
+    const created = (await api.post(
+      `/api/events/${props.eventId}/registrations`,
+      parsed.data,
+    )) as { data: { id?: string; ticket_code?: string | null } }
+    let notice = `${form.registrant_first_name.trim()} registered${
+      created.data?.ticket_code ? ` — ticket ${created.data.ticket_code}` : ''
+    }.`
+    if (form.check_in_now && props.canCheckIn && created.data?.id) {
+      try {
+        await api.post(`/api/events/${props.eventId}/check-in`, {
+          registration_id: created.data.id,
+          accommodation_needed: form.accommodation_needed === true,
+        })
+        await api.post(`/api/events/${props.eventId}/print-jobs`, {
+          registration_id: created.data.id,
+        })
+        notice = `${form.registrant_first_name.trim()} registered, checked in and badge queued.`
+      } catch (cause) {
+        const reason =
+          (cause as { message?: string }).message ?? 'check-in or badge queue failed'
+        notice = `${form.registrant_first_name.trim()} registered, but ${reason}. Use Check in on the registration list.`
+      }
+    }
+    emit('saved', notice)
     close()
   } catch (cause) {
     const error = cause as { message?: string; fields?: Record<string, string> }
@@ -129,7 +166,7 @@ async function submit(): Promise<void> {
     :dismissible="false"
     :open="open"
     title="Register walk-in"
-    description="Phone and walk-in registrations are recorded by staff here; the ticket is assigned automatically."
+    description="Phone and walk-in registrations are recorded by staff here; email and phone are optional and the ticket is assigned automatically."
     @update:open="emit('update:open', $event)"
   >
     <template #body>
@@ -156,18 +193,36 @@ async function submit(): Promise<void> {
           >
             <UInput v-model="form.registrant_last_name" class="w-full" />
           </UFormField>
+          <UFormField label="Gender" required :error="fieldErrors.gender">
+            <USelect
+              v-model="form.gender"
+              :items="[
+                { label: 'Male', value: 'male' },
+                { label: 'Female', value: 'female' },
+              ]"
+              placeholder="Choose gender"
+              class="w-full"
+            />
+          </UFormField>
         </div>
 
         <div class="grid gap-4 sm:grid-cols-2">
           <UFormField label="Phone" :error="fieldErrors.phone">
             <PhoneInput v-model="form.phone" name="phone" placeholder="803 123 4567" />
           </UFormField>
-          <UFormField label="Email" :error="fieldErrors.email">
+          <UFormField label="Email (optional)" :error="fieldErrors.email">
             <UInput v-model="form.email" type="email" class="w-full" />
           </UFormField>
         </div>
 
         <div class="grid gap-4 sm:grid-cols-2">
+          <UFormField
+            label="Date of birth"
+            hint="Age group is calculated from this date when given."
+            :error="fieldErrors.date_of_birth"
+          >
+            <UInput v-model="form.date_of_birth" type="date" class="w-full" />
+          </UFormField>
           <UFormField label="Age group" :error="fieldErrors.age_group">
             <USelect v-model="form.age_group" :items="ageOptions" class="w-full" />
           </UFormField>
@@ -201,6 +256,26 @@ async function submit(): Promise<void> {
           <UFormField label="Guardian consent" :error="fieldErrors.guardian_consent">
             <UCheckbox v-model="form.guardian_consent" label="Guardian consents" />
           </UFormField>
+        </div>
+
+        <div
+          v-if="canCheckIn"
+          class="rounded-lg border border-gray-200 bg-gray-50 p-3 dark:border-gray-800 dark:bg-gray-900"
+        >
+          <UCheckbox
+            v-model="form.check_in_now"
+            label="Check in now and queue badge print"
+          />
+          <UCheckbox
+            v-if="isResidential"
+            v-model="form.accommodation_needed"
+            class="mt-2"
+            label="Needs accommodation (room)"
+          />
+          <p class="mt-1 text-xs text-gray-500">
+            For onsite registration: marks them attended and sends the badge to the print
+            agent immediately. Room-needed badges wait until a room is allocated.
+          </p>
         </div>
 
         <template v-if="medicalVisible">

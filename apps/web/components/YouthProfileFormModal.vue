@@ -1,8 +1,16 @@
 <script setup lang="ts">
 import {
+  YOUTH_CANDIDATE_STATUSES,
+  YOUTH_CANDIDATE_STATUS_LABELS,
   YOUTH_EDUCATION_LEVELS,
+  YOUTH_LEADERSHIP_ROLES,
   YOUTH_EMPLOYMENT_STATUSES,
+  YOUTH_SECONDARY_CLASSES,
+  YOUTH_SECONDARY_CLASS_LABELS,
+  YOUTH_SECONDARY_DEPARTMENTS,
+  YOUTH_SECONDARY_DEPARTMENT_LABELS,
   YOUTH_STUDY_LEVELS,
+  youthLeadershipRoleLabel,
 } from '@afc/shared'
 import type { BranchSummary, YouthDetail } from '~/types/portal'
 
@@ -32,10 +40,17 @@ function defaults() {
     institution: existing?.institution ?? '',
     course: existing?.course ?? '',
     study_level: existing?.study_level ?? '',
+    candidate_status: existing?.candidate_status ?? '',
+    secondary_class: existing?.secondary_class ?? '',
+    secondary_department: existing?.secondary_department ?? '',
     employment_status: existing?.employment_status ?? '',
     professional_status: existing?.professional_status ?? '',
     is_entrepreneur: existing?.is_entrepreneur ?? false,
-    youth_leadership_role: existing?.youth_leadership_role ?? '',
+    youth_leadership_role: existing?.youth_leadership_role
+      ? youthLeadershipRoleLabel(existing.youth_leadership_role)
+      : '',
+    mentor_person: existing?.mentor_person ?? '',
+    poc_person: existing?.poc_person ?? '',
     branch: (existing?.branch as string | undefined) ?? props.branches[0]?.id ?? '',
     status: existing?.status ?? 'active',
   }
@@ -69,6 +84,45 @@ const statusOptions = [
   { label: 'Active', value: 'active' },
   { label: 'Inactive', value: 'inactive' },
 ]
+function withSelected(
+  options: Array<{ label: string; value: string }>,
+  id: string,
+  label?: string | null,
+) {
+  if (!id || options.some((option) => option.value === id)) return options
+  return [{ label: label || 'Selected person', value: id }, ...options]
+}
+const mentorOptions = computed(() =>
+  withSelected(personOptions.value, form.mentor_person, props.profile?.mentor_name),
+)
+const pocOptions = computed(() =>
+  withSelected(personOptions.value, form.poc_person, props.profile?.poc_name),
+)
+const leadershipOptions = [
+  { label: 'Not set', value: '' },
+  ...YOUTH_LEADERSHIP_ROLES.map((role: string) => ({ label: role, value: role })),
+]
+const candidateStatusOptions = [
+  { label: 'Not set', value: '' },
+  ...YOUTH_CANDIDATE_STATUSES.map((value) => ({
+    label: YOUTH_CANDIDATE_STATUS_LABELS[value] ?? value,
+    value,
+  })),
+]
+const secondaryClassOptions = [
+  { label: 'Not set', value: '' },
+  ...YOUTH_SECONDARY_CLASSES.map((value) => ({
+    label: YOUTH_SECONDARY_CLASS_LABELS[value] ?? value,
+    value,
+  })),
+]
+const secondaryDepartmentOptions = [
+  { label: 'Not set', value: '' },
+  ...YOUTH_SECONDARY_DEPARTMENTS.map((value) => ({
+    label: YOUTH_SECONDARY_DEPARTMENT_LABELS[value] ?? value,
+    value,
+  })),
+]
 
 watch(
   () => props.open,
@@ -95,10 +149,15 @@ async function submit(): Promise<void> {
       institution: form.institution.trim() || undefined,
       course: form.course.trim() || undefined,
       study_level: form.study_level || undefined,
+      candidate_status: form.candidate_status || null,
+      secondary_class: form.secondary_class || null,
+      secondary_department: form.secondary_department || null,
       employment_status: form.employment_status || undefined,
       professional_status: form.professional_status.trim() || undefined,
       is_entrepreneur: form.is_entrepreneur,
       youth_leadership_role: form.youth_leadership_role.trim() || undefined,
+      mentor_person: form.mentor_person || null,
+      poc_person: form.poc_person || null,
       branch: form.branch || undefined,
       status: form.status,
     }
@@ -185,6 +244,33 @@ async function submit(): Promise<void> {
         </div>
 
         <div class="grid gap-4 sm:grid-cols-2">
+          <UFormField label="Candidate status" :error="fieldErrors.candidate_status">
+            <USelect
+              v-model="form.candidate_status"
+              :items="candidateStatusOptions"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Secondary class" :error="fieldErrors.secondary_class">
+            <USelect
+              v-model="form.secondary_class"
+              :items="secondaryClassOptions"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField
+            label="Secondary department"
+            :error="fieldErrors.secondary_department"
+          >
+            <USelect
+              v-model="form.secondary_department"
+              :items="secondaryDepartmentOptions"
+              class="w-full"
+            />
+          </UFormField>
+        </div>
+
+        <div class="grid gap-4 sm:grid-cols-2">
           <UFormField label="Institution" :error="fieldErrors.institution">
             <UInput
               v-model="form.institution"
@@ -222,14 +308,39 @@ async function submit(): Promise<void> {
             label="Youth leadership role"
             :error="fieldErrors.youth_leadership_role"
           >
-            <UInput
+            <USelect
               v-model="form.youth_leadership_role"
+              :items="leadershipOptions"
               class="w-full"
-              placeholder="Optional role"
             />
           </UFormField>
           <UFormField label="Entrepreneur">
             <USwitch v-model="form.is_entrepreneur" />
+          </UFormField>
+        </div>
+
+        <div class="grid gap-4 sm:grid-cols-2">
+          <UFormField label="Mentor (paired)" :error="fieldErrors.mentor_person">
+            <EntitySelect
+              v-model="form.mentor_person"
+              :items="mentorOptions"
+              placeholder="Search person…"
+              :loading="personPending"
+              server-search
+              class="w-full"
+              @update:search-term="onPersonSearch"
+            />
+          </UFormField>
+          <UFormField label="POC (paired)" :error="fieldErrors.poc_person">
+            <EntitySelect
+              v-model="form.poc_person"
+              :items="pocOptions"
+              placeholder="Search person…"
+              :loading="personPending"
+              server-search
+              class="w-full"
+              @update:search-term="onPersonSearch"
+            />
           </UFormField>
         </div>
       </form>

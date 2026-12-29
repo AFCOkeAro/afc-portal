@@ -20,6 +20,25 @@ interface PublicEvent {
   start_at: string | null
   end_at: string | null
   branch_name: string | null
+  schedule: Array<{
+    id: string
+    session_name: string
+    session_date: string
+    start_time: string | null
+    end_time: string | null
+    venue: string | null
+    speaker: string | null
+    join_url: string | null
+  }> | null
+  event_mode?: string | null
+  meeting_link?: string | null
+  feedback_questions?: Array<{
+    key: string
+    label: string
+    type: 'text' | 'textarea' | 'radio' | 'checkbox' | 'stars' | 'branch'
+    options?: string[]
+    required?: boolean
+  }> | null
 }
 
 const route = useRoute()
@@ -40,11 +59,65 @@ try {
 
 const event = computed(() => data.value?.data ?? null)
 
+type PublicScheduleSession = NonNullable<PublicEvent['schedule']>[number]
+
+const hasSessionLinks = computed(() =>
+  (event.value?.schedule ?? []).some((session: PublicScheduleSession) =>
+    Boolean(session.join_url),
+  ),
+)
+
+const scheduleDays = computed(() => {
+  const sessions = event.value?.schedule ?? []
+  const days = [
+    ...new Set(sessions.map((session: PublicScheduleSession) => session.session_date)),
+  ]
+  return days.sort()
+})
+const scheduleDay = ref('')
+watch(
+  scheduleDays,
+  (days: string[]) => {
+    if (days.length > 0 && !days.includes(scheduleDay.value)) {
+      scheduleDay.value = days[0] ?? ''
+    }
+  },
+  { immediate: true },
+)
+const visibleSchedule = computed(() =>
+  (event.value?.schedule ?? []).filter(
+    (session: PublicScheduleSession) => session.session_date === scheduleDay.value,
+  ),
+)
+
+function dayLabel(value: string): string {
+  const date = new Date(`${value}T00:00:00`)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleDateString(undefined, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  })
+}
+
+function timeLabel(value: string | null): string {
+  return value ? value.slice(0, 5) : ''
+}
+
 /* Fan feedback (AFC-828 phase 2): session-free submit through the
  * public proxy route. The server re-checks visibility + published
  * status; nothing renders publicly — staff read it on the event
  * Reports > Feedback tab. */
-const feedback = ref({ name: '', message: '', rating: 0, contact: '' })
+const feedback = ref({
+  name: '',
+  message: '',
+  rating: 0,
+  contact: '',
+  ticket_code: '',
+})
+const feedbackAnswers = ref<Record<string, unknown>>({})
+const feedbackQuestions = computed(() => event.value?.feedback_questions ?? [])
+
 const feedbackSaving = ref(false)
 const feedbackError = ref('')
 const feedbackDone = ref(false)
@@ -93,9 +166,29 @@ async function submitTestimony(): Promise<void> {
   }
 }
 
+function feedbackAnswerFilled(value: unknown): boolean {
+  if (Array.isArray(value)) return value.length > 0
+  if (typeof value === 'boolean') return true
+  return value !== null && value !== undefined && String(value).trim() !== ''
+}
+
 async function submitFeedback(): Promise<void> {
-  if (feedback.value.message.trim() === '') {
-    feedbackError.value = 'Tell us what stood out before sending.'
+  const missing = feedbackQuestions.value.filter(
+    (question: { key: string; label: string; required?: boolean }) =>
+      question.required === true &&
+      !feedbackAnswerFilled(feedbackAnswers.value[question.key]),
+  )
+  if (missing.length > 0) {
+    feedbackError.value = `Please answer: ${missing.map((question: { label: string }) => question.label).join(', ')}.`
+    return
+  }
+  const hasAnswers = Object.values(feedbackAnswers.value).some(feedbackAnswerFilled)
+  if (
+    feedback.value.rating === 0 &&
+    feedback.value.message.trim() === '' &&
+    !hasAnswers
+  ) {
+    feedbackError.value = 'Tap a star rating or add a comment before sending.'
     return
   }
   feedbackSaving.value = true
@@ -113,6 +206,12 @@ async function submitFeedback(): Promise<void> {
         ...(feedback.value.contact.trim() === ''
           ? {}
           : { contact: feedback.value.contact.trim() }),
+        ...(feedback.value.ticket_code.trim() === ''
+          ? {}
+          : { ticket_code: feedback.value.ticket_code.trim() }),
+        ...(Object.keys(feedbackAnswers.value).length === 0
+          ? {}
+          : { answers: feedbackAnswers.value }),
       }),
     })
     if (!response.ok) {
@@ -217,6 +316,75 @@ function formatDate(value: string | null): string {
         {{ event.summary }}
       </p>
       <section
+        v-if="scheduleDays.length > 0"
+        aria-label="Programme schedule"
+        class="mt-8"
+      >
+        <h2 class="text-lg font-semibold">Programme schedule</h2>
+        <div
+          class="mt-3 flex gap-1 overflow-x-auto rounded-xl border border-gray-200 bg-white p-1 dark:border-gray-800 dark:bg-gray-900"
+          role="tablist"
+          aria-label="Schedule days"
+        >
+          <button
+            v-for="day in scheduleDays"
+            :key="day"
+            type="button"
+            role="tab"
+            :aria-selected="scheduleDay === day"
+            class="shrink-0 rounded-lg px-3 py-2 text-sm"
+            :class="
+              scheduleDay === day
+                ? 'bg-gray-900 font-medium text-white dark:bg-gray-100 dark:text-gray-900'
+                : 'text-gray-600 dark:text-gray-300'
+            "
+            @click="scheduleDay = day"
+          >
+            {{ dayLabel(day) }}
+          </button>
+        </div>
+        <ul class="mt-3 space-y-2">
+          <li
+            v-for="session in visibleSchedule"
+            :key="session.id"
+            class="rounded-lg border border-gray-200 px-3 py-2 text-sm dark:border-gray-800"
+          >
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-mono text-xs text-gray-500">
+                {{ timeLabel(session.start_time)
+                }}<template v-if="session.end_time">
+                  –{{ timeLabel(session.end_time) }}</template
+                >
+              </span>
+              <span class="font-medium">{{ session.session_name }}</span>
+              <span v-if="session.venue" class="text-xs text-gray-500">
+                · {{ session.venue }}
+              </span>
+              <a
+                v-if="session.join_url"
+                :href="session.join_url"
+                target="_blank"
+                rel="noopener"
+                class="ml-auto text-xs font-medium text-primary-600 hover:underline"
+              >
+                Join this session
+              </a>
+            </div>
+          </li>
+        </ul>
+        <p v-if="event.meeting_link && !hasSessionLinks" class="mt-3 text-sm">
+          <a
+            :href="event.meeting_link"
+            target="_blank"
+            rel="noopener"
+            class="font-medium text-primary-600 hover:underline"
+          >
+            Join online
+          </a>
+        </p>
+      </section>
+
+      <section
         aria-label="Share your feedback"
         class="mt-10 rounded-xl border border-gray-200 p-5 dark:border-gray-800"
       >
@@ -224,36 +392,59 @@ function formatDate(value: string | null): string {
         <p v-if="feedbackDone" class="mt-2 text-sm text-green-700">
           Thank you — your words have been shared with the organisers.
         </p>
-        <div v-else class="mt-3 space-y-3">
+        <div v-else class="mt-3 space-y-4">
           <UFormField label="Your name (optional)">
             <UInput v-model="feedback.name" placeholder="e.g. Adaeze" class="w-full" />
           </UFormField>
-          <UFormField label="What stood out?" required>
-            <UTextarea
-              v-model="feedback.message"
-              placeholder="The choir lifted the whole hall…"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="Rating (optional)">
-            <div class="flex gap-1" role="radiogroup" aria-label="Rating">
+          <UFormField label="How was it overall?">
+            <div
+              class="flex flex-wrap items-center gap-1"
+              role="radiogroup"
+              aria-label="Overall rating"
+            >
               <button
                 v-for="star in [1, 2, 3, 4, 5]"
                 :key="star"
                 type="button"
-                class="text-2xl"
+                class="rounded-md p-1 text-3xl leading-none transition hover:scale-110"
                 :class="
                   star <= feedback.rating
                     ? 'text-amber-500'
                     : 'text-gray-300 dark:text-gray-600'
                 "
-                :aria-label="`Rate ${star} of 5`"
+                :aria-label="`Rate ${star} out of 5`"
                 :aria-pressed="feedback.rating === star"
                 @click="feedback.rating = star"
               >
                 ★
               </button>
+              <span class="ml-1 text-xs text-gray-500">
+                {{ feedback.rating ? `${feedback.rating}/5` : 'Tap a star' }}
+              </span>
             </div>
+          </UFormField>
+          <FeedbackQuestionsInput
+            v-if="feedbackQuestions.length > 0"
+            v-model="feedbackAnswers"
+            :questions="feedbackQuestions"
+          />
+          <UFormField label="What could have been better? (optional)">
+            <UTextarea
+              v-model="feedback.message"
+              placeholder="Share a short note…"
+              class="w-full"
+              :rows="3"
+            />
+          </UFormField>
+          <UFormField
+            label="Ticket code (optional)"
+            hint="Add your ticket code if you would like your feedback linked to your registration."
+          >
+            <UInput
+              v-model="feedback.ticket_code"
+              placeholder="e.g. YSTC26-XXXXXX"
+              class="w-full"
+            />
           </UFormField>
           <UFormField label="Contact for follow-up (optional)">
             <UInput

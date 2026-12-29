@@ -41,9 +41,9 @@ const MATRIX = 'packages/shared/src/role-matrix.ts'
 const LEAVE_POST = 'apps/web/server/api/leave-requests/index.post.ts'
 
 describe('AFC-1077 super_admin assignment gate (POST)', () => {
-  it('keeps the area gate for the general path', () => {
+  it('keeps the admin access gate for the general path', () => {
     const src = codeOf(POST)
-    assert.match(src, /requireArea\(event\)/)
+    assert.match(src, /requireAccessViewer\(event\)/)
   })
 
   it('calls requireSuperAdmin when the requested role is super_admin', () => {
@@ -61,7 +61,7 @@ describe('AFC-1077 super_admin assignment gate (POST)', () => {
   it('the gate runs before any Directus write', () => {
     const src = codeOf(POST)
     const gate = src.indexOf('requireSuperAdmin(event)')
-    const write = src.indexOf('/users/invite')
+    const write = src.indexOf('await sendAccountSetupLink')
     assert.ok(
       gate !== -1 && write !== -1 && gate < write,
       'gate precedes the invite write',
@@ -70,9 +70,9 @@ describe('AFC-1077 super_admin assignment gate (POST)', () => {
 })
 
 describe('AFC-1077 super_admin assignment gate (PATCH)', () => {
-  it('keeps the area gate for the general path', () => {
+  it('keeps the admin access gate for the general path', () => {
     const src = codeOf(PATCH)
-    assert.match(src, /requireArea\(event\)/)
+    assert.match(src, /requireAccessViewer\(event\)/)
   })
 
   it('calls requireSuperAdmin when the requested role is super_admin', () => {
@@ -93,7 +93,7 @@ describe('AFC-1077 super_admin assignment gate (PATCH)', () => {
 describe('AFC-1077 gate behaviour', () => {
   it('requireSuperAdmin refuses non-super_admin actors with a 403', () => {
     const src = codeOf(GUARD)
-    assert.match(src, /staffRole !== 'super_admin'/)
+    assert.match(src, /userHasStaffRole\(scope\.session\.user, 'super_admin'\)/)
     assert.match(src, /statusCode: 403/)
   })
 
@@ -114,14 +114,17 @@ describe('AFC-1077 People-tab UI', () => {
   it('hides the super_admin option for non-super_admin sessions', () => {
     const src = codeOf(UI)
     assert.match(src, /isSuperAdmin/)
-    assert.match(src, /role\.name !== 'super_admin'/)
-    assert.match(src, /role\.name !== 'Administrator'/)
+    assert.match(src, /key === 'super_admin' \|\| key === 'Administrator'/)
   })
 
-  it('both staff-role selects share the filtered options', () => {
+  it('staff-role selects (edit, add, bulk) share the filtered options', () => {
     const src = codeOf(UI)
     const uses = src.match(/:items="roleOptions"/g) ?? []
-    assert.equal(uses.length, 2, 'edit + add selects both use the filtered roleOptions')
+    assert.equal(
+      uses.length,
+      3,
+      'edit + add + bulk selects all use the filtered roleOptions',
+    )
   })
 })
 

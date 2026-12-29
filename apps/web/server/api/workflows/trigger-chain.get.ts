@@ -186,6 +186,7 @@ export default defineEventHandler(async (event) => {
     const templateId =
       row.template === null || row.template === undefined ? null : String(row.template)
     return {
+      id: String(row.id),
       sequence: Number(row.sequence ?? 0),
       name: String(row.name ?? ''),
       delay_type: String(row.delay_type ?? ''),

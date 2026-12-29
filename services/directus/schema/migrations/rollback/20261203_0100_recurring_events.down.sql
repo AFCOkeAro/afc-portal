@@ -1,0 +1,13 @@
+DROP INDEX IF EXISTS events_is_series_idx;
+DROP INDEX IF EXISTS events_series_idx;
+ALTER TABLE events DROP CONSTRAINT IF EXISTS events_no_registration_closed_check;
+ALTER TABLE events DROP CONSTRAINT IF EXISTS events_series_shape_check;
+ALTER TABLE events DROP CONSTRAINT IF EXISTS events_recurrence_until_check;
+ALTER TABLE events DROP CONSTRAINT IF EXISTS events_registration_mode_check;
+ALTER TABLE events DROP CONSTRAINT IF EXISTS events_recurrence_check;
+ALTER TABLE events DROP COLUMN IF EXISTS feedback_enabled;
+ALTER TABLE events DROP COLUMN IF EXISTS registration_mode;
+ALTER TABLE events DROP COLUMN IF EXISTS recurrence_until;
+ALTER TABLE events DROP COLUMN IF EXISTS recurrence;
+ALTER TABLE events DROP COLUMN IF EXISTS is_series;
+ALTER TABLE events DROP COLUMN IF EXISTS series_id;

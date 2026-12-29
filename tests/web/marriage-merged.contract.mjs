@@ -48,12 +48,12 @@ describe('marriage merge — single sidebar entry', () => {
     assert.match(src, /to: '\/marriage'/)
   })
 
-  it('removes the pipeline/report menu duplicates, keeping Family placement', () => {
+  it('removes the pipeline/report menu duplicates, keeping Church Office placement', () => {
     const src = codeOf(NAV)
     assert.doesNotMatch(src, /Marriage pipeline/, 'no pipeline menu entry')
     assert.doesNotMatch(src, /Marriage report/, 'no report menu entry')
     assert.doesNotMatch(src, /marriage-cases/, 'no marriage-cases nav target')
-    assert.match(src, /group: 'family'/, 'Marriage stays under Family')
+    assert.match(src, /group: 'office'/, 'Marriage lives under Church Office')
   })
 
   it('keeps the marriage capability gates on the entry', () => {

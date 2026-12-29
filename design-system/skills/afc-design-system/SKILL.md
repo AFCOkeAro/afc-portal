@@ -58,6 +58,10 @@ threshold, not a preference.
    `--afc-control-min`. WCAG 2.2 AA 2.5.8 floor is 24px; AFC holds 44px.
 8. **Respect `prefers-reduced-motion`.** The token layer already collapses every
    duration. Never add a hand-written `transition` that bypasses the tokens.
+9. **Marital status has no "prefer not to say".** The AFC membership form offers
+   Single, Married, Widowed, Divorced and Separated only. Do not reintroduce
+   `unspecified` or a "prefer not to say" option in any form, profile, export or
+   filter.
 
 ---
 

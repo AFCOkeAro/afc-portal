@@ -1,29 +1,41 @@
 import {
   IMPORT_DOMAINS,
+  IMPORT_TEMPLATES,
   templateCsv,
   type ImportDomain,
 } from '../../../utils/prior-year-import'
-import { csvResponse, getPortalScope, requireCan } from '../../../utils/portal'
+import { buildPeopleTemplateWorkbook } from '../../../utils/people-template'
+import { buildXlsx } from '../../../utils/xlsx'
+import { csvResponse, getPortalScope, listItems, requireCan } from '../../../utils/portal'
 
 /**
- * Prior-year CSV templates (AFC-485, US-U2 AC1).
+ * Prior-year CSV/XLSX templates (AFC-485, extended 2026-12-03).
  *
- * GET /api/imports/:domain/template — one template per domain (attendance,
- * blessings, people, finance): the documented header row plus one example
- * row. The header is the contract the import endpoint validates against, so
- * the two cannot drift: both read IMPORT_TEMPLATES.
+ * GET /api/imports/:domain/template           CSV (header + example)
+ * GET /api/imports/:domain/template?format=xlsx
+ *                                             Excel workbook
  *
- * Templates are readable by any scoped role that can read the domain;
- * importing itself is create-gated in the POST route.
+ * The People workbook carries every field the staff form writes: required
+ * headers marked with `*`, a real branch-code dropdown, enum dropdowns and
+ * date cells that reject a non-date. The importer still validates every row
+ * server-side; Excel validation is a convenience.
  */
 const READ_COLLECTION: Record<ImportDomain, string> = {
   attendance: 'attendance_sessions',
   blessings: 'blessings',
   people: 'people',
   finance: 'branch_financial_records',
+  households: 'households',
+  visitors: 'visitors',
+  department_members: 'people_departments',
 }
 
-export default defineEventHandler(async (event): Promise<string> => {
+interface BranchOption {
+  code: string
+  name: string
+}
+
+export default defineEventHandler(async (event): Promise<string | Buffer> => {
   const domain = getRouterParam(event, 'domain') as ImportDomain
   if (!(IMPORT_DOMAINS as readonly string[]).includes(domain)) {
     throw createError({
@@ -34,9 +46,40 @@ export default defineEventHandler(async (event): Promise<string> => {
   }
   const scope = await getPortalScope(event)
   requireCan(scope, READ_COLLECTION[domain], 'read')
+
+  const format = String(getQuery(event).format ?? 'csv').toLowerCase()
+  if (format === 'xlsx') {
+    let buffer: Buffer
+    if (domain === 'people') {
+      const branches = await listItems<BranchOption>(event, scope, 'branches', {
+        fields: ['code', 'name'],
+        sort: 'code',
+        limit: -1,
+      })
+      buffer = buildPeopleTemplateWorkbook(branches.data)
+    } else {
+      buffer = buildXlsx([
+        {
+          name: 'Data',
+          header: IMPORT_TEMPLATES[domain].header,
+          rows: [IMPORT_TEMPLATES[domain].example],
+        },
+      ])
+    }
+    setHeader(
+      event,
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+    setHeader(
+      event,
+      'Content-Disposition',
+      `attachment; filename="${domain}-import-template.xlsx"`,
+    )
+    return buffer
+  }
+
   return csvResponse(event, `${domain}-import-template.csv`, [
-    // csvResponse expects pre-split rows; the template builder emits one
-    // string, so split it back into rows here (commas are bare in templates).
     ...templateCsv(domain)
       .trimEnd()
       .split('\n')

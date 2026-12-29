@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import YouthHubTabs from '~/components/YouthHubTabs.vue'
+import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
 import { COLLECTIONS } from '@afc/shared'
+import type { Paginated } from '~/types/portal'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -47,6 +50,53 @@ const { data, pending, error, refresh } = await useAsyncData(
 
 const rows = computed(() => data.value?.data ?? [])
 
+/** Table columns (board Dec 2026): toggleable + exported with the filters. */
+const progressColumns: TableColumnDef<ProgressRow>[] = [
+  { key: 'date', label: 'Date', value: (r) => r.progress_date ?? '' },
+  { key: 'assessment', label: 'Assessment', value: (r) => r.assessment ?? '' },
+  {
+    key: 'score',
+    label: 'Score',
+    value: (r) =>
+      r.max_score != null ? `${r.score ?? ''} / ${r.max_score}` : String(r.score ?? ''),
+  },
+  { key: 'remarks', label: 'Remarks', value: (r) => r.remarks ?? '' },
+  {
+    key: 'programme',
+    label: 'Programme',
+    defaultVisible: false,
+    value: (r) => r.programme ?? '',
+  },
+]
+const {
+  visibleKeys: progressVisibleKeys,
+  orderedVisibleColumns: progressVisibleColumns,
+  isVisible: progressColumnVisible,
+} = useColumnVisibility('campus-progress', progressColumns)
+
+const exportingProgress = ref(false)
+/** Export exactly the filtered set (all pages) with the visible columns. */
+async function exportProgressCsv(): Promise<void> {
+  exportingProgress.value = true
+  try {
+    const all = await fetchAllPages<ProgressRow>(
+      (page) =>
+        api.get<{ data: ProgressRow[]; meta: { total: number } }>(
+          '/api/campus/progress',
+          { query: { ...query.value, page, limit: 200 } },
+        ) as unknown as Promise<Paginated<ProgressRow>>,
+    )
+    const cols: TableColumnDef<ProgressRow>[] = progressVisibleColumns.value
+    downloadCsv(
+      `campus-progress-${new Date().toISOString().slice(0, 10)}.csv`,
+      cols.map((c) => c.label),
+      all.map((r) => cols.map((c) => c.value?.(r) ?? '')),
+    )
+  } finally {
+    exportingProgress.value = false
+  }
+}
+
 // Preloaded caller-scoped option lists for the searchable pickers below.
 // No new endpoints: same list routes the timetable/students pages use.
 const programmesQuery = await useAsyncData('campus-progress-programmes', () =>
@@ -64,7 +114,7 @@ const studentsQuery = await useAsyncData('campus-progress-students', () =>
 const programmeOptions = computed(() => [
   { label: 'All programmes', value: '' },
   ...(programmesQuery.data.value?.data ?? []).map((row) => ({
-    label: `${row.name} (${row.exam.toUpperCase()}${row.year ? ` ${row.year}` : ''})`,
+    label: `${row.name} (${row.exam === 'both' ? 'WAEC & UTME' : row.exam.toUpperCase()}${row.year ? ` ${row.year}` : ''})`,
     value: row.id,
   })),
 ])
@@ -127,6 +177,8 @@ async function saveProgress() {
         />
       </template>
     </PageHeader>
+    <YouthHubTabs />
+    <YouthTrackerTabs active="/youth/trackers/coaching" />
 
     <UCard class="mt-4">
       <div class="grid gap-3 sm:grid-cols-2">
@@ -205,6 +257,19 @@ async function saveProgress() {
     </PermissionGate>
 
     <UCard class="mt-4">
+      <div class="mt-4 flex flex-wrap justify-end gap-2">
+        <ColumnVisibilityMenu v-model="progressVisibleKeys" :columns="progressColumns" />
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-download"
+          label="Export CSV"
+          :loading="exportingProgress"
+          aria-label="Export filtered campus progress records as CSV"
+          @click="exportProgressCsv"
+        />
+      </div>
+
       <UAlert
         v-if="error"
         color="error"
@@ -229,10 +294,24 @@ async function saveProgress() {
             <tr
               class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
             >
-              <th class="px-3 py-2 font-medium">Date</th>
-              <th class="px-3 py-2 font-medium">Assessment</th>
-              <th class="px-3 py-2 font-medium">Score</th>
-              <th class="px-3 py-2 font-medium">Remarks</th>
+              <th v-if="progressColumnVisible('date')" class="px-3 py-2 font-medium">
+                Date
+              </th>
+              <th
+                v-if="progressColumnVisible('assessment')"
+                class="px-3 py-2 font-medium"
+              >
+                Assessment
+              </th>
+              <th v-if="progressColumnVisible('score')" class="px-3 py-2 font-medium">
+                Score
+              </th>
+              <th v-if="progressColumnVisible('remarks')" class="px-3 py-2 font-medium">
+                Remarks
+              </th>
+              <th v-if="progressColumnVisible('programme')" class="px-3 py-2 font-medium">
+                Programme
+              </th>
             </tr>
           </thead>
           <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
@@ -241,13 +320,22 @@ async function saveProgress() {
               :key="row.id"
               class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
             >
-              <td class="px-3 py-3">{{ row.progress_date ?? '—' }}</td>
-              <td class="px-3 py-3">{{ row.assessment ?? '—' }}</td>
-              <td class="px-3 py-3">
+              <td v-if="progressColumnVisible('date')" class="px-3 py-3">
+                {{ row.progress_date ?? '—' }}
+              </td>
+              <td v-if="progressColumnVisible('assessment')" class="px-3 py-3">
+                {{ row.assessment ?? '—' }}
+              </td>
+              <td v-if="progressColumnVisible('score')" class="px-3 py-3">
                 {{ row.score ?? '—'
                 }}{{ row.max_score != null ? ` / ${row.max_score}` : '' }}
               </td>
-              <td class="px-3 py-3">{{ row.remarks ?? '—' }}</td>
+              <td v-if="progressColumnVisible('remarks')" class="px-3 py-3">
+                {{ row.remarks ?? '—' }}
+              </td>
+              <td v-if="progressColumnVisible('programme')" class="px-3 py-3">
+                {{ row.programme ?? '—' }}
+              </td>
             </tr>
           </tbody>
         </table>

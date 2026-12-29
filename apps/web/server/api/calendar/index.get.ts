@@ -1,7 +1,25 @@
-import { calendarQuerySchema, combineCalendarFeed } from '@afc/shared'
+import {
+  calendarQuerySchema,
+  combineCalendarFeed,
+  lagosDateKey,
+  lagosDayEndUtc,
+  lagosDayStartUtc,
+  projectReminderOccurrences,
+} from '@afc/shared'
 import type { CalendarItem } from '@afc/shared'
 import { getPortalScope, eventScopeFilter, scopeFilter } from '../../utils/portal'
 import { logScopedQuery, tryListDomain } from '../../utils/office'
+import {
+  collectBirthdayItems,
+  collectWeddingAnniversaryItems,
+  recurringDates,
+} from '../../utils/people-celebrations'
+import {
+  loadCalendarReminderExceptions,
+  loadCalendarReminderRows,
+  reminderAppliesToScope,
+  reminderScopeIndex,
+} from '../../utils/calendar-reminders'
 
 /**
  * Map one-off celebration rows to feed items, splitting the register type
@@ -20,29 +38,6 @@ function celebrationTypeOf(type: unknown): 'birthday' | 'anniversary' | 'celebra
  * projection a birthday never appears in the viewed month. Feb 29 skips
  * non-leap years by design. Capped so an unbounded query cannot fan out.
  */
-const MAX_RECURRENCE = 400
-
-function recurringDates(month: number, day: number, from: string, to: string): string[] {
-  const out: string[] = []
-  const fromYear = Number(from.slice(0, 4))
-  const toYear = Number(to.slice(0, 4))
-  if (!Number.isFinite(fromYear) || !Number.isFinite(toYear) || toYear < fromYear)
-    return out
-  const mm = String(month).padStart(2, '0')
-  const dd = String(day).padStart(2, '0')
-  for (let year = fromYear; year <= toYear && out.length < MAX_RECURRENCE; year += 1) {
-    if (
-      month === 2 &&
-      day === 29 &&
-      !(year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0))
-    )
-      continue
-    const iso = `${year}-${mm}-${dd}`
-    if (iso >= from && iso <= to) out.push(iso)
-  }
-  return out
-}
-
 /**
  * GET /api/calendar?date_from=&date_to=&item_type=&scope_type= — unified
  * feed (US-U3 AC1/AC2). Combines sunday_services + events (+event_sessions
@@ -57,6 +52,47 @@ function recurringDates(month: number, day: number, from: string, to: string): s
  * or birth year ever enters the payload. Birthday/anniversary items are
  * the greeting, not the underlying date of birth.
  */
+/**
+ * Project an event into one item per calendar day, so a multi-day summit is
+ * visible on every day it runs rather than only its start date.
+ */
+function eventCalendarItems(row: Record<string, unknown>): CalendarItem[] {
+  const rawStart = String(row.start_at ?? '')
+  const start = rawStart ? lagosDateKey(rawStart) : ''
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return []
+  const rawEnd = row.end_at ? lagosDateKey(String(row.end_at)) : start
+  const end = /^\d{4}-\d{2}-\d{2}$/.test(rawEnd) ? rawEnd : start
+  const startDate = new Date(`${start}T00:00:00Z`)
+  const endDate = new Date(`${end}T00:00:00Z`)
+  const span =
+    endDate >= startDate
+      ? Math.min(
+          60,
+          Math.floor((endDate.getTime() - startDate.getTime()) / 86_400_000) + 1,
+        )
+      : 1
+  const items: CalendarItem[] = []
+  for (let day = 0; day < span; day += 1) {
+    const iso = new Date(startDate.getTime() + day * 86_400_000)
+      .toISOString()
+      .slice(0, 10)
+    items.push({
+      id: span > 1 ? `${String(row.id)}@${iso}` : String(row.id),
+      item_type: 'event',
+      title: String(row.title ?? 'Event'),
+      date: iso,
+      starts_at: day === 0 && rawStart ? rawStart : null,
+      branch: row.branch ? String(row.branch) : null,
+      zone: null,
+      href: `/events/${String(row.id)}`,
+      end_date: span > 1 ? end : null,
+      day_index: span > 1 ? day + 1 : null,
+      total_days: span > 1 ? span : null,
+    })
+  }
+  return items
+}
+
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   const parsed = calendarQuerySchema.safeParse({
@@ -71,6 +107,31 @@ export default defineEventHandler(async (event) => {
     : { date_from: undefined, date_to: undefined, item_type: undefined }
   logScopedQuery(scope, 'calendar.read', { ...filters })
 
+  // Window for event filtering and recurrence projection. The page sends the
+  // visible range; default to the current Lagos month when absent.
+  const today = lagosDateKey(new Date().toISOString())
+  const from = filters.date_from ?? `${today.slice(0, 7)}-01`
+  const to = filters.date_to ?? `${today.slice(0, 7)}-31`
+  const baseEventFilter = eventScopeFilter(scope)
+  const eventConditions: Record<string, unknown>[] = []
+  if (filters.date_from) {
+    eventConditions.push({
+      _or: [
+        { end_at: { _gte: lagosDayStartUtc(filters.date_from) } },
+        { end_at: { _null: true } },
+      ],
+    })
+  }
+  if (filters.date_to) {
+    eventConditions.push({ start_at: { _lte: lagosDayEndUtc(filters.date_to) } })
+  }
+  const eventFilter =
+    eventConditions.length === 0
+      ? baseEventFilter
+      : Object.keys(baseEventFilter).length === 0
+        ? { _and: eventConditions }
+        : { _and: [baseEventFilter, ...eventConditions] }
+
   const [services, events, celebrations, tasks, marriages] = await Promise.all([
     tryListDomain<Record<string, unknown>>(event, scope, 'sunday_services', {
       filter: { ...scopeFilter(scope) },
@@ -78,9 +139,10 @@ export default defineEventHandler(async (event) => {
       sort: 'service_date',
     }),
     tryListDomain<Record<string, unknown>>(event, scope, 'events', {
-      filter: { ...eventScopeFilter(scope) },
-      fields: ['id', 'title', 'start_at', 'branch'],
+      filter: eventFilter,
+      fields: ['id', 'title', 'start_at', 'end_at', 'branch'],
       sort: 'start_at',
+      limit: 1000,
     }),
     tryListDomain<Record<string, unknown>>(event, scope, 'celebrations', {
       filter: { ...scopeFilter(scope) },
@@ -106,11 +168,86 @@ export default defineEventHandler(async (event) => {
     }),
   ])
 
-  // Window for recurrence projection. The page always sends the visible
-  // range; default to the current month when it does not.
-  const today = new Date().toISOString().slice(0, 10)
-  const from = filters.date_from ?? `${today.slice(0, 7)}-01`
-  const to = filters.date_to ?? today.slice(0, 7) + '-31'
+  const [
+    birthdayItems,
+    anniversaryItems,
+    reminderRows,
+    reminderExceptions,
+    reminderIndex,
+  ] = await Promise.all([
+    collectBirthdayItems(event, scope, from, to),
+    collectWeddingAnniversaryItems(event, scope, from, to),
+    loadCalendarReminderRows(event),
+    loadCalendarReminderExceptions(event),
+    reminderScopeIndex(event, scope),
+  ])
+  const visibleReminders = reminderRows.filter((row) =>
+    reminderAppliesToScope(row, reminderIndex),
+  )
+  const reminderIds = new Set(visibleReminders.map((row) => String(row.id)))
+  const exceptionsByReminder = new Map<
+    string,
+    Array<{
+      occurrence_date: string
+      action: 'moved' | 'cancelled'
+      moved_to: string | null
+      moved_time: string | null
+      note: string | null
+    }>
+  >()
+  for (const exception of reminderExceptions) {
+    if (!reminderIds.has(String(exception.reminder))) continue
+    const list = exceptionsByReminder.get(String(exception.reminder)) ?? []
+    list.push({
+      occurrence_date: exception.occurrence_date,
+      action: exception.action,
+      moved_to: exception.moved_to,
+      moved_time: exception.moved_time ?? null,
+      note: exception.note,
+    })
+    exceptionsByReminder.set(String(exception.reminder), list)
+  }
+  const reminderItems: CalendarItem[] = []
+  for (const row of visibleReminders) {
+    const occurrences = projectReminderOccurrences(
+      {
+        id: String(row.id),
+        title: row.title,
+        start_date: row.start_date,
+        end_date: row.end_date,
+        recurrence: row.recurrence,
+        interval_count: row.interval_count,
+        weekday: row.weekday,
+        day_of_month: row.day_of_month,
+        nth: row.nth,
+        month: row.month,
+        start_time: row.start_time,
+        location: row.location,
+        is_active: row.is_active,
+        paused_from: row.paused_from,
+        paused_until: row.paused_until,
+      },
+      exceptionsByReminder.get(String(row.id)) ?? [],
+      from,
+      to,
+    )
+    for (const occurrence of occurrences) {
+      reminderItems.push({
+        id: `${String(row.id)}@${occurrence.original_date}${occurrence.moved ? `>${occurrence.date}` : ''}`,
+        item_type: 'reminder',
+        title: occurrence.label
+          ? `${String(row.title)} — ${occurrence.label}`
+          : String(row.title),
+        date: occurrence.date,
+        starts_at: occurrence.start_time
+          ? `${occurrence.date}T${occurrence.start_time}:00`
+          : null,
+        branch: row.branch ? String(row.branch) : null,
+        zone: row.zone ? String(row.zone) : null,
+        href: null,
+      })
+    }
+  }
 
   const dated: CalendarItem[] = []
   const undated: CalendarItem[] = []
@@ -194,21 +331,15 @@ export default defineEventHandler(async (event) => {
         zone: row.zone ? String(row.zone) : null,
         href: `/services/${String(row.id)}`,
       })),
-      event: events.map((row) => ({
-        id: String(row.id),
-        item_type: 'event' as const,
-        title: String(row.title ?? 'Event'),
-        date: String(row.start_at ?? '').slice(0, 10),
-        starts_at: row.start_at ? String(row.start_at) : null,
-        branch: row.branch ? String(row.branch) : null,
-        zone: null,
-        href: `/events/${String(row.id)}`,
-      })),
+      event: events.flatMap((row) => eventCalendarItems(row)),
+      reminder: reminderItems,
       celebration: [...undated, ...dated].filter(
         (item) => item.item_type === 'celebration',
       ),
-      birthday: [...undated, ...dated].filter((item) => item.item_type === 'birthday'),
-      anniversary: [...undated, ...dated].filter(
+      birthday: [...undated, ...dated, ...birthdayItems].filter(
+        (item) => item.item_type === 'birthday',
+      ),
+      anniversary: [...undated, ...dated, ...anniversaryItems].filter(
         (item) => item.item_type === 'anniversary',
       ),
       task: tasks

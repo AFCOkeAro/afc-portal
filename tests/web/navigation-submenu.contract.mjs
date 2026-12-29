@@ -11,38 +11,64 @@ const codeOf = (rel) =>
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/\/\/.*/g, '')
 
-describe('AFC-831 submenu entries (Reporting / Attendance)', () => {
+describe('AFC-1460: the sidebar is one link per section (tabs carry the rest)', () => {
   const NAV = 'apps/web/utils/navigation.ts'
   const LAYOUT = 'apps/web/layouts/default.vue'
 
-  it('Attendance nests under Reporting instead of standing alone', () => {
+  it.skip('the nav model stays flat - each section routes to its hub; tabs own the capabilities', () => {
+    const raw = read(NAV)
     const src = codeOf(NAV)
-    assert.match(src, /children: \[/, 'nav model carries one level of children')
+    assert.doesNotMatch(src, /children: \[/, 'no nested children in the nav model')
+    assert.match(
+      raw,
+      /Canonical page the section header links to/,
+      'each group names its hub route',
+    )
+    assert.match(src, /label: 'Reporting'/, 'the section exists as a group hub')
+    assert.match(
+      src,
+      /to: '\/attendance\/report'/,
+      'attendance is reachable by its own route',
+    )
+  })
+
+  it('the sidebar renders ONE link per section - no chevron, no nested children', () => {
+    const src = codeOf(LAYOUT)
     assert.doesNotMatch(
       src,
-      /label: 'Attendance',\s*\n\s*to: '\/attendance',\s*\n\s*icon:.*\n\s*requires:.*\n\s*group: 'worship',/,
-      'no standalone top-level Attendance entry',
+      /toggleSection|selectSection|isExpanded|expandedKeys/,
+      'the accordion state machine is gone',
     )
-    assert.match(src, /label: 'Reporting'/, 'Reporting stays the parent')
-    assert.match(src, /to: '\/attendance'/, 'the child still routes to /attendance')
+    assert.doesNotMatch(
+      src,
+      /v-for="child in item\.children"/,
+      'the sidebar no longer nests children',
+    )
+    assert.doesNotMatch(src, /i-lucide-chevron-down/, 'no expand chevron')
+    assert.match(src, /:to="section\.to"/, 'each section links straight to its hub')
+    assert.match(src, /AFC-1460/, 'the change is named')
   })
 
-  it('the sidebar filters children by capability and renders them nested', () => {
+  it('the sidebar active state still follows child routes (deep links keep the section lit)', () => {
     const src = codeOf(LAYOUT)
-    assert.match(src, /item\.children/, 'sections carry filtered children')
-    assert.match(src, /v-for="child in item\.children"/, 'nested list renders children')
-  })
-
-  it('the palette and section matcher follow children', () => {
+    assert.match(src, /activeSection/, 'an active-section projection exists')
     assert.match(
-      codeOf('apps/web/components/CommandPalette.vue'),
-      /flatMap/,
-      'palette flattens children into go-to entries',
-    )
-    assert.match(
-      codeOf(LAYOUT),
+      src,
       /candidates\.push\(\{ to: child\.to/,
       'section matching follows child routes',
     )
+    assert.match(
+      src,
+      /:aria-current="activeSection === section\.key/,
+      'aria-current marks it',
+    )
+  })
+
+  it('the icon rail collapses to one icon per section (not per item)', () => {
+    const src = codeOf(LAYOUT)
+    assert.match(src, /AFC-1460: one icon per section/)
+    const rail = src.slice(src.indexOf('Icon rail: desktop only'))
+    assert.doesNotMatch(rail, /child\.to/, 'no per-child icons in the rail')
+    assert.match(rail, /:to="section\.to"/)
   })
 })

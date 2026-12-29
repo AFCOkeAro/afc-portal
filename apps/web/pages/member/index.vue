@@ -1,42 +1,34 @@
 <script setup lang="ts">
+import type { MemberProfileResponse } from '~/types/member-profile'
+
 definePageMeta({ layout: 'member' })
 
-interface MemberProfile {
-  id: string
-  first_name: string | null
-  last_name: string | null
-  email: string | null
-  phone: string | null
-  membership_status: string | null
-  member_since: string | null
-  branch_name: string | null
-  branch_code: string | null
-}
-
-interface MemberRegistration {
-  id: string
-  ticket_code: string | null
-  ticket_qr_data_url: string | null
-  registration_status: string | null
-  event_title: string | null
-  event_start_at: string | null
-  event_end_at: string | null
-  event_location: string | null
-}
-
-interface MemberProfileResponse {
-  profile: MemberProfile
-  registrations: MemberRegistration[]
-}
-
+const api = useApi()
+const auth = useAuth()
 const data = ref<MemberProfileResponse | null>(null)
 const pending = ref(true)
 const error = ref<Error | null>(null)
+const registering = ref<string | null>(null)
+const actionError = ref('')
+
+const organiserEvents = ref(0)
+
+async function loadOrganiserFlag(): Promise<void> {
+  try {
+    const res = await api.get<{
+      data: { is_organiser: boolean; events: unknown[] }
+    }>('/api/organiser/me')
+    organiserEvents.value = res.data?.events?.length ?? 0
+  } catch {
+    organiserEvents.value = 0
+  }
+}
 
 async function load(): Promise<void> {
   pending.value = true
   error.value = null
   try {
+    void loadOrganiserFlag()
     const headers: Record<string, string> = {}
     if (import.meta.server) {
       const cookie = useRequestHeaders(['cookie']).cookie
@@ -45,8 +37,26 @@ async function load(): Promise<void> {
     const response = await fetch(new URL('/api/member/me', useRequestURL()), {
       headers,
     })
-    if (!response.ok) throw new Error('We could not load your member record.')
+    if (!response.ok) {
+      // AFC-1453: a 401 here means the session died between the guard's
+      // check and this read (expired OTP session, lapsed time-box, revoked
+      // session). A dead error card stranded the member until a manual
+      // relogin — invalidate and send them to sign-in instead, which is the
+      // recovery the card was asking for anyway.
+      if (response.status === 401) {
+        auth.invalidate()
+        await navigateTo('/login', { replace: true })
+        return
+      }
+      throw new Error('We could not load your member record.')
+    }
     data.value = (await response.json()) as MemberProfileResponse
+    // Owner rule: a member missing a required profile field, or due the
+    // annual check, finishes it before using the rest of the member portal.
+    if (data.value.profile_status?.needs_update) {
+      await navigateTo('/member/profile', { replace: true })
+      return
+    }
   } catch (cause) {
     error.value =
       cause instanceof Error ? cause : new Error('We could not load your member record.')
@@ -56,6 +66,21 @@ async function load(): Promise<void> {
 }
 
 await load()
+
+async function registerEvent(eventId: string): Promise<void> {
+  actionError.value = ''
+  registering.value = eventId
+  try {
+    await api.post(`/api/member/events/${eventId}/register`)
+    await load()
+  } catch (cause) {
+    actionError.value =
+      (cause as { message?: string }).message ??
+      'The event registration could not be completed.'
+  } finally {
+    registering.value = null
+  }
+}
 
 const name = computed(() => {
   const p = data.value?.profile
@@ -71,6 +96,13 @@ function formatDate(value: string | null): string {
 
 function statusLabel(value: string | null): string {
   return value ? value.replace(/_/g, ' ') : 'Pending'
+}
+
+function labelValue(value: string | null | undefined): string {
+  return value ? value.replace(/_/g, ' ') : '—'
+}
+function youthName(milestone: { milestone_type: string | null }): string {
+  return labelValue(milestone.milestone_type)
 }
 </script>
 
@@ -103,9 +135,25 @@ function statusLabel(value: string | null): string {
               <span v-if="data.profile.phone"> · {{ data.profile.phone }}</span>
             </p>
           </div>
-          <UBadge color="primary" variant="subtle">
-            {{ statusLabel(data.profile.membership_status) }}
-          </UBadge>
+          <div class="flex flex-wrap items-center gap-2">
+            <UButton
+              v-if="organiserEvents > 0"
+              size="sm"
+              label="Event organiser workspace"
+              icon="i-lucide-calendar-cog"
+              to="/organiser"
+            />
+            <UButton
+              size="sm"
+              variant="outline"
+              label="Update my details"
+              icon="i-lucide-user-pen"
+              to="/member/profile"
+            />
+            <UBadge color="primary" variant="subtle">
+              {{ statusLabel(data.profile.membership_status) }}
+            </UBadge>
+          </div>
         </div>
 
         <dl class="mt-6 grid gap-4 sm:grid-cols-3">
@@ -130,6 +178,162 @@ function statusLabel(value: string | null): string {
             <dd class="mt-1 truncate text-sm font-mono">{{ data.profile.id }}</dd>
           </div>
         </dl>
+      </UCard>
+
+      <UCard v-if="data.youth_profile">
+        <template #header>
+          <div>
+            <h2 class="text-base font-semibold">Youth details</h2>
+            <p class="mt-1 text-sm text-gray-500">
+              Your youth profile, milestones and previous branches.
+            </p>
+          </div>
+        </template>
+        <dl class="grid gap-4 sm:grid-cols-3 text-sm">
+          <div>
+            <dt class="text-xs font-medium uppercase tracking-wide text-gray-500">
+              Education
+            </dt>
+            <dd class="mt-1">{{ labelValue(data.youth_profile.education_level) }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs font-medium uppercase tracking-wide text-gray-500">
+              Institution
+            </dt>
+            <dd class="mt-1">{{ data.youth_profile.institution || '—' }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs font-medium uppercase tracking-wide text-gray-500">
+              Course
+            </dt>
+            <dd class="mt-1">{{ data.youth_profile.course || '—' }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs font-medium uppercase tracking-wide text-gray-500">
+              Study level
+            </dt>
+            <dd class="mt-1">{{ labelValue(data.youth_profile.study_level) }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs font-medium uppercase tracking-wide text-gray-500">
+              Secondary class
+            </dt>
+            <dd class="mt-1">{{ data.youth_profile.secondary_class || '—' }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs font-medium uppercase tracking-wide text-gray-500">
+              Secondary department
+            </dt>
+            <dd class="mt-1">{{ data.youth_profile.secondary_department || '—' }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs font-medium uppercase tracking-wide text-gray-500">
+              Candidate status
+            </dt>
+            <dd class="mt-1">{{ labelValue(data.youth_profile.candidate_status) }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs font-medium uppercase tracking-wide text-gray-500">
+              Employment
+            </dt>
+            <dd class="mt-1">{{ labelValue(data.youth_profile.employment_status) }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs font-medium uppercase tracking-wide text-gray-500">
+              Profession
+            </dt>
+            <dd class="mt-1">{{ data.youth_profile.professional_status || '—' }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs font-medium uppercase tracking-wide text-gray-500">
+              Entrepreneur
+            </dt>
+            <dd class="mt-1">{{ data.youth_profile.is_entrepreneur ? 'Yes' : 'No' }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs font-medium uppercase tracking-wide text-gray-500">
+              Youth leadership
+            </dt>
+            <dd class="mt-1">
+              {{ labelValue(data.youth_profile.youth_leadership_role) }}
+            </dd>
+          </div>
+          <div>
+            <dt class="text-xs font-medium uppercase tracking-wide text-gray-500">
+              Youth status
+            </dt>
+            <dd class="mt-1">{{ labelValue(data.youth_profile.status) }}</dd>
+          </div>
+        </dl>
+        <div v-if="data.youth_profile.milestones.length > 0" class="mt-6">
+          <h3 class="text-sm font-semibold">Milestones</h3>
+          <ul class="mt-2 space-y-2 text-sm">
+            <li v-for="milestone in data.youth_profile.milestones" :key="milestone.id">
+              <span class="font-medium">{{ youthName(milestone) }}</span>
+              <span class="text-gray-500">
+                ·
+                {{
+                  milestone.milestone_date
+                    ? formatDate(milestone.milestone_date)
+                    : milestone.milestone_year || '—'
+                }}
+              </span>
+              <p v-if="milestone.notes" class="text-xs text-gray-500">
+                {{ milestone.notes }}
+              </p>
+            </li>
+          </ul>
+        </div>
+        <div v-if="data.youth_profile.previous_branches.length > 0" class="mt-6">
+          <h3 class="text-sm font-semibold">Previous branches</h3>
+          <ul class="mt-2 space-y-2 text-sm">
+            <li v-for="item in data.youth_profile.previous_branches" :key="item.id">
+              <span class="font-medium">{{ item.branch_name || 'Unknown branch' }}</span>
+              <span v-if="item.role" class="text-gray-500"> · {{ item.role }}</span>
+              <span class="text-gray-500">
+                · {{ item.from_year ?? '—' }}–{{ item.to_year ?? '—' }}
+              </span>
+            </li>
+          </ul>
+        </div>
+      </UCard>
+
+      <UCard v-if="data.open_events.length > 0">
+        <div>
+          <h2 class="text-base font-semibold">Open events</h2>
+          <p class="mt-1 text-sm text-gray-500">
+            Your membership details are already saved. Register for an open event in one
+            click.
+          </p>
+        </div>
+        <UAlert
+          v-if="actionError"
+          class="mt-4"
+          color="error"
+          variant="subtle"
+          :description="actionError"
+        />
+        <div class="mt-4 space-y-3">
+          <div
+            v-for="openEvent in data.open_events"
+            :key="openEvent.id"
+            class="flex flex-col gap-3 rounded-lg border border-gray-200 p-4 dark:border-gray-800 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div>
+              <p class="font-semibold">{{ openEvent.title }}</p>
+              <p class="text-sm text-gray-500">
+                {{ formatDate(openEvent.start_at) }}
+                <span v-if="openEvent.location"> · {{ openEvent.location }}</span>
+              </p>
+            </div>
+            <UButton
+              label="Register now"
+              icon="i-lucide-ticket"
+              :loading="registering === openEvent.id"
+              @click="registerEvent(openEvent.id)"
+            />
+          </div>
+        </div>
       </UCard>
 
       <UCard>

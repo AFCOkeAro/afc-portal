@@ -95,13 +95,13 @@ export default defineEventHandler(async (event) => {
           'leave_requests',
           {
             filter: mergeFilters(
-              { person: { _in: personIds } },
+              { requester_person: { _in: personIds } },
               { status: { _eq: 'approved' } },
               { start_date: { _gte: from } },
               { start_date: { _lte: to } },
               scopeFilter(scope),
             ),
-            fields: ['person', 'start_date', 'end_date'],
+            fields: ['requester_person', 'start_date', 'end_date'],
             limit: 500,
           },
         )
@@ -113,7 +113,7 @@ export default defineEventHandler(async (event) => {
             String(row.end_date ?? ''),
           )
           if (days === null) continue
-          const key = `${String(row.person)}:${String(row.start_date).slice(0, 4)}`
+          const key = `${String(row.requester_person)}:${String(row.start_date).slice(0, 4)}`
           usedByPersonYear.set(key, (usedByPersonYear.get(key) ?? 0) + days)
         }
       }

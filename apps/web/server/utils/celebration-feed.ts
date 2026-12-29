@@ -40,6 +40,10 @@ const CELEBRATION_FIELDS = [
  * never in feed payloads"). `is_minor` rides along because the detail page
  * shows the stored guardian-consent state next to it.
  */
+function celebrationTypeLabel(type: string): string {
+  return type === 'new_birth' ? 'New birth' : type.replace(/_/g, ' ')
+}
+
 export const CELEBRATION_PERSON_FIELDS = [
   'id',
   'first_name',
@@ -323,7 +327,7 @@ export function celebrationsToCsv(rows: CelebrationRow[]): string[][] {
       row.branch_name ?? String(row.branch ?? ''),
       row.zone_name ?? (row.zone ? String(row.zone) : ''),
       row.person_name ?? String(row.person ?? ''),
-      row.title || String(row.type).replace(/_/g, ' '),
+      row.title || celebrationTypeLabel(String(row.type ?? '')),
       row.event_date,
       row.visibility,
       row.status,
@@ -363,7 +367,7 @@ export function celebrationsToCalendarItems(
           item_type: 'celebration',
           title:
             row.title ||
-            `${String(row.type).replace(/_/g, ' ')} — ${row.person_name ?? ''}`,
+            `${celebrationTypeLabel(String(row.type ?? ''))} — ${row.person_name ?? ''}`,
           date: occurrence,
           starts_at: null,
           branch: row.branch,
@@ -377,7 +381,7 @@ export function celebrationsToCalendarItems(
         item_type: 'celebration',
         title:
           row.title ||
-          `${String(row.type).replace(/_/g, ' ')} — ${row.person_name ?? ''}`,
+          `${celebrationTypeLabel(String(row.type ?? ''))} — ${row.person_name ?? ''}`,
         date: row.event_date,
         starts_at: null,
         branch: row.branch,

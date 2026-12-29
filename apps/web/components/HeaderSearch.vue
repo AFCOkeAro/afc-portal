@@ -87,12 +87,10 @@ onUnmounted(() => {
   <div class="flex min-w-0 flex-1 items-center justify-center px-1 sm:px-2">
     <!-- Desktop: inline field + palette trigger (AFC-717) -->
     <div ref="desktopWrap" class="hidden w-full max-w-md items-center gap-1 md:flex">
-      <UInput
+      <SearchInput
         v-model="text"
-        icon="i-lucide-search"
         placeholder="Search…  ( / )"
         aria-label="Site search"
-        class="w-full"
         @keyup.enter="submit"
         @keyup.escape="onEscape"
       />
@@ -120,13 +118,10 @@ onUnmounted(() => {
         @click="openPalette"
       />
       <div v-else ref="mobileWrap" class="flex w-full items-center gap-1">
-        <UInput
+        <SearchInput
           v-model="text"
-          icon="i-lucide-search"
           placeholder="Search…"
           aria-label="Site search"
-          class="w-full"
-          autofocus
           @keyup.enter="submit"
           @keyup.escape="onEscape"
         />

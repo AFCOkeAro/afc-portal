@@ -72,9 +72,10 @@ export const householdWizardMemberSchema = z.object({
   /** Optional; appended to last_name (no suffix column exists). */
   suffix: z.string().trim().max(20).optional(),
   gender: householdWizardGenderSchema,
-  date_of_birth: dateSchema
-    .optional()
-    .transform((value) => (value === '' ? undefined : value)),
+  date_of_birth: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    dateSchema.optional(),
+  ),
   phone: wizardPhoneSchema,
   email: wizardEmailSchema,
   /**
@@ -111,6 +112,8 @@ const MAX_WIZARD_MEMBERS = 20
 
 export const householdWizardSchema = z
   .object({
+    /** Existing household to append members to. When absent a new household is created. */
+    household_id: uuidSchema.optional(),
     /** Optional; the server defaults to the caller's branch when absent. */
     branch: uuidSchema.optional(),
     /** Optional; the server defaults to "<head last name> family". */
@@ -130,10 +133,13 @@ export const householdWizardSchema = z
     country: optionalText(120),
     latitude: z.number().min(-90).max(90).optional(),
     longitude: z.number().min(-180).max(180).optional(),
+    /** Single-parent household tag (Dec 2026). */
+    single_parent: z.boolean().optional(),
     /** Optional wedding date; stored on households.wedding_date (AFC-771). */
-    wedding_date: dateSchema
-      .optional()
-      .transform((value) => (value === '' ? undefined : value)),
+    wedding_date: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      dateSchema.optional(),
+    ),
     members: z
       .array(householdWizardMemberSchema)
       .min(1, 'Add at least one person')
@@ -141,7 +147,7 @@ export const householdWizardSchema = z
   })
   .superRefine((value, context) => {
     const heads = value.members.filter((member) => member.role === 'head_of_household')
-    if (heads.length === 0) {
+    if (!value.household_id && heads.length === 0) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['members'],

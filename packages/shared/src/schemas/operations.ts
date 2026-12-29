@@ -6,7 +6,14 @@
  * are reviewed together.
  */
 import { z } from 'zod'
-import { dateSchema, moneySchema, optionalNote, optionalText } from './common'
+import {
+  dateSchema,
+  moneySchema,
+  optionalNote,
+  optionalText,
+  optionalTime,
+  timeSchema,
+} from './common'
 
 const SESSION_TYPES = [
   'sunday_service',
@@ -14,6 +21,23 @@ const SESSION_TYPES = [
   'event',
   'camp',
   'department',
+  // Event programme formats (0088). These are schedule types, not the
+  // church-service split keys in SERVICE_TYPE_KEYS.
+  'breakout',
+  'panel',
+  'talk',
+  'q_and_a',
+  'workshop',
+  'worship',
+  'other',
+  // Narrative/programme sub-sessions (board 2026-12-03).
+  'article_review',
+  'interactive',
+  'prayer_session',
+  'keynote',
+  'movie',
+  // Meal/refreshment session (event meal check-in).
+  'meal',
 ] as const
 
 /**
@@ -34,9 +58,48 @@ export const attendanceSessionFormSchema = z.object({
   headcount_men: z.coerce.number().int().min(0).default(0),
   headcount_women: z.coerce.number().int().min(0).default(0),
   headcount_children: z.coerce.number().int().min(0).default(0),
+  start_time: optionalTime(),
+  end_time: optionalTime(),
+  venue: optionalText(200),
+  speaker: optionalText(36),
+  /** Multi-speaker (0130): the full set; the legacy speaker mirrors the first. */
+  speakers: z.array(z.string().trim().min(1).max(36)).max(20).optional(),
+  /** Hybrid breakout link; empty means the single event link/venue applies. */
+  join_url: optionalText(500),
+  public_visible: z.boolean().default(true),
+  requires_checkout: z.boolean().default(false),
+  summary: optionalNote(),
 })
 
 export type AttendanceSessionForm = z.infer<typeof attendanceSessionFormSchema>
+
+/**
+ * Schedule-only patch (0088): the builder edits a session's type, name,
+ * date, time, room and speaker without resending the capture counts.
+ */
+const clearableText = (max: number) =>
+  z.union([z.string().trim().max(max), z.literal(''), z.null()]).optional()
+
+export const attendanceSessionSchedulePatchSchema = z.object({
+  session_date: dateSchema.optional(),
+  session_type: z.enum(SESSION_TYPES).optional(),
+  session_name: z.string().trim().min(1, 'Name the session').max(200).optional(),
+  // Schedule fields are clearable: '' and null both mean "remove this value",
+  // while an absent key means "leave it alone".
+  start_time: z.union([timeSchema, z.literal(''), z.null()]).optional(),
+  end_time: z.union([timeSchema, z.literal(''), z.null()]).optional(),
+  venue: clearableText(200),
+  speaker: clearableText(36),
+  /** Multi-speaker (0130): absent leaves the set alone; [] clears it. */
+  speakers: z.array(z.string().trim().min(1).max(36)).max(20).optional(),
+  join_url: clearableText(500),
+  public_visible: z.boolean().optional(),
+  requires_checkout: z.boolean().optional(),
+  summary: clearableText(4000),
+})
+export type AttendanceSessionSchedulePatch = z.infer<
+  typeof attendanceSessionSchedulePatchSchema
+>
 
 export function headcountTotal(form: {
   headcount_men: number
@@ -84,12 +147,21 @@ export const COLLABORATOR_AREAS = [
   'resources',
   'budget',
   'registration',
+  'announcements',
+  'drive',
 ] as const
 
-export const collaboratorFormSchema = z.object({
-  person: z.string().uuid('Choose a person'),
-  areas: z.array(z.enum(COLLABORATOR_AREAS)).min(1, 'Tick at least one area').max(6),
-})
+export const collaboratorFormSchema = z
+  .object({
+    person: z.string().uuid('Choose a person'),
+    areas: z.array(z.enum(COLLABORATOR_AREAS)).min(1, 'Tick at least one area').max(8),
+    /** Tabs the organiser can open but cannot change. */
+    read_only_areas: z.array(z.enum(COLLABORATOR_AREAS)).max(8).default([]),
+  })
+  .refine((form) => form.read_only_areas.every((area) => form.areas.includes(area)), {
+    message: 'Read-only areas must be among the granted areas',
+    path: ['read_only_areas'],
+  })
 
 export type CollaboratorForm = z.infer<typeof collaboratorFormSchema>
 
@@ -189,6 +261,10 @@ export const sessionActivityFormSchema = z.object({
   position: z.coerce.number().int().min(0).default(0),
   duration_minutes: z.coerce.number().int().min(0).max(1440).optional(),
   notes: optionalText(2000),
+  /** Optional speaker booking this item belongs to (0083). */
+  speaker: z.union([z.string().trim().max(36), z.null()]).optional(),
+  /** Multi-speaker (0130): the full set; the legacy speaker mirrors the first. */
+  speakers: z.array(z.string().trim().min(1).max(36)).max(20).optional(),
 })
 export type SessionActivityForm = z.infer<typeof sessionActivityFormSchema>
 export const sessionActivityPatchSchema = sessionActivityFormSchema.partial()
@@ -196,26 +272,53 @@ export type SessionActivityPatch = z.infer<typeof sessionActivityPatchSchema>
 export const OUTREACH_LOCATION_CATEGORIES = [
   'primary_school',
   'secondary_school',
+  'primary_secondary',
+  'nursery_primary',
+  'nursery_only',
   'prison',
   'skills_centre',
   'hospital',
   'other',
 ] as const
+
+export const OUTREACH_LOCATION_CATEGORY_LABELS: Record<string, string> = {
+  primary_school: 'Primary school',
+  secondary_school: 'Secondary school',
+  primary_secondary: 'Primary & secondary school',
+  nursery_primary: 'Nursery & primary school',
+  nursery_only: 'Nursery only',
+  prison: 'Prison',
+  skills_centre: 'Skills centre',
+  hospital: 'Hospital',
+  other: 'Other',
+}
+
+export const OUTREACH_LOCATION_STATUSES = ['active', 'inactive'] as const
 export const OUTREACH_LOCATION_OWNERSHIP = ['private', 'public'] as const
+export const OUTREACH_VISITING_DAYS = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+] as const
 /**
  * AVS mission field (AFC-841). Branch/zone stamp server-side from the
  * caller's scope (0044 choice-8); contact + visiting days are free text.
  */
 export const outreachLocationFormSchema = z.object({
-  branch: optionalText(36),
+  branch: optionalText(36).nullable(),
   name: z.string().trim().min(1, 'Name the location').max(200),
   category: z.enum(OUTREACH_LOCATION_CATEGORIES),
-  address: optionalText(1000),
+  address: optionalText(1000).nullable(),
   ownership: z.enum(OUTREACH_LOCATION_OWNERSHIP).default('private'),
-  contact_name: optionalText(200),
-  contact_phone: optionalText(40),
-  visiting_days: optionalText(200),
-  notes: optionalText(2000),
+  contact_name: optionalText(200).nullable(),
+  contact_phone: optionalText(40).nullable(),
+  visiting_days: optionalText(200).nullable(),
+  status: z.enum(OUTREACH_LOCATION_STATUSES).default('active'),
+  notes: optionalText(2000).nullable(),
 })
 export type OutreachLocationForm = z.infer<typeof outreachLocationFormSchema>
 export const outreachLocationPatchSchema = outreachLocationFormSchema.partial()
@@ -244,6 +347,10 @@ export const speakerFormSchema = z
     status: z.enum(SPEAKER_STATUSES).default('pending'),
     special_requests: optionalText(2000),
     bio: optionalText(2000),
+    /** Speaker contact facts (0084); a speaker need not be a member. */
+    email: z.string().trim().max(200).optional(),
+    phone: z.string().trim().max(40).optional(),
+    sex: z.enum(['male', 'female']).optional(),
   })
   .refine((form) => Boolean(form.person) !== Boolean(form.external_name?.trim()), {
     message: 'Choose a directory person or type an external name — not both',
@@ -278,6 +385,33 @@ export const RESOURCE_STATUSES = ['pending', 'approved', 'rejected'] as const
  * mirror the 0054 link-or-upload CHECK, so the error points at the form.
  * New items always open pending; approval is a separate PATCH.
  */
+/** Resource access classes (0099). */
+export const RESOURCE_VISIBILITIES = ['public', 'staff', 'roles', 'managers'] as const
+
+/** Staff roles that a 'roles' resource can name. */
+export const RESOURCE_ROLES = [
+  'super_admin',
+  'area_admin',
+  'zone_admin',
+  'branch_admin',
+  'department_leader',
+  'volunteer',
+  'registration_assistant',
+  'registration_desk',
+  'none',
+] as const
+
+/** Stored resource links are http(s) only: a `javascript:` or `data:`
+ *  URL stored here would execute for every reader that opens it. */
+export const httpUrlSchema = z
+  .string()
+  .trim()
+  .max(2000)
+  .refine(
+    (value) => value === '' || /^(https?:\/\/[^\s]+)$/i.test(value),
+    'Use a full http(s) link starting with http:// or https://',
+  )
+
 export const resourceFormSchema = z
   .object({
     speaker: z.string().trim().max(36).optional(),
@@ -285,8 +419,10 @@ export const resourceFormSchema = z
     title: z.string().trim().min(1, 'Name the resource').max(200),
     source_type: z.enum(RESOURCE_SOURCE_TYPES),
     kind: z.enum(RESOURCE_KINDS),
-    url: z.string().trim().max(2000).optional(),
+    url: httpUrlSchema.optional(),
     file_id: z.string().trim().max(36).optional(),
+    visibility: z.enum(RESOURCE_VISIBILITIES).default('public'),
+    allowed_roles: z.array(z.enum(RESOURCE_ROLES)).max(9).default([]),
   })
   .refine(
     (form) =>
@@ -297,22 +433,34 @@ export const resourceFormSchema = z
       path: ['url'],
     },
   )
+  .refine(
+    (form) =>
+      (form.visibility === 'roles' && form.allowed_roles.length > 0) ||
+      (form.visibility !== 'roles' && form.allowed_roles.length === 0),
+    {
+      message: 'Choose at least one role for a role-limited resource',
+      path: ['allowed_roles'],
+    },
+  )
 
 export type ResourceForm = z.infer<typeof resourceFormSchema>
 
 export const resourcePatchSchema = z.object({
   speaker: optionalText(36),
+  speaker_name_override: z.string().trim().max(200).nullable().optional(),
   session: z.string().uuid('Choose a session').nullable().optional(),
   title: z.string().trim().min(1).max(200).optional(),
   kind: z.enum(RESOURCE_KINDS).optional(),
-  url: optionalText(2000),
+  url: httpUrlSchema.nullable().optional(),
   file_id: optionalText(36),
+  visibility: z.enum(RESOURCE_VISIBILITIES).optional(),
+  allowed_roles: z.array(z.enum(RESOURCE_ROLES)).max(9).optional(),
 })
 
 export type ResourcePatch = z.infer<typeof resourcePatchSchema>
 
 export const resourceDecisionSchema = z.object({
-  status: z.enum(['approved', 'rejected']),
+  status: z.enum(['pending', 'approved', 'rejected']),
 })
 
 export type ResourceDecision = z.infer<typeof resourceDecisionSchema>
@@ -321,11 +469,43 @@ export type ResourceDecision = z.infer<typeof resourceDecisionSchema>
  * public proxy; the message floor is enforced here so the error points
  * at the form. Rating is 1-5; contact is for follow-up only.
  */
+/** Configurable per-event feedback questions (0172). Stored on
+ *  events.feedback_questions; the public page renders them by type. */
+export const FEEDBACK_QUESTION_TYPES = [
+  'text',
+  'textarea',
+  'radio',
+  'checkbox',
+  'stars',
+  'branch',
+] as const
+
+export type FeedbackQuestionType = (typeof FEEDBACK_QUESTION_TYPES)[number]
+
+export const feedbackQuestionSchema = z.object({
+  key: z.string().trim().min(1).max(60),
+  label: z.string().trim().min(1).max(200),
+  type: z.enum(FEEDBACK_QUESTION_TYPES),
+  options: z.array(z.string().trim().min(1).max(120)).max(12).optional(),
+  required: z.boolean().default(false),
+})
+
+export type FeedbackQuestion = z.infer<typeof feedbackQuestionSchema>
+
 export const feedbackFormSchema = z.object({
   name: optionalText(200),
-  message: z.string().trim().min(1, 'Tell us what stood out').max(2000),
+  message: z.string().trim().max(2000).optional().default(''),
   rating: z.coerce.number().int().min(1).max(5).optional(),
   contact: optionalText(200),
+  /** Optional ticket code linking this feedback to a registration (0172). */
+  ticket_code: optionalText(64),
+  /** Answers keyed by feedback_questions[].key (0172). */
+  answers: z
+    .record(
+      z.string(),
+      z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]),
+    )
+    .optional(),
 })
 
 export type FeedbackForm = z.infer<typeof feedbackFormSchema>

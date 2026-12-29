@@ -4,16 +4,19 @@
  *
  * Admin-only: super/area admins preview anyone, any branch, any zone;
  * zone admins preview branches (and branch users) under their own zones.
- * The form uses the searchable EntitySelect only (AFC-631) — no manual-ID
- * inputs — plus a required reason field. Starting writes the audit row;
- * the banner (layouts/default) marks the preview and exits it.
+ * The form uses the searchable EntitySelect for every target kind — branches,
+ * zones and users (the admin users directory is server-searched) — plus a
+ * required reason field. Starting writes the audit row; the banner
+ * (layouts/default) marks the preview and exits it.
  */
 import type { EntityOption } from '~/components/EntitySelect.vue'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
-const toast = useToast()
+const auth = useAuth()
+const permissions = usePermissions()
 
 interface BranchRow {
   id: string
@@ -23,6 +26,13 @@ interface ZoneRow {
   id: string
   name: string
 }
+interface AdminUserOption {
+  id: string
+  email: string
+  first_name: string | null
+  last_name: string | null
+  staff_role: string | null
+}
 
 const kind = ref<'user' | 'branch' | 'zone'>('branch')
 const targetId = ref('')
@@ -30,10 +40,17 @@ const reason = ref('')
 const starting = ref(false)
 const fieldError = ref('')
 
+function unwrapList<T>(res: T[] | { data?: T[] } | null | undefined): T[] {
+  if (Array.isArray(res)) return res
+  return Array.isArray(res?.data) ? res.data : []
+}
+
 const { data: branches } = await useAsyncData('afc:impersonate-branches', async () => {
   try {
-    const res = await api.get<{ data: BranchRow[] }>('/api/branches?limit=200')
-    return res.data
+    const res = await api.get<BranchRow[] | { data: BranchRow[] }>(
+      '/api/branches?limit=200',
+    )
+    return unwrapList<BranchRow>(res)
   } catch {
     return [] as BranchRow[]
   }
@@ -41,12 +58,45 @@ const { data: branches } = await useAsyncData('afc:impersonate-branches', async 
 
 const { data: zones } = await useAsyncData('afc:impersonate-zones', async () => {
   try {
-    const res = await api.get<{ data: ZoneRow[] }>('/api/zones?limit=200')
-    return res.data
+    const res = await api.get<ZoneRow[] | { data: ZoneRow[] }>('/api/zones?limit=200')
+    return unwrapList<ZoneRow>(res)
   } catch {
     return [] as ZoneRow[]
   }
 })
+
+const users = ref<AdminUserOption[]>([])
+const usersLoading = ref(false)
+let userSearchTimer: ReturnType<typeof setTimeout> | undefined
+
+async function loadUsers(term = ''): Promise<void> {
+  usersLoading.value = true
+  try {
+    const res = await api.get<{ data: AdminUserOption[] }>('/api/admin/users', {
+      query: term.trim() === '' ? {} : { search: term.trim() },
+    })
+    users.value = res.data ?? []
+  } catch {
+    users.value = []
+  } finally {
+    usersLoading.value = false
+  }
+}
+
+function onUserSearch(term: string): void {
+  if (kind.value !== 'user') return
+  clearTimeout(userSearchTimer)
+  userSearchTimer = setTimeout(() => {
+    void loadUsers(term)
+  }, 250)
+}
+
+function userOptionLabel(user: AdminUserOption): string {
+  const name = [user.first_name, user.last_name].filter(Boolean).join(' ').trim()
+  const role =
+    user.staff_role && user.staff_role !== 'none' ? ` (${user.staff_role})` : ''
+  return `${name || user.email} — ${user.email}${role}`
+}
 
 const branchOptions = computed<EntityOption[]>(() =>
   (branches.value ?? []).map((b) => ({ label: b.name, value: b.id })),
@@ -54,7 +104,12 @@ const branchOptions = computed<EntityOption[]>(() =>
 const zoneOptions = computed<EntityOption[]>(() =>
   (zones.value ?? []).map((z) => ({ label: z.name, value: z.id })),
 )
-const userOptions = computed<EntityOption[]>(() => [])
+const userOptions = computed<EntityOption[]>(() =>
+  users.value.map((user: AdminUserOption) => ({
+    label: userOptionLabel(user),
+    value: user.id,
+  })),
+)
 
 const targetOptions = computed<EntityOption[]>(() => {
   if (kind.value === 'branch') return branchOptions.value
@@ -64,7 +119,10 @@ const targetOptions = computed<EntityOption[]>(() => {
 
 watch(kind, () => {
   targetId.value = ''
+  if (kind.value === 'user' && users.value.length === 0) void loadUsers('')
 })
+
+onBeforeUnmount(() => clearTimeout(userSearchTimer))
 
 async function start(): Promise<void> {
   fieldError.value = ''
@@ -85,10 +143,12 @@ async function start(): Promise<void> {
           ? { zoneId: targetId.value, reason: reason.value.trim() }
           : { branchId: targetId.value, reason: reason.value.trim() }
     await api.post('/api/admin/impersonate', body)
-    toast.add({
-      title: 'Preview started',
-      description: 'The banner marks the preview scope.',
-    })
+    auth.invalidate()
+    permissions.reset()
+    if (import.meta.client) {
+      window.location.assign('/dashboard')
+      return
+    }
     await navigateTo('/dashboard', { replace: true })
   } catch (cause) {
     fieldError.value =
@@ -101,6 +161,7 @@ async function start(): Promise<void> {
 
 <template>
   <div class="mx-auto max-w-2xl space-y-6">
+    <SectionHubTabs group="admin" active="/admin/impersonate" />
     <div>
       <h1 class="text-xl font-semibold">Preview a scope</h1>
       <p class="mt-1 text-sm text-gray-500">
@@ -113,31 +174,31 @@ async function start(): Promise<void> {
       <div class="space-y-4">
         <div>
           <label class="mb-1 block text-sm font-medium">Preview kind</label>
-          <USelect v-model="kind" :options="['branch', 'zone', 'user']" class="w-full" />
+          <USelect
+            v-model="kind"
+            :items="[
+              { label: 'Branch (see through a branch lens)', value: 'branch' },
+              { label: 'Zone (see through a zone lens)', value: 'zone' },
+              { label: 'Person (preview as that user)', value: 'user' },
+            ]"
+            class="w-full"
+          />
         </div>
 
         <div>
           <label class="mb-1 block text-sm font-medium">Target</label>
           <EntitySelect
-            v-if="kind !== 'user'"
             v-model="targetId"
             :items="targetOptions"
-            placeholder="Select target…"
+            :server-search="kind === 'user'"
+            :loading="kind === 'user' && usersLoading"
+            :placeholder="kind === 'user' ? 'Search by name or email…' : 'Select target…'"
             class="w-full"
-          />
-          <!-- User targets: Directus users have no list endpoint to preload
-            (AFC-631 documents the same exception for assignee_user, inviter
-            filter, and Welfare-officer assignment), so the full user UUID is
-            pasted. Branches and zones always use the searchable EntitySelect. -->
-          <UInput
-            v-else
-            v-model="targetId"
-            placeholder="Paste the user UUID…"
-            class="w-full"
+            @update:search-term="onUserSearch"
           />
           <p v-if="kind === 'user'" class="mt-1 text-xs text-gray-500">
-            No user directory endpoint exists yet: paste the full user id from the
-            Directus admin. Branch and zone targets stay searchable picks.
+            Search the admin user directory by name or email. Only users inside your scope
+            appear, and out-of-scope targets are refused by the server.
           </p>
         </div>
 

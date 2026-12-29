@@ -1,4 +1,5 @@
 import {
+  can,
   findScopedItem,
   getPortalScope,
   listItems,
@@ -7,11 +8,13 @@ import {
   scopeFilter,
   throwStoreUnavailable,
 } from '../../../utils/portal'
+import { resourceVisibleTo } from '../../../utils/resource-access'
 
 const FIELDS = [
   'id',
   'event',
   'speaker',
+  'speaker_name_override',
   'branch',
   'zone',
   'title',
@@ -25,6 +28,8 @@ const FIELDS = [
   'decided_at',
   'created_by',
   'created_at',
+  'visibility',
+  'allowed_roles',
 ]
 
 /**
@@ -70,8 +75,12 @@ export default defineEventHandler(async (event) => {
         limit: 100,
       },
     )
+    const canManage = can(scope, 'event_resources', 'update')
+    const visibleRows = canManage
+      ? result.data
+      : result.data.filter((row) => resourceVisibleTo(row, scope.role, false))
     const sessionIds = [
-      ...new Set(result.data.map((row) => row.session_id).filter(Boolean)),
+      ...new Set(visibleRows.map((row) => row.session_id).filter(Boolean)),
     ]
     let sessionNames = new Map<string, string>()
     if (sessionIds.length > 0) {
@@ -92,7 +101,7 @@ export default defineEventHandler(async (event) => {
         ]),
       )
     }
-    const speakerIds = [...new Set(result.data.map((row) => row.speaker).filter(Boolean))]
+    const speakerIds = [...new Set(visibleRows.map((row) => row.speaker).filter(Boolean))]
     let names = new Map<string, string>()
     if (speakerIds.length > 0) {
       const speakers = await listItems<Record<string, unknown>>(
@@ -136,13 +145,21 @@ export default defineEventHandler(async (event) => {
       )
     }
     return {
-      data: result.data.map((row) => ({
-        ...row,
-        speaker_name: row.speaker ? (names.get(String(row.speaker)) ?? 'Unknown') : null,
-        session_name: row.session_id
-          ? (sessionNames.get(String(row.session_id)) ?? 'Session')
-          : null,
-      })),
+      data: visibleRows.map((row) => {
+        const override =
+          typeof row.speaker_name_override === 'string'
+            ? row.speaker_name_override.trim()
+            : ''
+        return {
+          ...row,
+          speaker_name:
+            override ||
+            (row.speaker ? (names.get(String(row.speaker)) ?? 'Unknown') : null),
+          session_name: row.session_id
+            ? (sessionNames.get(String(row.session_id)) ?? 'Session')
+            : null,
+        }
+      }),
     }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error

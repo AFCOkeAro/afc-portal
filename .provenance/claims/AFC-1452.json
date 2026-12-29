@@ -1,0 +1,19 @@
+{
+  "issue": "AFC-1452",
+  "authorName": "Operator (2026-12-08 member-flow session)",
+  "claimedAt": "2026-12-08T00:00:00Z",
+  "status": "Phase: code complete + WP theme deployed to CT114; awaiting merge + deploy of the portal image + QA verify",
+  "paths": [
+    ".provenance/claims/AFC-1452.json",
+    "apps/web/composables/useApi.ts",
+    "apps/web/nuxt.config.ts",
+    "apps/web/pages/members.vue",
+    "apps/web/server/api/public/membership.post.ts",
+    "apps/web/server/api/public/member-profile.post.ts",
+    "services/wp/theme/afc-pathway-child/functions.php",
+    "services/wp/theme/afc-pathway-child/assets/registration-profile.js",
+    "tests/web/member-flow-1452.contract.mjs"
+  ],
+  "basis": "Owner report 2026-12-08: the /ystc26 flow dead-ends for existing records and members hitting /members read 'Your session has ended'. Diagnosis: (1) the lookup + ownership-proof flow (registration-lookup.js / registration-profile.js + the two AJAX proxies) was already built and deployed, but its success chain stopped at the membership step: after a password-verified prefill the form's password grid is hidden and disabled, so any EDIT to the prefilled details (corrected phone, spelling) made the membership POST a partial contact match -> 409 membership_exists -> the WP confirmation dead end, discarding a submission that had just proven identity. (2) /members was an unknown route that bounced members into the STAFF login. (3) useApi's error normalizer rewrote EVERY 401 to 'Your session has ended. Sign in again.', including the login route's own 'Email address or password is incorrect', so first-time failures read as expired sessions. Fixes: (a) member-profile.post.ts now mints the SAME signed 30-minute membership_token the membership route issues, immediately AFTER the password proof (verify or create), with tv:true; (b) membership.post.ts accepts an optional membership_token and honours it as ownership evidence ONLY when its email and phone equal the submitted contact, then runs the exact-match supersede flow (identity_token_verified in the response); the password-verified live claim remains as the second evidence channel (member logins only, staff accounts refuse, DirectusAuthError -> unchanged 409, infrastructure errors re-thrown); (c) functions.php captures and forwards membership_token in the membership payload; (d) registration-profile.js stashes the returned token into a hidden form input; (e) nuxt.config routeRules 301 /members -> /member plus a stub page for client-side hits; (f) useApi 401 normalization preserves the server's statusMessage and code, falling back to the session-ended blanket only when the server sent none.",
+  "verification": "tests/web/member-flow-1452.contract.mjs: 13/13 (real behavior tests driving toApiRequestError with Nitro-shaped causes: login failure keeps 'Email address or password is incorrect', unauthenticated keeps 'Sign in to continue', OTP failure keeps its code, message-less 401 keeps the blanket fallback; wiring pins for the token channel end-to-end, the member-only guard, the cross-check binding, and ordering before the unchanged 409). Adjacent suites: member-password-reset + member-otp + member-profile + member-profile-review 81/83 with only the 2 failures that pre-exist on b861a81 (impersonation/QR-era pins, verified by stash run). Typecheck 0, lint 0, build green. WP deploy: functions.php + registration-profile.js uploaded to CT114 (/var/www/afmokearo/data/www/afcokearo.org/...), php -l clean, backup at CT114:/root/afc-theme-pre1452-20261208/, live versioned URL serves the new sha (f3251b8f), /ystc26 renders with the lookup markup and the new asset version. Runtime QA owed: full journey on production - lookup exact -> password verify -> edit phone -> submit -> 200 membership + event ticket; lookup possible -> member login guidance; /members -> member shell; wrong password at member login shows 'Email address or password is incorrect'."
+}

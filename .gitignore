@@ -61,3 +61,6 @@ scripts/_diag.mjs
 # equals manifest entries and every width matches the manifest. The render
 # script and render-report.json are tracked alongside the PNGs, so the binary
 # is inspectable output with a recorded provenance rather than an opaque blob.
+
+# Skylos local cache
+.skylos/cache/

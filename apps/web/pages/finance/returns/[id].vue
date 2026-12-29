@@ -120,7 +120,7 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'info'> = 
         <dl v-if="computedVisible" class="grid gap-3 sm:grid-cols-2">
           <div>
             <dt class="text-xs uppercase tracking-wide text-gray-500">
-              Ministerial Fund
+              Missionary Funds
             </dt>
             <dd class="text-lg font-semibold">{{ formatMoney(row.computed_mf) }}</dd>
           </div>

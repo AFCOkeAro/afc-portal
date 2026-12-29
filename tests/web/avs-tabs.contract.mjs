@@ -53,33 +53,35 @@ describe('AFC-900 AVS tabs', () => {
   })
 })
 
-describe('AFC-900 nav cleanup', () => {
+describe('AFC-900 nav cleanup + restructure', () => {
   it('no standalone Secretaries entry is routed under departments', () => {
     const src = codeOf(NAV)
     assert.doesNotMatch(src, /label: 'Secretaries'/)
   })
 
-  it('Outreach List routes to /avs, not /visitors', () => {
+  it('one Outreach & AVS entry routes to /avs, not /visitors', () => {
     const src = codeOf(NAV)
-    assert.match(src, /label: 'Outreach List',\s*\n\s*to: '\/avs'/)
-    assert.doesNotMatch(src, /label: 'Outreach List',\s*\n\s*to: '\/visitors'/)
+    assert.equal((src.match(/to: '\/avs'/g) ?? []).length, 1)
+    assert.match(src, /label: 'AVS & Outreach',\s*\n\s*to: '\/avs'/)
+    assert.doesNotMatch(src, /label: 'Outreach List'/)
+    assert.doesNotMatch(src, /to: '\/visitors'[^}]*group: 'outreach'/)
   })
 
-  it('AVS stays the canonical outreach entry on /avs', () => {
+  it('the standalone Outreach & AVS group is not Welfare', () => {
     const src = codeOf(NAV)
-    assert.match(src, /label: 'AVS',\s*\n\s*to: '\/avs'/)
+    assert.match(src, /key: 'outreach',\s*\n\s*label: 'Outreach & AVS'/)
+    assert.match(src, /label: 'AVS & Outreach',[\s\S]*?group: 'outreach'/)
   })
 
   it('the real owners keep their routes (no over-deletion)', () => {
     const src = codeOf(NAV)
     assert.match(src, /label: 'Visitors',\s*\n\s*to: '\/visitors'/)
-    assert.match(src, /label: 'Departments',\s*\n\s*to: '\/departments'/)
-    assert.match(src, /label: 'Groups',\s*\n\s*to: '\/departments'/)
+    assert.match(src, /label: 'Departments & Groups',\s*\n\s*to: '\/departments'/)
   })
 
-  it('Outreach List travels on the outreach_locations grant, not visitors', () => {
+  it('Outreach travels on the outreach_locations grant, not visitors', () => {
     const src = codeOf(NAV)
-    const at = src.indexOf("label: 'Outreach List'")
+    const at = src.indexOf("label: 'AVS & Outreach'")
     assert.ok(at !== -1)
     const slice = src.slice(at, at + 300)
     assert.match(slice, /requires: \['outreach_locations', 'read'\]/)

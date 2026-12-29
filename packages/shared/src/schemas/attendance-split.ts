@@ -13,10 +13,12 @@
  */
 import { z } from 'zod'
 import { dateSchema, optionalText } from './common'
+import { ATTENDANCE_SPECIAL_PROGRAMS } from './attendance-weekly'
 
-/** The eleven categories from §3.3 as evolved by AFC-835 (migration
- * 0048): ministers + altar_workers out; secretaries + senior_friends +
- * spillover in. Order here is display order, not authority. */
+/** The twelve categories from §3.3 as evolved by AFC-835 (migration
+ * 0048) and 0114 (newcomers): ministers + altar_workers out; secretaries +
+ * senior_friends + spillover in; newcomers split from visitors. Order here
+ * is display order, not authority. */
 export const ATTENDANCE_CATEGORIES = [
   'children',
   'teens',
@@ -28,6 +30,7 @@ export const ATTENDANCE_CATEGORIES = [
   'senior_friends',
   'spillover',
   'visitors',
+  'newcomers',
   'other',
 ] as const
 
@@ -144,6 +147,10 @@ export function batchTotal(batch: { rows: Array<{ count: number }> }): number {
 export const attendanceReportQuerySchema = z.object({
   group_by: z.enum(['branch', 'zone']).default('branch'),
   session_type: z.enum(SERVICE_TYPE_KEYS).optional(),
+  /** Special-programme subtype when session_type is special (childrens_program, wedding, ...). */
+  special_program: z.enum(ATTENDANCE_SPECIAL_PROGRAMS).optional(),
+  /** Worship report excludes special-programme sessions (separate report tab). */
+  worship_only: z.coerce.boolean().default(false),
   period: z
     .enum(['weekly', 'monthly', 'quarterly', 'yearly', 'custom'])
     .default('monthly'),

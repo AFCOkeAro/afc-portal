@@ -20,10 +20,16 @@ export const COLLECTIONS = {
   eventRegistrations: 'event_registrations',
   /** Per-event expense records (AFC-801). One row per recorded spend. */
   eventExpenses: 'event_expenses',
+  /** Kiosk/scanner registry with one-time device credentials (AFC-985 Phase 2). */
+  eventDevices: 'event_devices',
   /** Per-event budget lines (AFC-825). Append-only; latest row per category wins. */
   eventBudgets: 'event_budgets',
   /** Spend taxonomy (AFC-825). Seeded with the 0044 eight + other; area admins extend it. */
   expenseCategories: 'expense_categories',
+  /** Finance account codes / chart of accounts (restructure Phase 2). */
+  financeAccountCodes: 'finance_account_codes',
+  /** Sensitive staff allowance schedule (batch 84, area+ only). */
+  financeAllowances: 'finance_allowances',
   /** Invites (Slice 4). One row per invitation; quota + delivery read it. */
   eventInvites: 'event_invites',
   attendanceSessions: 'attendance_sessions',
@@ -44,6 +50,8 @@ export const COLLECTIONS = {
   outreachLocations: 'outreach_locations',
   /** Secretary assignments to outreach locations (AFC-841 junction). */
   outreachLocationSecretaries: 'outreach_location_secretaries',
+  /** Weekly secretary reports on visitation (challenges, victories, visited-no-report). */
+  outreachWeeklyReports: 'outreach_weekly_reports',
   /**
    * Staff leave requests (AFC-1058 cutover 0067 over AFC-842, ADR-0012).
    * `leaveRequestEvents` is the explicit audit trail (created/updated/
@@ -66,6 +74,7 @@ export const COLLECTIONS = {
    * (session, category, sex).
    */
   serviceTypeDefinitions: 'service_type_definitions',
+  attendanceSheets: 'attendance_sheets',
   attendanceCounts: 'attendance_counts',
   /**
    * Blessings per service/program (AFC-474, data-model-expansion §3.4).
@@ -79,6 +88,14 @@ export const COLLECTIONS = {
   sundayServices: 'sunday_services',
   serviceAssignments: 'service_assignments',
   visitors: 'visitors',
+  /**
+   * Worker profile claims (board directive 2026-12-05). A worker proves who
+   * they are with surname + date of birth (no OTP channel is universal:
+   * no SMS, not all emails, not all phones on WhatsApp), and a role-holder
+   * approves manually. The headshot is part of the claim (plain background
+   * advised so it can be stripped later) and may be added after approval.
+   */
+  workerClaims: 'worker_claims',
   /**
    * Newcomer journey (AFC-471, data-model-v4 §2). `visitorJourneyStages` is
    * the seedable reference; `visitorFollowUps` the outcome log;
@@ -129,6 +146,9 @@ export const COLLECTIONS = {
   bibleStudyCentres: 'bible_study_centres',
   conferenceCentres: 'conference_centres',
   sundaySchoolClasses: 'sunday_school_classes',
+  sundaySchoolRegisters: 'sunday_school_registers',
+  sundaySchoolAttendance: 'sunday_school_attendance',
+  sundaySchoolEnrolments: 'sunday_school_enrolments',
   avsCentres: 'avs_centres',
   campusInstitutions: 'campus_institutions',
   /**
@@ -165,8 +185,12 @@ export const COLLECTIONS = {
   officeMinutes: 'office_minutes',
   minutesAttendees: 'minutes_attendees',
   officeMinuteEvents: 'office_minute_events',
+  leadershipPositions: 'leadership_positions',
+  leadershipAppointments: 'leadership_appointments',
   tasks: 'tasks',
   taskEvents: 'task_events',
+  /** Lightweight calendar reminders/series placeholders (0241). */
+  calendarReminders: 'calendar_reminders',
   announcements: 'announcements',
   announcementEvents: 'announcement_events',
   eventReferrals: 'event_referrals',
@@ -178,6 +202,10 @@ export const COLLECTIONS = {
    */
   youthProfiles: 'youth_profiles',
   youthProfileEvents: 'youth_profile_events',
+  /** Youth education POCs (trackers, 0179): zone/branch contacts. */
+  youthPocs: 'youth_pocs',
+  /** Area/Zone/Branch youth officers (0187). */
+  youthOfficers: 'youth_officers',
   celebrations: 'celebrations',
   celebrationEvents: 'celebration_events',
   /**

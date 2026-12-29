@@ -43,6 +43,7 @@ const {
   WHATSAPP_TEMPLATE_LANG_DEFAULT,
   buildTicketWhatsappComponents,
   buildWhatsappTemplatePayload,
+  formatWhatsappEventDate,
   makeLiveWhatsappTransport,
   resolveWhatsappEnv,
   sendTicketWhatsappTemplate,
@@ -103,11 +104,28 @@ describe('env resolution: names only, stub mode when unset', () => {
     const env = resolveWhatsappEnv({ whatsappToken: 't', whatsappPhoneNumberId: 'p' })
     assert.equal(env.apiVersion, '21.0')
     assert.equal(env.templateLang, 'en_US')
+    assert.equal(env.templateLangTicket, 'en_US')
     // Unapproved templates stay blank: a blank name is refused
     // (missing_template), never a forged send.
     assert.equal(env.templateNameTicket, '')
     assert.equal(env.templateNameDigest, '')
     assert.equal(env.publicBaseUrl, '')
+  })
+
+  it('resolves the ticket language separately, falling back to the shared one', () => {
+    const fallback = resolveWhatsappEnv({
+      whatsappToken: 't',
+      whatsappPhoneNumberId: 'p',
+    })
+    assert.equal(fallback.templateLangTicket, 'en_US')
+    const override = resolveWhatsappEnv({
+      whatsappToken: 't',
+      whatsappPhoneNumberId: 'p',
+      whatsappTemplateLang: 'en_US',
+      whatsappTemplateLangTicket: 'en',
+    })
+    assert.equal(override.templateLang, 'en_US')
+    assert.equal(override.templateLangTicket, 'en')
   })
 
   it('reads the public base URL from public.siteUrl and trims trailing slashes', () => {
@@ -170,11 +188,15 @@ describe('Meta Cloud API payload shape', () => {
     assert.equal(payload.template.components, components)
   })
 
-  it('image header rides by PUBLIC LINK; the body carries the four email facts', () => {
+  it('image header rides by PUBLIC LINK; v6 body carries the seven ticket facts', () => {
     const withQr = buildTicketWhatsappComponents({
-      registrantName: 'Ada',
+      registrantName: 'Adaeze Obi',
       eventName: 'Youth Summit',
       eventLine: 'Sat Dec 12 · 9:00',
+      eventDate: 'Sat, 12 Dec 2026 · 10:00 AM',
+      eventVenue: 'Main Auditorium',
+      eventArea: 'Oke Aro, Ogun',
+      teamName: 'Jasper – Red',
       ticketCode: 'YS-ABC123',
       qrLink: 'https://portal.example/api/tickets/qr/YS-ABC123',
     })
@@ -188,8 +210,26 @@ describe('Meta Cloud API payload shape', () => {
     assert.equal(withQr[1].type, 'body')
     assert.deepEqual(
       withQr[1].parameters.map((parameter) => parameter.text),
-      ['Youth Summit'],
+      [
+        'Adaeze',
+        'Youth Summit',
+        'Sat, 12 Dec 2026 · 10:00 AM',
+        'Main Auditorium',
+        'Oke Aro, Ogun',
+        'YS-ABC123',
+        'Jasper – Red',
+      ],
     )
+    assert.equal(withQr[2].type, 'button')
+    assert.equal(withQr[2].sub_type, 'url')
+    assert.equal(withQr[2].index, '0')
+    assert.deepEqual(withQr[2].parameters, [{ type: 'text', text: 'YS-ABC123' }])
+    assert.equal(withQr[3].type, 'button')
+    assert.equal(withQr[3].sub_type, 'quick_reply')
+    assert.equal(withQr[3].index, '2')
+    assert.deepEqual(withQr[3].parameters, [
+      { type: 'payload', payload: 'ATTEND:YS-ABC123' },
+    ])
 
     const withoutQr = buildTicketWhatsappComponents({
       registrantName: '',
@@ -200,10 +240,55 @@ describe('Meta Cloud API payload shape', () => {
     })
     // No public link configured means no header image component at all —
     // the text ticket code stays the source of truth either way.
-    assert.equal(withoutQr.length, 1)
+    assert.equal(withoutQr.length, 3)
     assert.deepEqual(
       withoutQr[0].parameters.map((parameter) => parameter.text),
-      ['the event'],
+      [
+        'Friend',
+        'the event',
+        'Date to be confirmed',
+        'Venue to be confirmed',
+        'Address to be confirmed',
+        'YS-ABC123',
+        'General',
+      ],
+    )
+    assert.equal(withoutQr[1].type, 'button')
+    assert.equal(withoutQr[2].sub_type, 'quick_reply')
+  })
+
+  it('formats the v6 event date from parts — stable across ICU versions', () => {
+    assert.equal(
+      formatWhatsappEventDate('2026-12-12T09:00:00.000Z'),
+      'Sat, 12 Dec 2026 · 10:00 AM',
+    )
+    assert.equal(formatWhatsappEventDate(null), '')
+    assert.equal(formatWhatsappEventDate('not-a-date'), '')
+  })
+
+  it('renders the v6 date slot as a start–end range when the end is valid', () => {
+    // Same day: date once, both times.
+    assert.equal(
+      formatWhatsappEventDate('2026-12-12T09:00:00.000Z', '2026-12-12T12:00:00.000Z'),
+      'Sat, 12 Dec 2026 · 10:00 AM – 1:00 PM',
+    )
+    // Multi-day: full datetimes on both sides.
+    assert.equal(
+      formatWhatsappEventDate('2026-12-25T08:00:00.000Z', '2026-12-28T13:00:00.000Z'),
+      'Fri, 25 Dec 2026 · 9:00 AM – Mon, 28 Dec 2026 · 2:00 PM',
+    )
+    // Missing, invalid or non-positive ends fall back to the start alone.
+    assert.equal(
+      formatWhatsappEventDate('2026-12-12T09:00:00.000Z', null),
+      'Sat, 12 Dec 2026 · 10:00 AM',
+    )
+    assert.equal(
+      formatWhatsappEventDate('2026-12-12T09:00:00.000Z', 'not-a-date'),
+      'Sat, 12 Dec 2026 · 10:00 AM',
+    )
+    assert.equal(
+      formatWhatsappEventDate('2026-12-12T09:00:00.000Z', '2026-12-12T09:00:00.000Z'),
+      'Sat, 12 Dec 2026 · 10:00 AM',
     )
   })
 
@@ -241,6 +326,7 @@ describe('async ticket send: structured outcomes, never throws (registration pat
       accepted: true,
       providerReference: 'wamid-1',
       error: null,
+      providerCode: null,
     })
     // Wire contract (CTO ADR): POST v{VERSION}/{PHONE_NUMBER_ID}/messages,
     // Bearer token — no BSP anywhere.
@@ -265,8 +351,11 @@ describe('async ticket send: structured outcomes, never throws (registration pat
       fetchImpl: async () => ({
         ok: false,
         status: 400,
-        // A provider body that echoes PII must NOT survive into the result.
-        json: async () => ({ error: { message: 'bad template for Ada 08031234567' } }),
+        // A provider body that echoes PII must NOT survive into the result —
+        // only the numeric code is kept.
+        json: async () => ({
+          error: { message: 'bad template for Ada 08031234567', code: 132000 },
+        }),
       }),
     })
     assert.deepEqual(outcome, {
@@ -274,7 +363,9 @@ describe('async ticket send: structured outcomes, never throws (registration pat
       accepted: false,
       providerReference: null,
       error: 'http_error',
+      providerCode: 132000,
     })
+    assert.doesNotMatch(JSON.stringify(outcome), /Ada|08031234567/)
   })
 
   it('maps a network failure the same way', async () => {
@@ -294,6 +385,7 @@ describe('async ticket send: structured outcomes, never throws (registration pat
       accepted: false,
       providerReference: null,
       error: 'network_error',
+      providerCode: null,
     })
   })
 
@@ -372,6 +464,7 @@ describe('StubTransport-compatible live transport (the campaign tick swap)', () 
         accepted: true,
         providerReference: 'wamid-9',
         error: null,
+        providerCode: null,
       },
     ])
     assert.deepEqual(seen, transport.outcomes)

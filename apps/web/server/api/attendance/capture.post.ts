@@ -1,7 +1,6 @@
 import { z } from 'zod'
 import {
   ATTENDANCE_CATEGORIES,
-  SERVICE_TYPE_KEYS,
   attendanceCountSchema,
   dateSchema,
   optionalText,
@@ -55,7 +54,9 @@ const captureBodySchema = z.object({
   zone: optionalText(36),
   bsc: optionalText(36),
   session_date: dateSchema,
-  session_type: z.enum(SERVICE_TYPE_KEYS).default('sunday_service'),
+  // Schedule sessions may use programme formats (panel, talk, Q&A) that are
+  // not church-service split keys; the database CHECK remains the authority.
+  session_type: z.string().trim().min(1).max(40).default('event'),
   session_name: z.string().trim().min(1, 'Name the session').max(200),
   session_id: z.string().trim().min(1).max(36).optional(),
   service: optionalText(36),
@@ -101,6 +102,13 @@ export default defineEventHandler(async (event) => {
   const parsed = captureBodySchema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data
+  if (form.session_date > new Date().toISOString().slice(0, 10)) {
+    throw createError({
+      statusCode: 422,
+      statusMessage: 'Attendance cannot be recorded for a future date',
+      data: { code: 'future_date' },
+    })
+  }
 
   const branch = resolveBranch(scope, form.branch)
   const visibleZones = await scopeZoneIds(event, scope)
@@ -168,7 +176,23 @@ export default defineEventHandler(async (event) => {
       limit: 1,
     },
   )
-  const definition = definitions.data[0]
+  let definition = definitions.data[0]
+  // Programme-only schedule types (panel, talk, Q&A) have no church-service
+  // split definition. Record their headcount against the event defaults, the
+  // same category set the attendance form renders.
+  if (!definition && effectiveType !== 'event') {
+    const fallback = await listItems<DefinitionRow>(
+      event,
+      scope,
+      'service_type_definitions',
+      {
+        filter: { key: { _eq: 'event' }, status: { _eq: 'active' } },
+        fields: ['id', 'key', 'categories'],
+        limit: 1,
+      },
+    )
+    definition = fallback.data[0]
+  }
   if (!definition) {
     throw createError({
       statusCode: 400,

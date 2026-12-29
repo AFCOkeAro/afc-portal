@@ -112,11 +112,36 @@ export function useApi() {
   }
 }
 
+/** Friendly copy for server error codes the UI may show. Unknown codes
+ *  and raw server text never render verbatim: staff see the action (retry /
+ *  sign in / contact the office), never a stack, SQL fragment or policy
+ *  name. Add codes here as surfaces need them — never inline strings. */
+export const ERROR_COPY: Record<string, string> = {
+  not_found: 'That record was not found in your scope.',
+  messaging_unavailable: 'The messaging service is not configured. Try again later.',
+  not_failed: 'Only failed sends can be retried.',
+  resend_not_supported: 'Only ticket sends can be retried from history.',
+  no_matching_registration: 'No matching event registration to resend to.',
+  registration_cancelled: 'The registration is no longer active.',
+  opted_out: 'This contact has opted out since the send failed.',
+  already_sent: 'The ticket has been sent since the failure.',
+  validation_error: 'Some fields need attention — check the form and try again.',
+  unauthorized: 'You are not signed in. Please sign in and try again.',
+  login_rate_limited: 'Too many login attempts. Try again shortly.',
+  store_unavailable: 'The register is temporarily unavailable. Try again shortly.',
+}
+
+function friendlyMessage(code: string | undefined, fallback: string): string {
+  if (code && ERROR_COPY[code]) return ERROR_COPY[code]!
+  // Fallback is a staff-safe generic, never the raw server text.
+  return fallback
+}
+
 function readStatus(cause: unknown): number {
   return (cause as { response?: { status?: number } })?.response?.status ?? 0
 }
 
-function toApiRequestError(cause: unknown, method: string, path: string): Error {
+export function toApiRequestError(cause: unknown, _method: string, _path: string): Error {
   if (cause instanceof ApiRequestError) return cause
 
   const response = (cause as { response?: { status?: number; _data?: unknown } })
@@ -144,9 +169,26 @@ function toApiRequestError(cause: unknown, method: string, path: string): Error 
     : undefined
 
   if (status === 401) {
+    // AFC-1452: the blanket rewrite here used to mask EVERY 401 — including
+    // the login route's own "Email address or password is incorrect" and the
+    // member-login failures — so a first-time sign-in error read as
+    // "Your session has ended", a sentence that is nonsense for someone who
+    // never had a session. The server's own statusMessage is the honest
+    // answer (requireSession says "Sign in to continue"; the login and OTP
+    // routes name what failed); the blanket is now only the fallback for a
+    // 401 that carries no message at all.
+    const serverMessage =
+      (typeof body?.statusMessage === 'string' && body.statusMessage) ||
+      (typeof body?.message === 'string' && body.message) ||
+      (typeof nested?.message === 'string' && nested.message) ||
+      ''
     return new ApiRequestError(401, {
-      code: 'unauthenticated',
-      message: 'Your session has ended. Sign in again.',
+      ...(nested ?? {}),
+      code:
+        nested && typeof nested.code === 'string' && nested.code.length > 0
+          ? nested.code
+          : 'unauthenticated',
+      message: serverMessage || 'Your session has ended. Sign in again.',
     })
   }
   if (status === 403) {
@@ -170,10 +212,29 @@ function toApiRequestError(cause: unknown, method: string, path: string): Error 
   if (data && typeof data === 'object' && 'code' in data) {
     return new ApiRequestError(status, data)
   }
-  // A network failure or a 5xx from an unbuilt route. Keep the method and path
-  // in the message because "fetch failed" alone is not diagnosable.
+  // A network failure or a 5xx from an unbuilt route. Keep the method and
+  // path in the log (diagnosable), but the user-facing message is generic —
+  // raw 5xx text can carry stack, SQL or policy detail.
   return new ApiRequestError(status, {
     code: status === 0 ? 'network_error' : 'server_error',
-    message: `${method} ${path} failed (${status || 'no response'})`,
+    message:
+      status === 0
+        ? 'No response from the server. Check your connection and try again.'
+        : 'Something went wrong on our side. Please try again in a moment. If it keeps happening, contact the church office.',
   })
+}
+
+/** Staff-safe message for a caught API error. Known codes render friendly
+ *  copy; unknown or verbose server text collapses to a generic line. */
+export function displayMessage(
+  cause: unknown,
+  fallback = 'Something went wrong. Try again.',
+): string {
+  const error = cause as {
+    message?: string
+    code?: string
+    error?: { code?: string }
+  } | null
+  const code = error?.code ?? error?.error?.code
+  return friendlyMessage(code, fallback)
 }

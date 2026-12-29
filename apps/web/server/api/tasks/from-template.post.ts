@@ -11,7 +11,12 @@ import {
   throwStoreUnavailable,
   throwValidation,
 } from '../../utils/portal'
+import { loadEffectiveTaskTemplates } from '../../utils/task-templates'
 import { officeZoneScope, writeOfficeAudit } from '../../utils/office'
+import {
+  notifyTelegramPersonOrUser,
+  telegramPortalLink,
+} from '../../utils/telegram-notify'
 
 /**
  * POST /api/tasks/from-template — apply a recurring checklist template
@@ -29,22 +34,26 @@ export default defineEventHandler(async (event) => {
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data
 
-  const template = getTaskTemplate(form.template)
-  if (!template) {
+  const baseTemplate = getTaskTemplate(form.template)
+  if (!baseTemplate) {
     throw createError({
       statusCode: 400,
       statusMessage: 'Unknown template',
       data: { code: 'validation_error', fields: { template: 'Unknown template' } },
     })
   }
+  // Edited checklist override (0272) wins over the built-in definition.
+  const effective = await loadEffectiveTaskTemplates(event, scope).catch(() => [])
+  const template = effective.find((entry) => entry.id === form.template) ?? baseTemplate
 
   // AFC-832: a template only attaches inside its own domain. A marriage
   // template linked to an event (or vice versa) fails closed here instead
   // of scattering mislabelled tasks. Unlinked applies (no related_id)
   // behave as before.
+  let relatedBranch: string | null = null
   if (form.related_id) {
     if (template.relatedType === 'event') {
-      await findScopedItem<Record<string, unknown>>(
+      const relatedEvent = await findScopedItem<Record<string, unknown>>(
         event,
         scope,
         'events',
@@ -57,6 +66,10 @@ export default defineEventHandler(async (event) => {
         if (error && typeof error === 'object' && 'statusCode' in error) throw error
         throwStoreUnavailable(error, 'event store', '0021')
       })
+      relatedBranch =
+        typeof relatedEvent?.branch === 'string' && relatedEvent.branch !== ''
+          ? relatedEvent.branch
+          : null
     } else if (template.relatedType === 'marriage') {
       await findScopedItem<Record<string, unknown>>(
         event,
@@ -80,14 +93,13 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-  const branch = resolveBranch(scope, form.branch)
-  if (!branch) {
-    throw createError({
-      statusCode: 400,
-      statusMessage: 'A branch is required',
-      data: { code: 'validation_error', fields: { branch: 'Choose a branch' } },
-    })
-  }
+  // Branch resolution (Dec 2026): explicit form branch wins, then the
+  // related event's branch, then the caller's default. Area-wide events
+  // legitimately resolve to null — their tasks are unbranched and the
+  // event Planning list scopes by related_id, not branch.
+  const branch = form.branch
+    ? resolveBranch(scope, form.branch)
+    : (relatedBranch ?? resolveBranch(scope, undefined))
 
   const zones = await scopeZoneIds(event, scope)
   const now = new Date().toISOString()
@@ -100,7 +112,7 @@ export default defineEventHandler(async (event) => {
       assignee_user: form.assignee_user ?? scope.session.user.id,
       assignee_person: form.assignee_person ?? null,
       branch,
-      zone: zones[0] ?? null,
+      zone: branch ? (zones[0] ?? null) : null,
       due_date: step.due_date,
       status: 'todo',
       priority: step.priority,
@@ -120,6 +132,23 @@ export default defineEventHandler(async (event) => {
     actor_user: scope.session.user.id,
     created_at: now,
   })
+
+  if (ids.length > 0) {
+    const assigneePerson = form.assignee_person ?? null
+    const assigneeUser = form.assignee_user ?? scope.session.user.id
+    void notifyTelegramPersonOrUser(
+      event,
+      { personId: assigneePerson, userId: assigneeUser },
+      [
+        `📋 ${ids.length} new task${ids.length === 1 ? '' : 's'} from template: ${template.label}`,
+        ...steps
+          .slice(0, 4)
+          .map((step) => `• ${step.title} — due ${step.due_date ?? '—'}`),
+        ...(steps.length > 4 ? [`…and ${steps.length - 4} more`] : []),
+        `Open: ${telegramPortalLink(event, '/tasks')}`,
+      ].join('\n'),
+    ).catch(() => undefined)
+  }
 
   return { data: { created: ids.length, ids } }
 })

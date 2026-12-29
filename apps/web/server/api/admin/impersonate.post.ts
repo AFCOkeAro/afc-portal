@@ -100,6 +100,9 @@ export default defineEventHandler(async (event) => {
     reason: body.reason,
   })
 
+  const targetLabel =
+    resolved.targetLabel ?? (targetKind === 'user' ? resolved.user.email : resolved.id)
+
   const nowMs = Date.now()
   const { session, claim } = buildImpersonatedSession(
     scope.session,
@@ -110,6 +113,7 @@ export default defineEventHandler(async (event) => {
       actorRole: actor.staffRole,
       targetKind,
       targetId: resolved.id,
+      targetLabel,
       reason: body.reason,
       startedAt: new Date(nowMs).toISOString(),
       originalExpiresAt: scope.session.expiresAt,

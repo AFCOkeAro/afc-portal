@@ -1,6 +1,8 @@
 import { createError, defineEventHandler, readBody, setHeader } from 'h3'
 import { emailSchema } from '@afc/shared'
 import nodemailer from 'nodemailer'
+import { logCommsSend } from '../../utils/communication-log'
+import { assertEmailAllowedForSend } from '../../utils/email-bounces'
 import { directusFetch } from '../../utils/directus'
 import { applyPublicCors } from '../../utils/public-cors'
 import { checkPublicRateLimit, resolveRateLimitKey } from '../../utils/public-rate-limit'
@@ -164,6 +166,7 @@ export default defineEventHandler(async (event) => {
   </div>
 </div>`
 
+  await assertEmailAllowedForSend(event, to)
   const smtpHost = String(process.env.NUXT_SMTP_HOST ?? '')
   const smtpUser = String(process.env.NUXT_SMTP_USER ?? '')
   const smtpPassword = String(process.env.NUXT_SMTP_PASSWORD ?? '')
@@ -184,6 +187,7 @@ export default defineEventHandler(async (event) => {
     auth: { user: smtpUser, pass: smtpPassword },
   })
 
+  const commsServerToken = String(useRuntimeConfig(event).directusServerToken ?? '')
   try {
     await transporter.sendMail({
       from,
@@ -194,11 +198,33 @@ export default defineEventHandler(async (event) => {
       html,
     })
   } catch {
+    if (commsServerToken) {
+      await logCommsSend(event, commsServerToken, {
+        channel: 'email',
+        contact: to,
+        consentBasis: 'inviter_vouched',
+        status: 'failed',
+        errorDetail: 'invite_email_failed',
+        messageRef: 'event_invite_email',
+        event: String(registration.event ?? eventRow?.id ?? ''),
+      }).catch(() => null)
+    }
     throw createError({
       statusCode: 502,
       statusMessage: 'The invitation email could not be sent',
       data: { code: 'invite_email_failed' },
     })
+  }
+
+  if (commsServerToken) {
+    await logCommsSend(event, commsServerToken, {
+      channel: 'email',
+      contact: to,
+      consentBasis: 'inviter_vouched',
+      status: 'sent',
+      messageRef: 'event_invite_email',
+      event: String(registration.event ?? eventRow?.id ?? ''),
+    }).catch(() => null)
   }
 
   return { data: { sent: true } }

@@ -98,55 +98,63 @@ function countInMonth(monthStart: string): number {
  */
 const TYPE_META: Record<
   string,
-  { label: string; dot: string; pill: string; bar: string }
+  { label: string; dot: string; pill: string; bar: string; icon: string }
 > = {
   service: {
     label: 'Services',
     dot: 'bg-blue-500',
     pill: 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200',
     bar: 'border-blue-500',
+    icon: 'i-lucide-church',
   },
   event: {
     label: 'Events',
     dot: 'bg-emerald-500',
     pill: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200',
     bar: 'border-emerald-500',
+    icon: 'i-lucide-calendar-days',
   },
   programme: {
     label: 'Programmes',
     dot: 'bg-amber-500',
     pill: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200',
     bar: 'border-amber-500',
+    icon: 'i-lucide-presentation',
   },
   celebration: {
     label: 'Celebrations',
     dot: 'bg-rose-500',
     pill: 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-200',
     bar: 'border-rose-500',
+    icon: 'i-lucide-party-popper',
   },
   birthday: {
     label: 'Birthdays',
     dot: 'bg-rose-500',
     pill: 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-200',
     bar: 'border-rose-500',
+    icon: 'i-lucide-cake',
   },
   anniversary: {
     label: 'Anniversaries',
     dot: 'bg-orange-500',
     pill: 'bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-200',
     bar: 'border-orange-500',
+    icon: 'i-lucide-heart',
   },
   task: {
     label: 'Tasks',
     dot: 'bg-cyan-500',
     pill: 'bg-cyan-100 text-cyan-800 dark:bg-cyan-900/40 dark:text-cyan-200',
     bar: 'border-cyan-500',
+    icon: 'i-lucide-square-check',
   },
   marriage: {
     label: 'Marriages',
     dot: 'bg-teal-500',
     pill: 'bg-teal-100 text-teal-800 dark:bg-teal-900/40 dark:text-teal-200',
     bar: 'border-teal-500',
+    icon: 'i-lucide-heart-handshake',
   },
 }
 
@@ -166,6 +174,7 @@ function typeMeta(type: string): {
   dot: string
   pill: string
   bar: string
+  icon: string
 } {
   return (
     TYPE_META[type] ?? {
@@ -173,12 +182,12 @@ function typeMeta(type: string): {
       dot: 'bg-gray-400',
       pill: 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200',
       bar: 'border-gray-400',
+      icon: 'i-lucide-circle',
     }
   )
 }
 
 /** Legend counts across the whole fetched window. */
-const legendCounts = computed(() => countByType(props.items))
 
 /** Distinct item types scheduled on one date (stable order for dots). */
 function typesOn(iso: string): string[] {
@@ -218,6 +227,17 @@ function formatShort(iso: string): string {
 function formatTime(startsAt: string | null | undefined): string | null {
   if (!startsAt || startsAt.length < 16) return null
   return startsAt.slice(11, 16)
+}
+
+/** A day past the first of a multi-day span: title renders once. */
+function isContinuation(item: CalendarViewItem): boolean {
+  return (item.day_index ?? 1) > 1
+}
+
+function rangeLabel(item: CalendarViewItem): string | null {
+  return item.total_days && item.day_index
+    ? `Day ${item.day_index}/${item.total_days}`
+    : null
 }
 
 const viewTitle = computed(() => {
@@ -300,25 +320,6 @@ function isToday(iso: string): boolean {
     </div>
 
     <template v-else>
-      <!-- Legend: colour key by calendar/item_type with window totals. -->
-      <div
-        class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600 dark:text-gray-300"
-        aria-label="Calendar colour legend"
-      >
-        <span
-          v-for="type in TYPE_ORDER"
-          :key="type"
-          class="inline-flex items-center gap-1.5"
-        >
-          <span
-            class="inline-block size-2.5 rounded-full"
-            :class="typeMeta(type).dot"
-            aria-hidden="true"
-          />
-          {{ typeMeta(type).label }} ({{ legendCounts[type] ?? 0 }})
-        </span>
-      </div>
-
       <!-- Year: twelve mini-month grids with counts and colour dots. -->
       <div
         v-if="view === 'year'"
@@ -406,10 +407,7 @@ function isToday(iso: string): boolean {
               class="inline-flex items-center gap-1 rounded-full px-1.5 py-px text-[10px]"
               :class="typeMeta(chip.type).pill"
             >
-              <span
-                class="inline-block size-1.5 rounded-full"
-                :class="typeMeta(chip.type).dot"
-              />
+              <UIcon :name="typeMeta(chip.type).icon" class="size-3" />
               {{ chip.count }}
             </span>
           </div>
@@ -434,14 +432,19 @@ function isToday(iso: string): boolean {
               v-for="iso in week"
               :key="iso"
               class="min-h-20 bg-white p-1.5 dark:bg-gray-950"
-              :class="{ 'opacity-50': !isSameMonth(iso, focused) }"
+              :class="[
+                { 'opacity-50': !isSameMonth(iso, focused) },
+                isToday(iso) && isSameMonth(iso, focused)
+                  ? 'bg-primary-100 ring-2 ring-inset ring-primary-500 dark:bg-primary-900/40'
+                  : '',
+              ]"
             >
               <button
                 type="button"
-                class="text-xs font-medium focus-visible:outline-2 focus-visible:outline-primary-500"
+                class="flex size-6 items-center justify-center rounded-full text-xs font-medium focus-visible:outline-2 focus-visible:outline-primary-500"
                 :class="
-                  isToday(iso)
-                    ? 'text-primary-600 dark:text-primary-400'
+                  isToday(iso) && isSameMonth(iso, focused)
+                    ? 'bg-primary-600 font-bold text-white dark:bg-primary-500'
                     : 'text-gray-700 dark:text-gray-200'
                 "
                 :aria-label="`Open ${iso}`"
@@ -454,24 +457,43 @@ function isToday(iso: string): boolean {
                   v-for="item in itemsOn(iso).slice(0, 3)"
                   :key="`${item.item_type}-${item.id}`"
                   class="truncate rounded border-l-2 px-1 text-xs"
-                  :class="typeMeta(item.item_type).bar"
+                  :class="[
+                    typeMeta(item.item_type).bar,
+                    isContinuation(item) ? 'rounded-t-none border-t-0' : '',
+                  ]"
                 >
-                  <slot name="row" :item="item">
-                    <span
-                      :class="[
-                        'block truncate rounded px-1.5 py-0.5 font-medium',
-                        calendarPillClass(item.item_type),
-                      ]"
-                    >
-                      <NuxtLink
-                        v-if="item.href"
-                        :to="item.href"
-                        class="block truncate hover:underline"
-                        >{{ item.title }}</NuxtLink
+                  <span
+                    v-if="isContinuation(item)"
+                    class="flex items-center gap-1 truncate rounded px-1.5 py-0.5 text-[10px] opacity-75"
+                    >↳ continued · Day {{ item.day_index }}/{{ item.total_days }}</span
+                  >
+                  <template v-else>
+                    <slot name="row" :item="item">
+                      <span
+                        :class="[
+                          'flex items-center gap-1 truncate rounded px-1.5 py-0.5 font-medium',
+                          calendarPillClass(item.item_type),
+                        ]"
                       >
-                      <span v-else class="block truncate">{{ item.title }}</span>
-                    </span>
-                  </slot>
+                        <UIcon
+                          :name="typeMeta(item.item_type).icon"
+                          class="size-3 shrink-0"
+                        />
+                        <NuxtLink
+                          v-if="item.href"
+                          :to="item.href"
+                          class="min-w-0 truncate hover:underline"
+                          >{{ item.title }}</NuxtLink
+                        >
+                        <span v-else class="min-w-0 truncate">{{ item.title }}</span>
+                        <span
+                          v-if="rangeLabel(item)"
+                          class="ml-auto shrink-0 text-[10px] opacity-75"
+                          >{{ item.day_index }}/{{ item.total_days }}</span
+                        >
+                      </span>
+                    </slot>
+                  </template>
                 </li>
               </ul>
               <button
@@ -514,30 +536,54 @@ function isToday(iso: string): boolean {
                 v-for="item in itemsOn(iso)"
                 :key="`${item.item_type}-${item.id}`"
                 class="rounded-md px-1.5 py-1 text-xs"
-                :class="typeMeta(item.item_type).pill"
+                :class="[
+                  typeMeta(item.item_type).pill,
+                  isContinuation(item) ? '-mt-1 rounded-t-none border-t-0 pt-0.5' : '',
+                  item.day_index && item.total_days && item.day_index < item.total_days
+                    ? '-mb-1 rounded-b-none pb-0.5'
+                    : '',
+                ]"
               >
                 <span
-                  v-if="formatTime(item.starts_at)"
-                  class="font-mono text-gray-500 dark:text-gray-400"
+                  v-if="isContinuation(item)"
+                  class="block truncate text-[10px] opacity-75"
+                  >↳ continued · Day {{ item.day_index }}/{{ item.total_days }}</span
                 >
-                  {{ formatTime(item.starts_at) }}
-                </span>
-                <slot name="row" :item="item">
-                  <span
-                    :class="[
-                      'block truncate rounded px-1.5 py-0.5 font-medium',
-                      calendarPillClass(item.item_type),
-                    ]"
-                  >
-                    <NuxtLink
-                      v-if="item.href"
-                      :to="item.href"
-                      class="block truncate hover:underline"
-                      >{{ item.title }}</NuxtLink
+                <template v-else>
+                  <span class="mb-0.5 flex items-center gap-1">
+                    <UIcon
+                      :name="typeMeta(item.item_type).icon"
+                      class="size-3 shrink-0"
+                    />
+                    <span
+                      v-if="formatTime(item.starts_at)"
+                      class="font-mono text-gray-500 dark:text-gray-400"
                     >
-                    <span v-else class="block truncate">{{ item.title }}</span>
+                      {{ formatTime(item.starts_at) }}
+                    </span>
                   </span>
-                </slot>
+                  <slot name="row" :item="item">
+                    <span
+                      :class="[
+                        'block truncate rounded px-1.5 py-0.5 font-medium',
+                        calendarPillClass(item.item_type),
+                      ]"
+                    >
+                      <NuxtLink
+                        v-if="item.href"
+                        :to="item.href"
+                        class="block truncate hover:underline"
+                        >{{ item.title }}</NuxtLink
+                      >
+                      <span v-else class="block truncate">{{ item.title }}</span>
+                    </span>
+                  </slot>
+                  <span
+                    v-if="rangeLabel(item)"
+                    class="ml-1 text-[10px] font-medium opacity-75"
+                    >{{ rangeLabel(item) }}</span
+                  >
+                </template>
               </li>
             </ul>
             <p v-if="itemsOn(iso).length === 0" class="mt-2 text-[11px] text-gray-400">
@@ -556,8 +602,14 @@ function isToday(iso: string): boolean {
             :key="`${item.item_type}-${item.id}`"
             class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-sm"
           >
-            <UBadge variant="subtle" :class="typeMeta(item.item_type).pill">{{
-              typeMeta(item.item_type).label
+            <UBadge
+              variant="subtle"
+              :icon="typeMeta(item.item_type).icon"
+              :class="typeMeta(item.item_type).pill"
+              >{{ typeMeta(item.item_type).label }}</UBadge
+            >
+            <UBadge v-if="rangeLabel(item)" variant="subtle" color="neutral" size="sm">{{
+              rangeLabel(item)
             }}</UBadge>
             <span
               v-if="formatTime(item.starts_at)"
@@ -608,9 +660,19 @@ function isToday(iso: string): boolean {
               :key="`${item.item_type}-${item.id}`"
               class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-sm"
             >
-              <UBadge variant="subtle" :class="typeMeta(item.item_type).pill">{{
-                typeMeta(item.item_type).label
-              }}</UBadge>
+              <UBadge
+                variant="subtle"
+                :icon="typeMeta(item.item_type).icon"
+                :class="typeMeta(item.item_type).pill"
+                >{{ typeMeta(item.item_type).label }}</UBadge
+              >
+              <UBadge
+                v-if="rangeLabel(item)"
+                variant="subtle"
+                color="neutral"
+                size="sm"
+                >{{ rangeLabel(item) }}</UBadge
+              >
               <span
                 v-if="formatTime(item.starts_at)"
                 class="font-mono text-gray-500 dark:text-gray-400"

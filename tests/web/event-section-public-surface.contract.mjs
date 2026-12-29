@@ -53,6 +53,31 @@ describe('AFC-871 slice 2 public detail predicate', () => {
     assert.doesNotMatch(src, /custom.*login|login.*custom/i)
     assert.match(read('apps/web/server/api/public/events/[id].get.ts'), /fail closed/i)
   })
+
+  it('lists every section field the public feed selects', () => {
+    const src = codeOf('apps/web/server/api/public/events/[id].get.ts')
+    for (const field of [
+      'guidelines_url',
+      'guidelines_summary',
+      'event_mode',
+      'meeting_link',
+      'speakers',
+      'resources',
+      'schedule',
+    ]) {
+      assert.match(
+        src,
+        new RegExp(`'${field}'`),
+        `missing ${field} in PUBLIC_DETAIL_FIELDS`,
+      )
+    }
+  })
+
+  it('speaker sign-ups land as speakers, not participants', () => {
+    const src = codeOf('apps/web/server/api/public/speaker-registration.post.ts')
+    assert.match(src, /participant_category: 'speaker'/)
+    assert.match(src, /source: 'speaker'/)
+  })
 })
 
 describe('AFC-871 slice 2 registration gate', () => {

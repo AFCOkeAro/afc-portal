@@ -6,7 +6,11 @@
  * session's capabilities allow. A volunteer sees four links and no Welfare; an
  * area admin sees all six. Nothing in this file names a role.
  */
-import type { NavigationItem } from '~/utils/navigation'
+import {
+  navigationItemAllowed,
+  visibleNavigationSections,
+  type NavigationItem,
+} from '~/utils/navigation'
 
 const { user, logout } = useAuth()
 
@@ -15,46 +19,119 @@ const { user, logout } = useAuth()
  * staging serves a newer build than this page was bundled from.
  */
 const updateAvailable = useState<boolean>('afc:update-available', () => false)
+/**
+ * Board request Dec 2026: the manual banner was ignored, so staff kept
+ * working on a stale bundle and hit errors that "needed a hard refresh".
+ * A 60s countdown now reloads automatically; Stay cancels it for this page.
+ */
+let countdownTimer: ReturnType<typeof setInterval> | null = null
+const countdown = ref<number | null>(null)
+function startCountdown(): void {
+  if (countdown.value !== null) return
+  countdown.value = 60
+  countdownTimer = setInterval(() => {
+    if (countdown.value === null) return
+    countdown.value -= 1
+    if (countdown.value <= 0) {
+      if (countdownTimer) clearInterval(countdownTimer)
+      window.location.reload()
+    }
+  }, 1000)
+}
+function stayOnPage(): void {
+  if (countdownTimer) clearInterval(countdownTimer)
+  countdown.value = null
+}
+watch(updateAvailable, (available: boolean) => {
+  if (available) startCountdown()
+})
 
 function refreshPage(): void {
   window.location.reload()
 }
 const permissions = usePermissions()
 const route = useRoute()
-
-const items = computed(() =>
-  NAVIGATION.filter((item) => item.inSidebar !== false)
-    .map((item) => ({
-      ...item,
-      children: (item.children ?? []).filter((child) =>
-        permissions.can(...child.requires),
-      ),
-    }))
-    .filter((item) => permissions.can(...item.requires) || item.children.length > 0),
+const inIframe = ref(false)
+onMounted(() => {
+  try {
+    inIframe.value = window.self !== window.top
+  } catch {
+    inIframe.value = true
+  }
+})
+const embeddedTelegram = computed(
+  () => route.query.embed === 'telegram' || inIframe.value,
 )
 
 /**
  * Sidebar sections (AFC-549). Groups render in NAVIGATION_GROUPS order and
- * groups with no permitted items are dropped, so capability-gating stays
- * per item: a volunteer sees only the sections their grants allow.
+ * groups with no permitted module entry are dropped, so lookup grants such as
+ * branches:read do not conjure Worship/Office/Programs sections. An account
+ * with event-organiser assignments but no events module still gets a Programs
+ * link straight to its organiser workspace.
  */
-const sections = computed(() =>
-  NAVIGATION_GROUPS.map((group) => ({
-    ...group,
-    items: items.value.filter((item: NavigationItem) => item.group === group.key),
-  })).filter((section) => section.items.length > 0),
-)
+const sections = computed(() => {
+  const organiserOnly = permissions.organiser.value && !permissions.can('events', 'read')
+  const base = visibleNavigationSections(permissions.can).map((group) => {
+    if (group.key === 'events' && organiserOnly) {
+      const organiserItem = {
+        label: 'My programmes',
+        to: '/organiser',
+        icon: 'i-lucide-calendar-days',
+        requires: ['events', 'read'],
+        group: 'events',
+        inSidebar: true,
+      } as NavigationItem
+      return {
+        ...group,
+        to: '/organiser',
+        items: [
+          organiserItem,
+          ...group.items.filter((item) => item.groupTrigger !== false),
+        ],
+      }
+    }
+    return group
+  })
+  if (organiserOnly && !base.some((group) => group.key === 'events')) {
+    const group = NAVIGATION_GROUPS.find((entry) => entry.key === 'events')
+    if (group) {
+      base.push({
+        ...group,
+        to: '/organiser',
+        items: [
+          {
+            label: 'My programmes',
+            to: '/organiser',
+            icon: 'i-lucide-calendar-days',
+            requires: ['events', 'read'],
+            group: 'events',
+            inSidebar: true,
+          } as NavigationItem,
+        ],
+      })
+    }
+  }
+  return base.filter(
+    (section) =>
+      section.key === 'dashboard' ||
+      section.items.some(
+        (item) =>
+          item.groupTrigger !== false &&
+          (section.key === 'events' && organiserOnly && item.to === '/organiser'
+            ? true
+            : navigationItemAllowed(item, permissions.can)),
+      ) ||
+      (section.key === 'events' && organiserOnly),
+  )
+})
 
 /**
- * Accordion sidebar state. Exactly one section is open at a time: opening a
- * section closes the others, and the choice persists per browser in
- * localStorage. SSR renders collapsed and hydration restores on mount. The
- * section holding the current route opens automatically on navigation, so
- * the menu always reflects where the account is.
+ * AFC-1460: the sidebar is a SINGLE link per section - the hub dashboard each
+ * group already owns, whose tab menu (SectionHubTabs) carries every capability.
+ * The old accordion state machine (expanded keys, chevrons, nested children)
+ * duplicated the hub tabs one level up and hid routes behind a second click.
  */
-const SIDEBAR_EXPANDED_KEY = 'afc:sidebar-expanded-v1'
-const expandedKeys = ref<string[]>([])
-
 /**
  * Mobile drawer state. Below the lg breakpoint the menu lives behind a
  * hamburger button in the brand row instead of pushing content down the
@@ -80,32 +157,6 @@ function toggleRail(): void {
   }
 }
 
-function isExpanded(key: string): boolean {
-  return expandedKeys.value.includes(key)
-}
-
-function persistExpanded(): void {
-  try {
-    window.localStorage.setItem(SIDEBAR_EXPANDED_KEY, JSON.stringify(expandedKeys.value))
-  } catch {
-    // Storage unavailable (private mode, disabled) — sidebar still works,
-    // state just resets to collapsed on next load.
-  }
-}
-
-function toggleSection(key: string): void {
-  expandedKeys.value = isExpanded(key) ? [] : [key]
-  persistExpanded()
-}
-
-/** A header tap is an explicit selection: open that section at once, even
- *  when the route watcher cannot tell it apart (shared canonical routes,
- *  or a page whose path matches no single item). */
-function selectSection(key: string): void {
-  expandedKeys.value = [key]
-  persistExpanded()
-}
-
 /** The section holding a path. Group canonical routes win first (the headers
  *  navigate to those, and two groups share /departments): on an exact group
  *  match the already-open group is kept so a tap never jumps sections.
@@ -115,10 +166,7 @@ function sectionForPath(path: string): string | null {
   const exact = NAVIGATION_GROUPS.filter((group) => group.to === path).map(
     (group) => group.key,
   )
-  if (exact.length === 1) return exact[0] ?? null
-  if (exact.length > 1) {
-    return exact.find((key) => isExpanded(key)) ?? exact[0] ?? null
-  }
+  if (exact.length >= 1) return exact[0] ?? null
   let best: { key: string; length: number } | null = null
   const candidates: Array<{ to: string; key: string }> = []
   for (const section of sections.value) {
@@ -132,25 +180,23 @@ function sectionForPath(path: string): string | null {
     if (path === to || path.startsWith(`${to}/`)) {
       if (!best || to.length > best.length) {
         best = { key, length: to.length }
-      } else if (to.length === best.length && key !== best.key && isExpanded(key)) {
-        best = { key, length: to.length }
       }
     }
   }
   return best?.key ?? null
 }
 
+// The route change itself is tracked by activeSection (computed above); the
+// watcher only closes the mobile drawer on navigation.
 watch(
   () => route.path,
-  (path: string) => {
+  () => {
     mobileOpen.value = false
-    const current = sectionForPath(path)
-    if (current !== null && !isExpanded(current)) {
-      expandedKeys.value = [current]
-      persistExpanded()
-    }
   },
 )
+
+/** The section the current route belongs to - drives the sidebar active state. */
+const activeSection = computed(() => sectionForPath(route.path))
 
 /** Escape closes the mobile drawer; the open drawer locks body scroll so
  *  the page underneath stays put. */
@@ -166,6 +212,46 @@ watch(mobileOpen, (open: boolean) => {
   }
 })
 
+/**
+ * Edge-swipe navigation (mobile only). A swipe right starting at the left
+ * edge opens the menu drawer; a swipe left closes it. Thresholds are small
+ * on purpose (24px travel, 32px edge zone) so the gesture works one-handed,
+ * vertical scrolling always wins (a mostly-vertical gesture is ignored),
+ * and desktop widths never trigger — the drawer only exists below lg.
+ */
+const SWIPE_EDGE_PX = 32
+const SWIPE_THRESHOLD_PX = 24
+const SWIPE_DESKTOP_MIN_PX = 1024
+let swipeStart: { x: number; y: number } | null = null
+
+function onSwipeStart(event: TouchEvent): void {
+  const touch = event.changedTouches[0]
+  if (!touch) return
+  swipeStart = { x: touch.clientX, y: touch.clientY }
+}
+
+function onSwipeEnd(event: TouchEvent): void {
+  const start = swipeStart
+  swipeStart = null
+  if (!start) return
+  const touch = event.changedTouches[0]
+  if (!touch) return
+  try {
+    if (window.innerWidth >= SWIPE_DESKTOP_MIN_PX) return
+  } catch {
+    return
+  }
+  const dx = touch.clientX - start.x
+  const dy = touch.clientY - start.y
+  // Vertical suppression: scrolling the page never toggles the drawer.
+  if (Math.abs(dx) < SWIPE_THRESHOLD_PX || Math.abs(dy) >= Math.abs(dx)) return
+  if (dx > 0) {
+    if (!mobileOpen.value && start.x <= SWIPE_EDGE_PX) mobileOpen.value = true
+  } else if (mobileOpen.value) {
+    mobileOpen.value = false
+  }
+}
+
 onMounted(() => {
   window.addEventListener('keydown', onEscape)
 })
@@ -180,23 +266,6 @@ onUnmounted(() => {
 })
 
 onMounted(() => {
-  try {
-    const raw = window.localStorage.getItem(SIDEBAR_EXPANDED_KEY)
-    if (raw) {
-      const parsed: unknown = JSON.parse(raw)
-      if (Array.isArray(parsed)) {
-        const keys = parsed.filter((k): k is string => typeof k === 'string')
-        if (keys.length > 0) expandedKeys.value = [keys[0]]
-      }
-    }
-  } catch {
-    expandedKeys.value = []
-  }
-  if (expandedKeys.value.length === 0) {
-    const current = sectionForPath(route.path)
-    if (current !== null) expandedKeys.value = [current]
-  }
-
   try {
     railCollapsed.value = window.localStorage.getItem(SIDEBAR_RAIL_KEY) === 'true'
   } catch {
@@ -222,6 +291,20 @@ const displayName = computed(
 const menuItems = computed(() => [
   [
     {
+      label: 'My church profile',
+      icon: 'i-lucide-landmark',
+      to: '/my/church-profile',
+    },
+    ...(user.value?.personId
+      ? [
+          {
+            label: 'My personal profile',
+            icon: 'i-lucide-id-card',
+            to: '/member/profile',
+          },
+        ]
+      : []),
+    {
       label: 'Settings',
       icon: 'i-lucide-settings',
       to: '/settings',
@@ -241,7 +324,20 @@ const menuItems = computed(() => [
 </script>
 
 <template>
-  <div class="min-h-screen lg:flex">
+  <div
+    v-if="embeddedTelegram"
+    class="min-h-screen overflow-x-hidden bg-gray-50 dark:bg-gray-950"
+  >
+    <main class="min-w-0 p-3 sm:p-4">
+      <slot />
+    </main>
+  </div>
+  <div
+    v-else
+    class="min-h-screen lg:flex"
+    @touchstart.passive="onSwipeStart"
+    @touchend.passive="onSwipeEnd"
+  >
     <!-- Mobile drawer backdrop. -->
     <div
       v-if="mobileOpen"
@@ -302,73 +398,24 @@ const menuItems = computed(() => [
       >
         <!-- Full menu: overlay drawer on mobile, static sidebar on desktop. -->
         <div id="portal-sections-nav" :class="railCollapsed ? 'lg:hidden' : ''">
-          <div v-for="section in sections" :key="section.key" class="mt-4 first:mt-1">
-            <div class="flex items-center gap-1">
-              <NuxtLink
-                :to="section.to"
-                class="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-3 py-1 text-xs font-semibold uppercase tracking-wide text-gray-500 hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 dark:text-gray-400 dark:hover:bg-gray-800"
-                :title="`Open ${section.label}`"
-                @click="selectSection(section.key)"
-              >
-                <UIcon :name="section.icon" class="size-4 shrink-0" />
-                <span class="truncate">{{ section.label }}</span>
-              </NuxtLink>
-              <button
-                type="button"
-                :aria-expanded="isExpanded(section.key) ? 'true' : 'false'"
-                :aria-controls="`sidebar-section-${section.key}`"
-                :aria-label="`${isExpanded(section.key) ? 'Collapse' : 'Expand'} ${section.label}`"
-                class="rounded-md p-1 text-gray-500 hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 dark:text-gray-400 dark:hover:bg-gray-800"
-                @click="toggleSection(section.key)"
-              >
-                <UIcon
-                  name="i-lucide-chevron-down"
-                  class="size-4 shrink-0 transition-transform"
-                  :class="{ 'rotate-180': isExpanded(section.key) }"
-                />
-              </button>
-            </div>
-            <ul
-              v-if="isExpanded(section.key)"
-              :id="`sidebar-section-${section.key}`"
-              class="mt-1 space-y-1"
+          <div v-for="section in sections" :key="section.key" class="mt-1 first:mt-0">
+            <!-- AFC-1460: one link per section. The hub dashboard each link
+                 opens already carries the tab menu with every capability, so
+                 the sidebar no longer nests a second copy of it. -->
+            <NuxtLink
+              :to="section.to"
+              :aria-current="activeSection === section.key ? 'true' : undefined"
+              class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-gray-700 hover:bg-gray-200 dark:text-gray-200 dark:hover:bg-gray-800"
+              active-class="bg-gray-200 font-medium text-gray-900 dark:bg-gray-800 dark:text-white"
+              :title="`Open ${section.label}`"
             >
-              <li
-                v-for="(item, index) in section.items"
-                :key="`${section.key}:${index}:${item.to}`"
-              >
-                <NuxtLink
-                  :to="item.to"
-                  class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-gray-700 hover:bg-gray-200 dark:text-gray-200 dark:hover:bg-gray-800"
-                  active-class="bg-gray-200 font-medium text-gray-900 dark:bg-gray-800 dark:text-white"
-                >
-                  <UIcon :name="item.icon" class="size-5 shrink-0" />
-                  <span>{{ item.label }}</span>
-                </NuxtLink>
-                <ul
-                  v-if="item.children.length > 0"
-                  class="ml-8 mt-1 space-y-1 border-l border-gray-200 pl-2 dark:border-gray-800"
-                >
-                  <li
-                    v-for="child in item.children"
-                    :key="`${section.key}:${item.to}:${child.to}`"
-                  >
-                    <NuxtLink
-                      :to="child.to"
-                      class="flex items-center gap-3 rounded-lg px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-200 dark:text-gray-300 dark:hover:bg-gray-800"
-                      active-class="bg-gray-200 font-medium text-gray-900 dark:bg-gray-800 dark:text-white"
-                    >
-                      <UIcon :name="child.icon" class="size-4 shrink-0" />
-                      <span>{{ child.label }}</span>
-                    </NuxtLink>
-                  </li>
-                </ul>
-              </li>
-            </ul>
+              <UIcon :name="section.icon" class="size-5 shrink-0" />
+              <span>{{ section.label }}</span>
+            </NuxtLink>
           </div>
 
           <p
-            v-if="items.length === 0"
+            v-if="sections.length === 0"
             class="px-3 py-4 text-sm text-gray-500 dark:text-gray-400"
           >
             No sections are available to this account yet.
@@ -385,31 +432,17 @@ const menuItems = computed(() => [
               'mt-2 border-t border-gray-200 pt-2 dark:border-gray-800': index > 0,
             }"
           >
-            <template
-              v-for="(item, index) in section.items"
-              :key="`${section.key}:${index}:${item.to}`"
+            <!-- AFC-1460: one icon per section (the hub the tabs live in). -->
+            <NuxtLink
+              :to="section.to"
+              :title="section.label"
+              :aria-label="section.label"
+              :aria-current="activeSection === section.key ? 'true' : undefined"
+              class="flex items-center justify-center rounded-lg p-2 text-gray-700 hover:bg-gray-200 dark:text-gray-200 dark:hover:bg-gray-800"
+              active-class="bg-gray-200 text-gray-900 dark:bg-gray-800 dark:text-white"
             >
-              <NuxtLink
-                :to="item.to"
-                :title="item.label"
-                :aria-label="item.label"
-                class="flex items-center justify-center rounded-lg p-2 text-gray-700 hover:bg-gray-200 dark:text-gray-200 dark:hover:bg-gray-800"
-                active-class="bg-gray-200 text-gray-900 dark:bg-gray-800 dark:text-white"
-              >
-                <UIcon :name="item.icon" class="size-5 shrink-0" />
-              </NuxtLink>
-              <NuxtLink
-                v-for="child in item.children"
-                :key="`${section.key}:${item.to}:${child.to}`"
-                :to="child.to"
-                :title="`${item.label} / ${child.label}`"
-                :aria-label="`${item.label} / ${child.label}`"
-                class="flex items-center justify-center rounded-lg p-2 text-gray-500 hover:bg-gray-200 dark:text-gray-400 dark:hover:bg-gray-800"
-                active-class="bg-gray-200 text-gray-900 dark:bg-gray-800 dark:text-white"
-              >
-                <UIcon :name="child.icon" class="size-4 shrink-0" />
-              </NuxtLink>
-            </template>
+              <UIcon :name="section.icon" class="size-5 shrink-0" />
+            </NuxtLink>
           </div>
         </div>
       </nav>
@@ -491,7 +524,7 @@ const menuItems = computed(() => [
         with an empty outbox. -->
       <AfcOfflineBanner />
 
-      <main class="min-w-0 flex-1 p-5 lg:p-8">
+      <main class="min-w-0 flex-1 p-3 sm:p-5 lg:p-8">
         <slot />
       </main>
 
@@ -500,21 +533,33 @@ const menuItems = computed(() => [
         for code updates. -->
       <div
         v-if="updateAvailable"
-        class="fixed bottom-4 right-4 z-[60] max-w-sm rounded-xl border border-primary-200 bg-white p-4 shadow-lg dark:border-primary-900 dark:bg-gray-900"
+        class="fixed bottom-4 left-4 right-4 z-[60] max-w-sm rounded-xl border border-primary-200 bg-white p-4 shadow-lg sm:left-auto dark:border-primary-900 dark:bg-gray-900"
         role="status"
       >
         <p class="text-sm font-semibold">A new version is available</p>
         <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-          Staging was updated since this page loaded. Refresh to load it — no sign-out
-          needed for the new screens.
+          The portal was updated since this page loaded
+          <template v-if="countdown !== null">
+            — reloading in {{ countdown }}s. Finish and save any edits, or stay here.
+          </template>
+          <template v-else>— refresh to load it. No sign-out needed.</template>
         </p>
-        <UButton
-          class="mt-3"
-          size="sm"
-          label="Refresh now"
-          icon="i-lucide-refresh-cw"
-          @click="refreshPage"
-        />
+        <div class="mt-3 flex items-center gap-2">
+          <UButton
+            size="sm"
+            label="Refresh now"
+            icon="i-lucide-refresh-cw"
+            @click="refreshPage"
+          />
+          <UButton
+            v-if="countdown !== null"
+            size="sm"
+            color="neutral"
+            variant="ghost"
+            label="Stay on this page"
+            @click="stayOnPage"
+          />
+        </div>
       </div>
     </div>
   </div>

@@ -12,6 +12,8 @@ const facilitatorFormSchema = z.object({
   person: z.string().uuid('Choose a person'),
   programme: z.string().uuid('Choose a programme'),
   subject: z.string().max(200).nullish(),
+  subjects: z.array(z.string().trim().min(1).max(200)).optional(),
+  all_subjects: z.boolean().optional(),
   registration_date: z.string().date().nullish(),
   call_status: z
     .enum(['registered', 'called', 'confirmed', 'declined'])
@@ -50,6 +52,13 @@ export default defineEventHandler(async (event) => {
   }
 
   const now = new Date().toISOString()
+  const subjects = [
+    ...new Set(
+      [...(form.subjects ?? []), ...(form.subject ? [form.subject] : [])]
+        .map((subject) => subject.trim())
+        .filter(Boolean),
+    ),
+  ]
   try {
     const created = await createItem<Record<string, unknown>>(
       event,
@@ -58,7 +67,9 @@ export default defineEventHandler(async (event) => {
       {
         person: form.person,
         programme: form.programme,
-        subject: form.subject ?? null,
+        subject: subjects[0] ?? null,
+        subjects,
+        all_subjects: form.all_subjects === true,
         registration_date: form.registration_date ?? null,
         call_status: form.call_status,
         status: form.status,

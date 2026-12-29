@@ -35,6 +35,34 @@ interface UserOption {
 
 const search = ref('')
 const open = ref(false)
+const rootEl = ref<HTMLElement | null>(null)
+
+function closeDropdown(): void {
+  open.value = false
+}
+
+function onKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape') closeDropdown()
+}
+
+let justOpened = false
+
+function onPointerDown(event: PointerEvent): void {
+  if (justOpened) return
+  if (rootEl.value && !rootEl.value.contains(event.target as Node)) {
+    closeDropdown()
+  }
+}
+
+onMounted(() => {
+  document.addEventListener('pointerdown', onPointerDown)
+  document.addEventListener('keydown', onKeydown)
+})
+
+onUnmounted(() => {
+  document.removeEventListener('pointerdown', onPointerDown)
+  document.removeEventListener('keydown', onKeydown)
+})
 const options = ref<UserOption[]>([])
 const pending = ref(false)
 const selectedLabel = ref('')
@@ -144,13 +172,17 @@ async function createPerson(): Promise<void> {
 }
 
 function onFocus(): void {
+  justOpened = true
+  setTimeout(() => {
+    justOpened = false
+  }, 150)
   open.value = true
   if (options.value.length === 0 && !pending.value) void runSearch(search.value)
 }
 </script>
 
 <template>
-  <div>
+  <div ref="rootEl">
     <div v-if="modelValue && selectedLabel" class="flex items-center gap-2">
       <span class="min-w-0 flex-1 truncate text-sm">{{ selectedLabel }}</span>
       <UButton

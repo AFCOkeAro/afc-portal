@@ -223,12 +223,27 @@ export const transferFormSchema = z
   .object({
     person: z.string().uuid('Choose the person transferring'),
     from_branch: z.string().uuid(),
-    to_branch: z.string().uuid(),
+    // Outside-area destination (0143): to_branch null + typed other_branch.
+    to_branch: z.string().uuid().nullable().optional(),
+    other_branch: optionalText(120),
     transfer_type: z.enum(['domestic', 'international']).default('domestic'),
     destination_country: optionalText(100),
     reason: optionalNote(),
     effective_date: dateSchema.optional(),
     notes: optionalNote(),
+  })
+  .refine(
+    (v) =>
+      (v.to_branch ? v.to_branch.length > 0 : false) ||
+      (v.other_branch ?? '').trim() !== '',
+    {
+      message: 'A destination is required',
+      path: ['to_branch'],
+    },
+  )
+  .refine((v) => !(v.to_branch && (v.other_branch ?? '').trim() !== ''), {
+    message: 'Choose either a branch or an outside-area name, not both',
+    path: ['other_branch'],
   })
   .refine((v) => v.from_branch !== v.to_branch, {
     message: 'The destination branch must differ from the origin branch',
@@ -311,6 +326,21 @@ export type LeaveEdit = z.infer<typeof leaveEditSchema>
 /** Deciding-officer transition out of `pending`; the route stamps decided_by/at. */
 export const leaveDecisionSchema = z.object({ status: z.enum(LEAVE_DECISIONS) })
 export type LeaveDecisionChange = z.infer<typeof leaveDecisionSchema>
+
+/** Global leave duration + year to auto-create/update balances (0186). */
+export const leaveSettingsFormSchema = z.object({
+  default_days: z.coerce.number().int().min(0).max(365),
+  year: z.coerce.number().int().min(2000).max(2100),
+})
+export type LeaveSettingsForm = z.infer<typeof leaveSettingsFormSchema>
+
+/** Department group leave duration + year to auto-apply (0186). */
+export const leaveGroupRuleFormSchema = z.object({
+  department: z.string().uuid('Choose a department'),
+  allowance_days: z.coerce.number().int().min(0).max(365),
+  year: z.coerce.number().int().min(2000).max(2100),
+})
+export type LeaveGroupRuleForm = z.infer<typeof leaveGroupRuleFormSchema>
 
 export const marriageFormSchema = z.object({
   person: z.string().uuid('Choose the person'),
@@ -789,6 +819,7 @@ export const calendarQuerySchema = listQuerySchema.extend({
       'service',
       'event',
       'programme',
+      'reminder',
       'celebration',
       'birthday',
       'anniversary',

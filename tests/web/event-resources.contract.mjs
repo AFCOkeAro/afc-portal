@@ -83,6 +83,6 @@ describe('AFC-844 library UI and routes', () => {
     const src = codeOf('apps/web/server/api/events/[id]/resources/upload.post.ts')
     assert.match(src, /MAX_BYTES/)
     assert.match(src, /ALLOWED_TYPES/)
-    assert.match(src, /directus_files|directusBaseUrl/)
+    assert.match(src, /directusFetch|directusBaseUrl/)
   })
 })

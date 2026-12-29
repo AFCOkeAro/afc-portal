@@ -1,0 +1,102 @@
+<script setup lang="ts">
+/**
+ * Finance hub (batch 80, grouped in batch 90): dashboard, weekly
+ * remittances, submission chart, expenses, monthly summaries, budgets,
+ * chart of accounts and allowances. Legacy redirects map to the nearest tab.
+ */
+import { COLLECTIONS } from '@afc/shared'
+
+definePageMeta({ middleware: 'staff' })
+
+const permissions = usePermissions()
+
+const route = useRoute()
+type Tab =
+  | 'dashboard'
+  | 'weekly'
+  | 'submission'
+  | 'expenses'
+  | 'statements'
+  | 'budgets'
+  | 'chart'
+  | 'allowances'
+  | 'weekly-budget'
+  | 'cash-certificates'
+  | 'bank-reconciliation'
+  | 'requisitions'
+const VALID_TABS: Tab[] = [
+  'dashboard',
+  'weekly',
+  'submission',
+  'expenses',
+  'statements',
+  'budgets',
+  'chart',
+  'allowances',
+  'weekly-budget',
+  'cash-certificates',
+  'bank-reconciliation',
+  'requisitions',
+]
+const LEGACY_TABS: Record<string, Tab> = {
+  records: 'statements',
+  summary: 'statements',
+  returns: 'weekly',
+  formulas: 'dashboard',
+}
+function normaliseTab(raw: unknown): Tab {
+  if (typeof raw !== 'string') return 'dashboard'
+  if (VALID_TABS.includes(raw as Tab)) return raw as Tab
+  return LEGACY_TABS[raw] ?? 'dashboard'
+}
+
+const tab = ref<Tab>(normaliseTab(route.query.tab))
+watch(
+  () => route.query.tab,
+  (value: unknown) => {
+    tab.value = normaliseTab(value)
+  },
+)
+
+const canReadAllowances = computed(() =>
+  permissions.can(COLLECTIONS.financeAllowances, 'read'),
+)
+function selectFinanceTab(next: string): void {
+  if (next === 'formulas') {
+    void navigateTo('/finance/formulas')
+    return
+  }
+  tab.value = normaliseTab(next)
+}
+</script>
+
+<template>
+  <div>
+    <PageHeader
+      title="Finance"
+      description="Treasury workbook chart, weekly bank/cash remittances, submission chart, expenses and cash/bank controls, automatic monthly financial summaries, budgets and allowances — current WECA 2026 formula."
+    />
+    <FinanceHubTabs :active="tab" @select="selectFinanceTab" />
+
+    <FinanceRealDashboard v-if="tab === 'dashboard'" />
+    <FinanceRealWeekly v-else-if="tab === 'weekly'" />
+    <FinanceRealSubmissionChart v-else-if="tab === 'submission'" />
+    <FinanceRealExpenses v-else-if="tab === 'expenses'" />
+    <FinanceRealStatements v-else-if="tab === 'statements'" />
+    <FinanceRealBudgets v-else-if="tab === 'budgets'" />
+    <FinanceRealAllowances v-else-if="tab === 'allowances' && canReadAllowances" />
+    <FinanceRealChart v-else-if="tab === 'chart'" />
+    <FinanceRealWeeklyBudget v-else-if="tab === 'weekly-budget'" />
+    <FinanceRealCashCertificate v-else-if="tab === 'cash-certificates'" />
+    <FinanceRealBankReconciliation v-else-if="tab === 'bank-reconciliation'" />
+    <FinanceRealRequisitions v-else-if="tab === 'requisitions'" />
+    <UAlert
+      v-else-if="tab === 'allowances'"
+      color="error"
+      variant="subtle"
+      title="Allowances are restricted"
+      description="Only area and super administrators can view the staff allowance schedule."
+    />
+    <FinanceRealDashboard v-else />
+  </div>
+</template>

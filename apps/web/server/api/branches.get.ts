@@ -1,4 +1,5 @@
 import type { BranchSummary } from '../../types/portal'
+import { resolvePeopleMap } from '../utils/youth-trackers'
 import {
   branchCollectionScope,
   getPortalScope,
@@ -54,6 +55,7 @@ export default defineEventHandler(async (event): Promise<BranchSummary[]> => {
         'code',
         'branch_type',
         'type_label',
+        'headquarters_type',
         'zone',
         'area',
         'status',
@@ -65,11 +67,26 @@ export default defineEventHandler(async (event): Promise<BranchSummary[]> => {
         'phone',
         'email',
         'pastor',
+        'prayer_room_time_1',
+        'prayer_room_time_2',
       ],
-      sort: 'sort,name',
+      sort: 'name',
       limit: -1,
     })
-    return result.data.map((branch) => ({ ...branch, id: String(branch.id) }))
+    const names = await resolvePeopleMap(
+      event,
+      scope,
+      result.data
+        .map((branch) => (branch.pastor ? String(branch.pastor) : ''))
+        .filter(Boolean),
+    )
+    return result.data.map((branch) => ({
+      ...branch,
+      id: String(branch.id),
+      pastor_name: branch.pastor
+        ? (names.get(String(branch.pastor))?.name ?? null)
+        : null,
+    }))
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error
     throwStoreUnavailable(error, 'branch_store', '0002')

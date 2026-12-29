@@ -35,7 +35,7 @@ const codeOf = (rel) =>
 
 const LIST = 'apps/web/server/api/leave-requests/index.get.ts'
 const PATCH = 'apps/web/server/api/leave-requests/[id].patch.ts'
-const PAGE = 'apps/web/pages/time-off.vue'
+const PAGE = 'apps/web/pages/leave.vue'
 const AVATAR = 'apps/web/components/PersonAvatar.vue'
 const SCHEMAS = 'packages/shared/src/schemas/office.ts'
 
@@ -154,7 +154,7 @@ describe('time off — page', () => {
   it('uses the avatar-with-initials component contract', () => {
     const avatar = read(AVATAR)
     assert.match(avatar, /:text=.*initials/)
-    assert.match(avatar, /photo \?\? undefined/)
+    assert.match(avatar, /photoSrc \?\? undefined/)
     assert.doesNotMatch(codeOf(AVATAR), /requester_user/)
   })
 })
@@ -181,11 +181,11 @@ describe('time off — merged surface (Balances + Mine/avatars/edit)', () => {
   it('keeps the Balances tab content intact (allowances + calculator)', () => {
     assert.match(script, /workingDaysBetween/)
     assert.match(script, /loadBalances/)
-    assert.match(script, /setAllowance/)
-    assert.match(script, /removeBalance/)
+    assert.match(script, /saveGlobal/)
+    assert.match(script, /applyGroup/)
     assert.match(script, /\/api\/leave-balances/)
-    assert.ok(template.includes('Set allowance'), 'allowance card kept')
-    assert.ok(template.includes('Working-day calculator'), 'calculator kept')
+    assert.ok(template.includes('Set days per year'), 'allowance card kept')
+    assert.ok(template.includes('Leave days calculator'), 'calculator kept')
     assert.ok(template.includes('Pick both dates.'), 'calculator empty state kept')
   })
 

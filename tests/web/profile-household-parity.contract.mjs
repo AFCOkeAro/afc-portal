@@ -73,8 +73,20 @@ describe('icon contact rows (mockup v3 §2)', () => {
     // Whitespace-normalised: prettier reflows long template lines without
     // changing the rendered output.
     const src = page()
-    for (const label of ['Email', 'Phone', 'Address', 'Membership date', 'Birthday', 'Age', 'Gender']) {
-      assert.match(src, new RegExp(`>${label}:\\s*</span\\s*>`), `sr-only label for ${label}`)
+    for (const label of [
+      'Email',
+      'Phone',
+      'Address',
+      'Membership date',
+      'Birthday',
+      'Age',
+      'Gender',
+    ]) {
+      assert.match(
+        src,
+        new RegExp(`>${label}:\\s*</span\\s*>`),
+        `sr-only label for ${label}`,
+      )
     }
     for (const title of ['title="Email"', 'title="Phone"', 'title="Address"']) {
       assert.ok(src.includes(title), `tooltip ${title}`)
@@ -95,7 +107,7 @@ describe('icon contact rows (mockup v3 §2)', () => {
     // Mockup v3 deferred photos ("coming with photo storage"); AFC-864 has
     // since landed, so the rail wires the real photo URL and the existing
     // header upload flow instead of the disabled placeholder.
-    assert.ok(src.includes(':photo-url="photoUrl"'), 'rail shows the real photo')
+    assert.ok(src.includes(':photo="photoUrl"'), 'rail shows the real photo')
     assert.doesNotMatch(src, /coming with photo storage/, 'no stale placeholder copy')
     assert.doesNotMatch(src, /:photo="null"/, 'no null-photo wire point')
   })
@@ -105,9 +117,15 @@ describe('compact attendance chart with enlarge affordance (mockup v3 §3)', () 
   it('page owns the Enlarge/Collapse control beside the card title', () => {
     const src = page()
     assert.ok(src.includes('attendanceExpanded'), 'expanded state exists')
-    assert.ok(src.includes("attendanceExpanded ? 'Collapse' : 'Enlarge'"), 'label toggles')
+    assert.ok(
+      src.includes("attendanceExpanded ? 'Collapse' : 'Enlarge'"),
+      'label toggles',
+    )
     assert.ok(src.includes(':aria-expanded="attendanceExpanded"'), 'state is exposed')
-    assert.ok(src.includes('aria-controls="person-attendance-chart"'), 'control targets the chart')
+    assert.ok(
+      src.includes('aria-controls="person-attendance-chart"'),
+      'control targets the chart',
+    )
     assert.ok(src.includes('min-h-11 rounded-full'), '44px pill target (Fitts)')
   })
 
@@ -116,15 +134,24 @@ describe('compact attendance chart with enlarge affordance (mockup v3 §3)', () 
     assert.match(src, /expanded\?: boolean/, 'expanded prop is optional')
     assert.ok(src.includes("'190px' : '120px'"), '120px compact, 190px expanded')
     assert.ok(src.includes('id="person-attendance-chart"'), 'control target exists')
-    assert.ok(src.includes('aria-label="Per-week detail (expanded view)"'), 'counts list is labelled')
-    assert.ok(src.includes('Present') && src.includes('Absent'), 'counts name both states')
+    assert.ok(
+      src.includes('aria-label="Per-week detail (expanded view)"'),
+      'counts list is labelled',
+    )
+    assert.ok(
+      src.includes('Present') && src.includes('Absent'),
+      'counts name both states',
+    )
   })
 
   it('attendance card keeps its anchor inside the overview right column', () => {
     const src = flat(page())
     assert.ok(src.includes('id="attendance"'), 'deep link target preserved')
     assert.ok(src.includes('v-if="canAttendance"'), 'capability gate preserved')
-    assert.ok(src.includes('<PersonAttendanceChart :person-id="id"'), 'widget wiring preserved')
+    assert.ok(
+      src.includes('<PersonAttendanceChart :person-id="id"'),
+      'widget wiring preserved',
+    )
   })
 })
 
@@ -134,22 +161,37 @@ describe('static household panel (mockup v3 §4)', () => {
     assert.ok(src.includes('Static · limited info'), 'static nature is stated')
     assert.ok(src.includes('householdPreview.head_name'), 'head shown')
     assert.ok(src.includes('householdPreview.phone'), 'phone shown')
-    assert.ok(src.includes('firstNameOf(member.display_name)'), 'first names only')
+    assert.ok(src.includes('memberFirstName(member)'), 'first names under photos')
+    assert.match(
+      src,
+      /member\.first_name/,
+      'reads first_name, not surname-first display_name',
+    )
     assert.ok(src.includes('householdRoleLabel(member)'), 'family roles shown')
-    assert.ok(src.includes('data minimisation'), 'minimisation note links to the household page')
+    assert.ok(
+      src.includes('data minimisation'),
+      'minimisation note links to the household page',
+    )
   })
 
   it('preview is a scoped pure read of the existing endpoint with a null fallback', () => {
     const src = page()
     assert.ok(src.includes("COLLECTIONS.households, 'read'"), 'gated on households:read')
-    assert.ok(src.includes('/api/households/${person.value.household}'), 'reuses the existing route')
+    assert.ok(
+      src.includes('/api/households/${person.value.household}'),
+      'reuses the existing route',
+    )
     assert.ok(src.includes('householdPreview.value = null'), 'failures fall back to null')
     assert.doesNotMatch(src, /createItem|updateItem|deleteItem/, 'no writes added')
   })
 
-  it('household page keeps the full roster with roles and adds initial dots', () => {
+  it('household page keeps the full roster with roles and adds photo/initial dots', () => {
     const src = household()
-    assert.ok(src.includes('memberInitials(member.display_name)'), 'roster rows carry dots')
+    assert.ok(
+      src.includes('memberInitials(member.display_name)'),
+      'fallback initials remain',
+    )
+    assert.ok(src.includes('member.has_photo'), 'member photos render when present')
     assert.ok(src.includes('size-10'), '40px dots per mockup')
     assert.ok(src.includes('household_role'), 'roles stay on the full roster')
   })
@@ -188,7 +230,10 @@ describe('mockup deviations stay encoded (no invented model)', () => {
     const src = page()
     assert.doesNotMatch(src, /data-status=/, 'no mockup status menu options')
     assert.doesNotMatch(src, /status-menu/, 'no mockup status menu markup')
-    assert.ok(src.includes('Archive') && src.includes('Restore'), 'existing toggle stands')
+    assert.ok(
+      src.includes('Archive') && src.includes('Restore'),
+      'existing toggle stands',
+    )
   })
 
   it('no address map without geodata', () => {

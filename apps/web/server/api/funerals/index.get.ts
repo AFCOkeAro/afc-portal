@@ -1,6 +1,8 @@
 import {
+  branchNames,
   getPortalScope,
   listItems,
+  mergeFilters,
   requireCan,
   scopeFilter,
   throwStoreUnavailable,
@@ -14,6 +16,8 @@ const FIELDS = [
   'stage',
   'service_of_songs_date',
   'funeral_date',
+  'programme_approved_by',
+  'programme_approved_at',
   'created_at',
 ]
 
@@ -25,17 +29,38 @@ export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   requireCan(scope, 'funeral_cases', 'read')
 
+  const query = getQuery(event)
+  const branch =
+    typeof query.branch === 'string' && query.branch !== '' ? query.branch : null
+  const stage = typeof query.stage === 'string' && query.stage !== '' ? query.stage : null
+  const sortParam = typeof query.sort === 'string' ? query.sort : '-created_at'
+  const SORTS: Record<
+    string,
+    'funeral_date' | '-funeral_date' | 'created_at' | '-created_at' | 'stage'
+  > = {
+    funeral_date: 'funeral_date',
+    '-funeral_date': '-funeral_date',
+    created_at: 'created_at',
+    '-created_at': '-created_at',
+    stage: 'stage',
+  }
+  const sort = SORTS[sortParam] ?? '-created_at'
+
   try {
     const result = await listItems<Record<string, unknown>>(
       event,
       scope,
       'funeral_cases',
       {
-        filter: scopeFilter(scope),
+        filter: mergeFilters(
+          scopeFilter(scope),
+          branch ? { branch: { _eq: branch } } : undefined,
+          stage ? { stage: { _eq: stage } } : undefined,
+        ),
         fields: FIELDS,
-        sort: '-created_at',
+        sort,
         page: 1,
-        limit: 100,
+        limit: 200,
       },
     )
     const personIds = [
@@ -46,6 +71,9 @@ export default defineEventHandler(async (event) => {
       ),
     ]
     let names = new Map<string, string>()
+    const branchNameMap = await branchNames(event, scope).catch(
+      () => new Map<string, string>(),
+    )
     if (personIds.length > 0) {
       const people = await listItems<Record<string, unknown>>(event, scope, 'people', {
         filter: { id: { _in: personIds } },
@@ -66,6 +94,10 @@ export default defineEventHandler(async (event) => {
     return {
       data: result.data.map((row) => ({
         ...row,
+        branch_name:
+          typeof row.branch === 'string' && row.branch !== ''
+            ? (branchNameMap.get(row.branch) ?? null)
+            : null,
         deceased_display:
           typeof row.deceased_person === 'string' && row.deceased_person !== ''
             ? (names.get(row.deceased_person) ?? 'Linked person')

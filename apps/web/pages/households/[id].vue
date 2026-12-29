@@ -37,16 +37,87 @@ const canEdit = computed(
     permissions.can(COLLECTIONS.households, 'update') &&
     permissions.can(COLLECTIONS.people, 'update'),
 )
+const canAddWizard = computed(
+  () =>
+    permissions.can(COLLECTIONS.households, 'create') &&
+    permissions.can(COLLECTIONS.people, 'create'),
+)
+const confirmingDelete = ref(false)
+const deleting = ref(false)
 
 const memberIds = computed(
   () => new Set((household.value?.members ?? []).map((member) => member.id)),
 )
 
+/** The rows the Key people card actually renders: head and spouse. */
+const keyPeople = computed(() =>
+  (household.value?.members ?? []).filter(
+    (member) =>
+      !member.is_additional && (member.is_head || member.household_role === 'spouse'),
+  ),
+)
+
+const hasContact = computed(() => {
+  const row = household.value
+  return Boolean(
+    row?.phone ||
+    row?.branch_name ||
+    row?.address_1 ||
+    row?.address_2 ||
+    row?.address ||
+    row?.city ||
+    row?.state ||
+    row?.country,
+  )
+})
+
+const hasProperties = computed(() => {
+  const row = household.value
+  return Boolean(
+    row?.wedding_date ||
+    row?.branch_name ||
+    row?.city ||
+    row?.state ||
+    row?.country ||
+    (row?.latitude != null && row?.longitude != null),
+  )
+})
+
 const linkSearch = ref('')
 const linkResults = ref<PersonRow[]>([])
 const linkPending = ref(false)
 const linkSelected = ref<string | undefined>(undefined)
+/* Role stamped on people.household_role at link time; head also names
+   households.household_head. Empty keeps the person's current role. */
+const linkRoleOptions = [
+  { label: 'Head of household', value: 'head_of_household' },
+  { label: 'Spouse', value: 'spouse' },
+  { label: 'Child', value: 'child' },
+  { label: 'Relative', value: 'relative' },
+]
+const ADDITIONAL_ROLE_OPTIONS = linkRoleOptions.filter(
+  (option) => option.value === 'child' || option.value === 'relative',
+)
+const linkRole = ref<string | undefined>(undefined)
 let linkTimer: ReturnType<typeof setTimeout> | undefined
+const selectedLinkPerson = computed(
+  () =>
+    linkResults.value.find((person: PersonRow) => person.id === linkSelected.value) ??
+    null,
+)
+const selectedHasOtherHousehold = computed(() =>
+  Boolean(
+    selectedLinkPerson.value?.household &&
+    selectedLinkPerson.value.household !== householdId,
+  ),
+)
+watch(linkSelected, (personId: string | undefined) => {
+  if (!personId) return
+  const found = linkResults.value.find((person: PersonRow) => person.id === personId)
+  if (found?.household && found.household !== householdId && !linkRole.value) {
+    linkRole.value = 'child'
+  }
+})
 
 const linkOptions = computed(() =>
   linkResults.value.map((person: PersonRow) => ({
@@ -80,14 +151,22 @@ async function searchPeople(term: string): Promise<void> {
   }
 }
 
+function cancelLink(): void {
+  showLink.value = false
+  linkRole.value = undefined
+}
+
 async function linkMember(personId: string): Promise<void> {
   saving.value = true
   actionError.value = ''
   try {
-    await api.post(`/api/households/${householdId}/members`, { person: personId })
+    const body: { person: string; role?: string } = { person: personId }
+    if (linkRole.value) body.role = linkRole.value
+    await api.post(`/api/households/${householdId}/members`, body)
     showLink.value = false
     linkSearch.value = ''
     linkSelected.value = undefined
+    linkRole.value = undefined
     linkResults.value = []
     await refresh()
   } catch (cause) {
@@ -137,6 +216,50 @@ async function uploadPhoto(event: Event): Promise<void> {
   } catch (cause) {
     actionError.value =
       (cause as { message?: string }).message ?? 'Could not upload the photo'
+  } finally {
+    saving.value = false
+  }
+}
+
+async function deleteHousehold(): Promise<void> {
+  if (!household.value) return
+  if (!confirmingDelete.value) {
+    // Two-step: the first click arms, the second executes. An empty
+    // household is just a container, but deletion is still irreversible.
+    confirmingDelete.value = true
+    return
+  }
+  deleting.value = true
+  actionError.value = ''
+  try {
+    await api.remove(`/api/households/${householdId}`)
+    await navigateTo('/households')
+  } catch (cause) {
+    actionError.value =
+      (cause as { message?: string }).message ?? 'Could not delete that household'
+    confirmingDelete.value = false
+  } finally {
+    deleting.value = false
+  }
+}
+
+function memberRoleValue(member: HouseholdMemberRow): string {
+  if (member.is_head) return 'head_of_household'
+  return member.household_role ?? ''
+}
+async function changeMemberRole(member: HouseholdMemberRow, role: string): Promise<void> {
+  if (!role) return
+  saving.value = true
+  actionError.value = ''
+  try {
+    await api.post(`/api/households/${householdId}/members`, {
+      person: member.id,
+      role,
+    })
+    await refresh()
+  } catch (cause) {
+    actionError.value =
+      (cause as { message?: string }).message ?? 'Could not update that role'
   } finally {
     saving.value = false
   }
@@ -211,11 +334,33 @@ const sections = computed(() => [
         :description="`${household.member_count} member${household.member_count === 1 ? '' : 's'} · ${household.branch_name || 'No branch'}`"
       >
         <template #actions>
+          <UButton
+            v-if="canAddWizard"
+            :to="`/households/new?household=${householdId}`"
+            label="Add person"
+            icon="i-lucide-user-plus"
+            color="neutral"
+            variant="outline"
+          />
           <PermissionGate :collection="COLLECTIONS.households" action="update">
             <UButton
               label="Edit household"
               icon="i-lucide-pencil"
               @click="showEdit = true"
+            />
+          </PermissionGate>
+          <PermissionGate
+            v-if="household.members.length === 0"
+            :collection="COLLECTIONS.households"
+            action="delete"
+          >
+            <UButton
+              :label="confirmingDelete ? 'Confirm delete' : 'Delete'"
+              icon="i-lucide-trash-2"
+              color="error"
+              variant="outline"
+              :loading="deleting"
+              @click="deleteHousehold"
             />
           </PermissionGate>
         </template>
@@ -228,10 +373,19 @@ const sections = computed(() => [
         variant="subtle"
         :description="actionError"
       />
+      <UAlert
+        v-if="household.mixed_branches"
+        class="mb-4"
+        color="warning"
+        variant="subtle"
+        icon="i-lucide-git-compare-arrows"
+        title="Household reconciliation check"
+        :description="`Members belong to different branches: ${(household.branch_names ?? []).join(', ')}. Please reconcile the member branches.`"
+      />
 
       <SectionNav :sections="sections" />
 
-      <UCard class="mb-6">
+      <CollapsibleCard class="mb-6">
         <div class="flex flex-wrap items-center gap-4">
           <ProfileAvatar
             :name="household.name || 'Unnamed household'"
@@ -242,6 +396,27 @@ const sections = computed(() => [
             <h2 class="truncate text-xl font-semibold">
               {{ household.name || 'Unnamed household' }}
             </h2>
+            <div class="mt-1 flex flex-wrap gap-1">
+              <UBadge
+                v-if="household.surname_mismatch"
+                color="warning"
+                variant="subtle"
+                title="Head and spouse have different surnames"
+              >
+                Head &amp; spouse surnames differ
+              </UBadge>
+              <UBadge
+                v-if="household.mixed_branches"
+                color="warning"
+                variant="subtle"
+                :title="`Members span branches: ${(household.branch_names ?? []).join(', ')}`"
+              >
+                Members in different branches
+              </UBadge>
+              <UBadge v-if="household.single_parent" color="info" variant="subtle">
+                Single parent household
+              </UBadge>
+            </div>
             <p class="mt-0.5 text-sm text-gray-500 dark:text-gray-400">
               {{ household.member_count }} member{{
                 household.member_count === 1 ? '' : 's'
@@ -269,7 +444,7 @@ const sections = computed(() => [
             />
           </PermissionGate>
         </div>
-      </UCard>
+      </CollapsibleCard>
 
       <!-- ChurchCRM Family Profile parity: main column (members + key
         people + timeline) with a right rail (status / phone / properties).
@@ -283,81 +458,79 @@ const sections = computed(() => [
         <div class="space-y-8 lg:col-span-2">
           <section id="overview" class="scroll-mt-28">
             <h2 class="sr-only" tabindex="-1">Overview</h2>
-            <UCard>
+            <CollapsibleCard :empty="keyPeople.length === 0">
               <template #header>
                 <h2 class="text-base font-semibold" tabindex="-1">Key people</h2>
               </template>
               <EmptyState
-                v-if="household.members.length === 0"
+                v-if="keyPeople.length === 0"
                 title="No key people yet"
                 description="Link people into this household to name the head and household roles."
               />
-              <table v-else class="w-full text-sm">
-                <caption class="sr-only">
-                  Key people in this family
-                </caption>
-                <thead>
-                  <tr
-                    class="border-b border-gray-100 text-left text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400"
-                  >
-                    <th scope="col" class="py-2 pr-4 font-medium">Name</th>
-                    <th scope="col" class="py-2 pr-4 font-medium">Role</th>
-                    <th scope="col" class="py-2 font-medium">Status</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                  <tr
-                    v-for="member in household.members.filter(
-                      (row: HouseholdMemberRow) =>
-                        row.is_head || row.household_role === 'spouse',
-                    )"
-                    :key="member.id"
-                  >
-                    <td class="py-2 pr-4">
-                      <span class="flex items-center gap-2">
-                        <ProfileAvatar :name="member.display_name" size="sm" />
-                        <NuxtLink
-                          :to="`/people/${member.id}`"
-                          class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
+              <div v-else class="overflow-x-auto">
+                <table class="w-full text-sm">
+                  <caption class="sr-only">
+                    Key people in this family
+                  </caption>
+                  <thead>
+                    <tr
+                      class="border-b border-gray-100 text-left text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400"
+                    >
+                      <th scope="col" class="py-2 pr-4 font-medium">Name</th>
+                      <th scope="col" class="py-2 pr-4 font-medium">Role</th>
+                      <th scope="col" class="py-2 font-medium">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                    <tr v-for="member in keyPeople" :key="member.id">
+                      <td class="py-2 pr-4">
+                        <span class="flex items-center gap-2">
+                          <ProfileAvatar :name="member.display_name" size="sm" />
+                          <NuxtLink
+                            :to="`/people/${member.id}`"
+                            class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
+                          >
+                            {{ member.display_name }}
+                          </NuxtLink>
+                        </span>
+                        <span v-if="member.is_minor" class="ml-1 text-xs text-gray-500"
+                          >· minor</span
                         >
-                          {{ member.display_name }}
-                        </NuxtLink>
-                      </span>
-                      <span v-if="member.is_minor" class="ml-1 text-xs text-gray-500"
-                        >· minor</span
-                      >
-                    </td>
-                    <td class="py-2 pr-4 text-gray-600 dark:text-gray-300">
-                      {{
-                        member.is_head
-                          ? 'Household head'
-                          : member.household_role?.replace(/_/g, ' ') || 'member'
-                      }}
-                    </td>
-                    <td class="py-2 text-gray-600 dark:text-gray-300">
-                      {{ member.membership_status.replace(/_/g, ' ') }}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+                        <span class="mt-0.5 block text-xs text-gray-500">
+                          {{ member.branch_name || 'No branch' }} ·
+                          {{
+                            member.age != null
+                              ? `${member.age} years`
+                              : 'Age not recorded'
+                          }}
+                        </span>
+                      </td>
+                      <td class="py-2 pr-4 text-gray-600 dark:text-gray-300">
+                        {{
+                          member.is_head
+                            ? 'Household head'
+                            : member.household_role?.replace(/_/g, ' ') || 'member'
+                        }}
+                      </td>
+                      <td class="py-2 text-gray-600 dark:text-gray-300">
+                        {{ member.membership_status.replace(/_/g, ' ') }}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
               <p
-                v-if="
-                  household.members.length > 0 &&
-                  household.members.filter(
-                    (row: HouseholdMemberRow) =>
-                      row.is_head || row.household_role === 'spouse',
-                  ).length === 0
-                "
+                v-if="household.members.length > 0 && keyPeople.length === 0"
                 class="mt-2 text-sm text-gray-500 dark:text-gray-400"
               >
                 Head: {{ household.head_name || 'Not set' }} — set a head from the members
                 table.
               </p>
-            </UCard>
+            </CollapsibleCard>
           </section>
 
           <section id="members" class="scroll-mt-28">
-            <UCard>
+            <CollapsibleCard :empty="household.members.length === 0">
               <template #header>
                 <div class="flex items-center justify-between">
                   <h2 class="text-base font-semibold" tabindex="-1">Family members</h2>
@@ -382,7 +555,15 @@ const sections = computed(() => [
                   class="flex items-center justify-between gap-3 py-3"
                 >
                   <div class="flex min-w-0 items-center gap-3">
+                    <img
+                      v-if="member.has_photo"
+                      :src="`/api/people/${member.id}/photo`"
+                      :alt="`${member.display_name} photo`"
+                      class="size-10 shrink-0 rounded-full object-cover"
+                      loading="lazy"
+                    />
                     <span
+                      v-else
                       class="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary-100 text-sm font-bold text-primary-700 dark:bg-primary-950 dark:text-primary-300"
                       aria-hidden="true"
                     >
@@ -400,12 +581,36 @@ const sections = computed(() => [
                         {{ member.membership_status.replace(/_/g, ' ') }}
                         <span v-if="member.is_head"> · household head</span>
                         <span v-if="member.is_minor"> · minor</span>
+                        <span v-if="member.is_additional">
+                          · linked from another household</span
+                        >
+                      </p>
+                      <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                        Branch: {{ member.branch_name || 'No branch' }} · Age:
+                        {{
+                          member.age != null
+                            ? `${member.age} year${member.age === 1 ? '' : 's'}`
+                            : 'not recorded'
+                        }}
                       </p>
                     </div>
                   </div>
                   <div v-if="canEdit" class="flex shrink-0 items-center gap-1">
+                    <USelect
+                      :model-value="memberRoleValue(member)"
+                      :items="
+                        member.is_additional ? ADDITIONAL_ROLE_OPTIONS : linkRoleOptions
+                      "
+                      size="xs"
+                      class="w-32"
+                      :aria-label="`Role for ${member.display_name}`"
+                      :disabled="saving"
+                      @update:model-value="
+                        (value: string) => changeMemberRole(member, String(value))
+                      "
+                    />
                     <UButton
-                      v-if="!member.is_head"
+                      v-if="!member.is_head && !member.is_additional"
                       color="neutral"
                       variant="ghost"
                       size="xs"
@@ -425,11 +630,11 @@ const sections = computed(() => [
                   </div>
                 </li>
               </ul>
-            </UCard>
+            </CollapsibleCard>
           </section>
 
           <section id="contact" class="scroll-mt-28">
-            <UCard>
+            <CollapsibleCard :empty="!hasContact">
               <template #header>
                 <h2 class="text-base font-semibold" tabindex="-1">
                   Location and contact
@@ -474,10 +679,10 @@ const sections = computed(() => [
               <p v-else class="mt-4 text-xs text-gray-500 dark:text-gray-400">
                 Address text only — the map pin is deferred.
               </p>
-            </UCard>
+            </CollapsibleCard>
           </section>
 
-          <UCard>
+          <CollapsibleCard :empty="household.members.length === 0">
             <template #header>
               <h2 class="text-base font-semibold" tabindex="-1">Timeline</h2>
             </template>
@@ -495,14 +700,14 @@ const sections = computed(() => [
                 </NuxtLink>
               </li>
             </ul>
-          </UCard>
+          </CollapsibleCard>
         </div>
 
         <aside
           class="space-y-6 lg:sticky lg:top-20 lg:self-start"
           aria-label="Household summary"
         >
-          <UCard>
+          <CollapsibleCard>
             <template #header>
               <h2 class="text-base font-semibold" tabindex="-1">Household</h2>
             </template>
@@ -537,9 +742,9 @@ const sections = computed(() => [
                 <dd class="text-right">{{ household.head_name || 'Not set' }}</dd>
               </div>
             </dl>
-          </UCard>
+          </CollapsibleCard>
 
-          <UCard>
+          <CollapsibleCard :empty="!hasProperties">
             <template #header>
               <h2 class="text-base font-semibold" tabindex="-1">Properties</h2>
             </template>
@@ -575,7 +780,7 @@ const sections = computed(() => [
                 </dd>
               </div>
             </dl>
-          </UCard>
+          </CollapsibleCard>
         </aside>
       </div>
 
@@ -606,7 +811,29 @@ const sections = computed(() => [
             @update:search-term="onLinkSearchTerm"
           />
           <p v-if="linkSelected" class="mt-4 text-sm text-gray-500 dark:text-gray-400">
-            Pick Link below to add the selected person to this household.
+            Pick a role and Link below to add the selected person to this household.
+          </p>
+          <UFormField
+            v-if="linkSelected"
+            label="Role in household"
+            class="mt-4"
+            hint="Empty keeps the person's current role."
+          >
+            <USelect
+              v-model="linkRole"
+              :items="linkRoleOptions"
+              placeholder="Select a role (optional)"
+              class="w-full"
+            />
+          </UFormField>
+          <p
+            v-if="linkSelected && selectedHasOtherHousehold"
+            class="mt-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+          >
+            This person already belongs to another household. If they are head or spouse
+            there, linking them here as <strong>Child</strong> or
+            <strong>Relative</strong> adds this as an additional household link and keeps
+            both. A child or relative can only belong to one household at a time.
           </p>
           <p
             v-else-if="
@@ -623,7 +850,7 @@ const sections = computed(() => [
               color="neutral"
               variant="ghost"
               label="Cancel"
-              @click="showLink = false"
+              @click="cancelLink()"
             />
             <UButton
               label="Link member"

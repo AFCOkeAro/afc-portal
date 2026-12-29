@@ -1,4 +1,5 @@
 import { sessionActivityFormSchema } from '@afc/shared'
+import { directusAdminToken } from '../../../../../utils/directus-admin'
 import {
   createItem,
   findScopedItem,
@@ -7,6 +8,10 @@ import {
   throwValidation,
 } from '../../../../../utils/portal'
 import { requireEventArea } from '../../../../../utils/event-access'
+import {
+  assertSpeakersForEvent,
+  writeActivitySpeakers,
+} from '../../../../../utils/session-speakers'
 
 /**
  * POST /api/attendance/sessions/:id/activities — append a programme item.
@@ -45,6 +50,33 @@ export default defineEventHandler(async (event) => {
     if (!parsed.success) throwValidation(parsed.error)
     const form = parsed.data
 
+    // The linked speaker must be a booking on this same event; a bare uuid
+    // could otherwise point at another programme's speaker.
+    if (form.speaker && !form.speakers) {
+      const speaker = await findScopedItem<{ id: string; event: string }>(
+        event,
+        scope,
+        'event_speakers',
+        form.speaker,
+        { fields: ['id', 'event'] },
+      )
+      if (String(speaker.event) !== String(session.event)) {
+        throw createError({
+          statusCode: 400,
+          statusMessage: 'That speaker is booked for a different programme',
+          data: { code: 'speaker_event_mismatch' },
+        })
+      }
+    }
+    // Multi-speaker (0130): validate the set, mirror the first into legacy.
+    const speakerIds = await assertSpeakersForEvent(
+      event,
+      scope,
+      form.speakers ?? (form.speaker ? [form.speaker] : []),
+      session.event,
+    )
+    const leadSpeaker = speakerIds[0] ?? form.speaker ?? null
+
     const created = await createItem<Record<string, unknown>>(
       event,
       scope,
@@ -58,10 +90,19 @@ export default defineEventHandler(async (event) => {
         position: form.position,
         duration_minutes: form.duration_minutes ?? null,
         notes: form.notes ?? null,
+        speaker: leadSpeaker,
         created_by: scope.session.user.id,
       },
     )
-    return { data: { ...created, id: String(created.id) } }
+    if (speakerIds.length > 0) {
+      await writeActivitySpeakers(
+        event,
+        await directusAdminToken(event),
+        String(created.id),
+        speakerIds,
+      )
+    }
+    return { data: { ...created, id: String(created.id), speakers: speakerIds } }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error
     throwStoreUnavailable(error, 'attendance_store', '0050')

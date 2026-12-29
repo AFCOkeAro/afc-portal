@@ -171,6 +171,15 @@ export default defineNuxtConfig({
      */
     turnstileSecretKey: '',
     /**
+     * Shared secret with the church website server (AFC_WP_INTERNAL_KEY).
+     * Server-side only, never sent to the browser. When set, the WP server
+     * may present it as `x-afc-wp-key` on the lookup + member-profile
+     * pre-checks instead of a user-solved Turnstile token — one human check
+     * stays at submit. Absent (or a wrong key) means those routes keep
+     * requiring the user token; an empty presented key never matches.
+     */
+    wpInternalKey: '',
+    /**
      * Signs the short-lived membership claim that bridges step 1 (create the
      * people row) and step 2 (register that person for the event). Server-side
      * only. Absent means the public membership step is closed.
@@ -211,6 +220,38 @@ export default defineNuxtConfig({
     whatsappTemplateNameDigest: '',
     /** Template language code, e.g. en_US; empty pins en_US in code. */
     whatsappTemplateLang: '',
+    /**
+     * Approved locale of the TICKET template only (e.g. generic 'en' when
+     * Meta approved it as plain "English"). Empty falls back to
+     * whatsappTemplateLang, so single-locale deploys set nothing extra.
+     */
+    whatsappTemplateLangTicket: '',
+    /** Meta app secret for X-Hub-Signature-256 webhook verification. */
+    whatsappAppSecret: '',
+    /** Echo token for Meta's GET webhook verification. */
+    whatsappVerifyToken: '',
+    /** Shared-secret callback-URL fallback until the app secret is in env. */
+    whatsappWebhookPathToken: '',
+    /**
+     * Shared secret for the event reminder cron. The host cron may call
+     * through localhost instead; the secret is for an external scheduler.
+     */
+    cronSecret: '',
+    /** Comma-separated recipients for today/weekly event reminder emails. */
+    eventReminderEmails: '',
+    /** Worker-claim reviewer inbox(es) for new-claim notifications (comma-separated). */
+    workerClaimNotifyEmails: '',
+    /**
+     * Telegram bot token (BotFather). Empty = Telegram transport off:
+     * the pastor report route answers telegram_not_configured instead of
+     * pretending to send. NUXT_TELEGRAM_BOT_TOKEN.
+     */
+    telegramBotToken: '',
+    /** Comma-separated Telegram chat ids for the pastor report (each pastor
+     *  messages the bot once; their chat id is the personal delivery key). */
+    telegramPastorChatIds: '',
+    /** Single fallback/reporting chat id (ops channel). */
+    telegramChatId: '',
     /** Signs the session cookie. Required in any environment but local dev. */
     sessionSecret: '',
     /**
@@ -230,6 +271,12 @@ export default defineNuxtConfig({
     memberOtpEnabled: false,
     public: {
       appName: 'Apostolic Faith Church Portal',
+      /**
+       * The deployed build SHA (NUXT_PUBLIC_BUILD_SHA). The deploy-drift
+       * guard compares it against /api/health so an old tab behind a fresh
+       * deploy reloads itself instead of erroring against a new API.
+       */
+      buildSha: '',
       /** Browser-visible Directus URL, for file links and the public form. */
       directusUrl: 'http://localhost:8055',
       /**
@@ -248,6 +295,13 @@ export default defineNuxtConfig({
        * the source of truth.
        */
       siteUrl: '',
+      /**
+       * Cloudflare Turnstile site key for the public registration form.
+       * Public by design (it ships in the page markup, as on the WordPress
+       * form). Empty means the human-verification widget is not rendered;
+       * the server still requires a token whenever its secret is set.
+       */
+      turnstileSiteKey: '',
     },
   },
 
@@ -260,6 +314,8 @@ export default defineNuxtConfig({
     // session. It is a server route writing through the allowlisted proxy, so it
     // is not cacheable.
     '/register': { ssr: true },
+    '/membership': { ssr: true },
+    '/mindshift-feedback': { ssr: true },
     '/api/**': { cors: false },
     // The worker script and manifest must revalidate, never stick behind an
     // edge cache: a stale worker or manifest poisons installability checks.
@@ -269,6 +325,13 @@ export default defineNuxtConfig({
     '/manifest.webmanifest': {
       headers: { 'cache-control': 'public, max-age=0, must-revalidate' },
     },
+    // AFC-1452: /members is the URL people naturally type for the member
+    // area (the confirmation copy says "member login"). Before this, the
+    // unknown route bounced visitors into the STAFF login form with a
+    // /members redirect — the loop behind the "session ended" reports. The
+    // server-side 301 answers the direct hit before any auth machinery;
+    // pages/members.vue catches client-side navigations.
+    '/members': { redirect: { to: '/member', statusCode: 301 } },
   },
 
   // The app manifest is Nuxt's build-polling feature for a statically served

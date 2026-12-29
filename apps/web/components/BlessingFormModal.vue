@@ -41,7 +41,8 @@ function today(): string {
 
 function defaults() {
   return {
-    branch: props.preset?.branch ?? props.branches[0]?.id ?? '',
+    branch:
+      props.preset?.branch ?? (props.preset?.event ? '' : (props.branches[0]?.id ?? '')),
     service_date: props.preset?.service_date ?? today(),
     service: '',
     eventSel: '',
@@ -59,6 +60,7 @@ const form = reactive(defaults())
 const branchOptions = computed(() =>
   props.branches.map((row) => ({ label: row.name, value: row.id })),
 )
+const branchIsEvent = computed(() => Boolean(props.preset?.event))
 
 const serviceOptions = computed(() => props.services ?? [])
 const eventOptions = computed(() => props.eventsList ?? [])
@@ -216,7 +218,7 @@ async function submit(): Promise<void> {
 
         <h3 class="text-sm font-semibold text-gray-900 dark:text-white">Context</h3>
         <div class="grid gap-4 sm:grid-cols-2">
-          <UFormField label="Branch" :error="fieldErrors.branch">
+          <UFormField v-if="!branchIsEvent" label="Branch" :error="fieldErrors.branch">
             <EntitySelect
               v-model="form.branch"
               :items="branchOptions"
@@ -227,6 +229,9 @@ async function submit(): Promise<void> {
           <UFormField label="Service date" required :error="fieldErrors.service_date">
             <UInput v-model="form.service_date" type="date" class="w-full" />
           </UFormField>
+          <p v-if="branchIsEvent" class="text-sm text-gray-500 sm:col-span-2">
+            This blessing is linked to the programme, so no branch selection is needed.
+          </p>
         </div>
 
         <div v-if="showPickers">

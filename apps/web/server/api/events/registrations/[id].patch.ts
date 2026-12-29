@@ -1,3 +1,4 @@
+import { isParticipantCategory, isParticipantCategoryArray } from '@afc/shared'
 import {
   assertStatusTransitionAllowed,
   validatePaymentPatch,
@@ -19,6 +20,8 @@ const PATCHABLE_FIELDS = [
   'amount_paid',
   'payment_status',
   'payment_reference',
+  'participant_category',
+  'extra_categories',
   'audit_note',
 ] as const
 
@@ -90,6 +93,41 @@ export default defineEventHandler(async (event) => {
     const to = body.registration_status as StaffRegistrationStatus
     assertStatusTransitionAllowed(from, to)
     patch.registration_status = to
+  }
+
+  if (body.participant_category !== undefined) {
+    if (!isParticipantCategory(body.participant_category)) {
+      throwValidation({
+        issues: [
+          {
+            path: ['participant_category'],
+            message: 'Pick participant, speaker, senior friend or volunteer',
+          },
+        ],
+      })
+    }
+    patch.participant_category = body.participant_category
+  }
+
+  if (body.extra_categories !== undefined) {
+    if (!isParticipantCategoryArray(body.extra_categories)) {
+      throwValidation({
+        issues: [
+          {
+            path: ['extra_categories'],
+            message:
+              'Tags must be a list of participant, speaker, senior friend or volunteer',
+          },
+        ],
+      })
+    }
+    // The primary value lives on participant_category; drop it here so the
+    // two can never disagree, and de-duplicate the rest.
+    const primary = (body.participant_category ?? current.participant_category) as
+      string | undefined
+    patch.extra_categories = [...new Set(body.extra_categories)].filter(
+      (tag) => tag !== primary,
+    )
   }
 
   const paymentFields = validatePaymentPatch(body)

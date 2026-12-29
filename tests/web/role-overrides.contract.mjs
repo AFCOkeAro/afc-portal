@@ -83,7 +83,7 @@ describe('AFC-836 deny-wins enforcement', () => {
   })
 
   it('the GET endpoint reports effective grants with their source', () => {
-    const src = codeOf(GET)
+    const src = codeOf(GET) + '\n' + codeOf('apps/web/server/utils/role-config.ts')
     assert.match(src, /sources/)
     assert.match(src, /granted/)
     assert.match(src, /matrix/)

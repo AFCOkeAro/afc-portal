@@ -1,9 +1,12 @@
 import type { VisitorRow } from '../../../types/portal'
 import {
+  requireZoneInScope,
+  scopeZoneIds,
   branchNames,
   getPortalScope,
   listItems,
   mergeFilters,
+  multiQueryValues,
   requireCan,
   scopeFilter,
   throwStoreUnavailable,
@@ -38,8 +41,52 @@ export default defineEventHandler(async (event) => {
   const limit = Math.min(100, Math.max(1, Number(query.limit) || 25))
   const search =
     typeof query.search === 'string' ? query.search.trim().slice(0, 120) : undefined
-  const branch = typeof query.branch === 'string' ? query.branch : undefined
-  const status = typeof query.status === 'string' ? query.status : 'open'
+  const branches = multiQueryValues(query.branch)
+  // Zone/area scope (board Dec 2026): visitors carry only `branch`, so a
+  // zone/area pick resolves to branch ids first (the dashboard pattern).
+  const requestedZone =
+    typeof query.zone === 'string' && query.zone !== '' ? query.zone : undefined
+  const requestedArea =
+    typeof query.area === 'string' && query.area !== '' ? query.area : undefined
+  requireZoneInScope(scope, requestedZone, await scopeZoneIds(event, scope))
+  if (requestedArea && !scope.isArea && requestedArea !== scope.areaId) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'That area is outside your scope',
+      data: { code: 'area_out_of_scope' },
+    })
+  }
+  let pickBranchIds: string[] | undefined
+  if (requestedZone || requestedArea) {
+    try {
+      const picked = await listItems<{ id: string | number }>(event, scope, 'branches', {
+        filter: mergeFilters(
+          requestedZone ? { zone: { _eq: requestedZone } } : undefined,
+          requestedArea ? { area: { _eq: requestedArea } } : undefined,
+        ),
+        fields: ['id'],
+        limit: -1,
+      })
+      pickBranchIds = picked.data
+        .map((row) => String(row.id))
+        .filter((id) => scope.isArea || scope.branchIds.includes(id))
+    } catch {
+      pickBranchIds = []
+    }
+  }
+  // Multi-pick: `?status=open,new` — `open` still expands to the working
+  // set, `all` clears the predicate, concrete values union together.
+  const statuses = multiQueryValues(query.status ?? 'open')
+  const expanded =
+    !statuses || statuses.includes('all')
+      ? null
+      : [
+          ...new Set(
+            statuses.flatMap((entry) =>
+              entry === 'open' ? ['new', 'follow_up'] : [entry],
+            ),
+          ),
+        ]
   // AFC-660: ?event= badge filter was dead server-side (AFC-649 follow-up).
   // Fail-closed: the event predicate joins the _and with scopeFilter below,
   // so an out-of-scope event id matches nothing instead of leaking rows.
@@ -48,12 +95,7 @@ export default defineEventHandler(async (event) => {
       ? query.event.trim().slice(0, 120)
       : undefined
 
-  const filter =
-    status === 'all'
-      ? undefined
-      : status === 'open'
-        ? { status: { _in: ['new', 'follow_up'] } }
-        : { status: { _eq: status } }
+  const filter = expanded ? { status: { _in: expanded } } : undefined
 
   // AFC-583: the list read hits the 0025 register. A missing table and a
   // missing read grant both arrive without a deliberate status — map to the
@@ -66,8 +108,11 @@ export default defineEventHandler(async (event) => {
     result = await listItems<VisitorRow>(event, scope, 'visitors', {
       filter: mergeFilters(
         filter,
-        branch ? { branch: { _eq: branch } } : undefined,
-        eventId ? { event: { _eq: eventId } } : undefined,
+        branches ? { branch: { _in: branches } } : undefined,
+        pickBranchIds ? { branch: { _in: pickBranchIds } } : undefined,
+        // Event-sourced visitors belong to the event (board Dec 2026):
+        // excluded from the church list unless ?event= asks for them.
+        eventId ? { event: { _eq: eventId } } : { event: { _null: true } },
         scopeFilter(scope),
       ),
       fields: FIELDS,

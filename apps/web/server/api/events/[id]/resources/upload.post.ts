@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { can, getPortalScope, throwStoreUnavailable } from '../../../../utils/portal'
 import { collaboratorHasArea } from '../../../../utils/event-access'
-import { directusBaseUrl } from '../../../../utils/directus'
+import { directusFetch } from '../../../../utils/directus'
 
 const MAX_BYTES = 50 * 1024 * 1024
 const ALLOWED_TYPES = new Set([
@@ -10,7 +10,14 @@ const ALLOWED_TYPES = new Set([
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'application/vnd.ms-excel',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'application/vnd.oasis.opendocument.presentation',
+  'application/vnd.oasis.opendocument.text',
+  'application/vnd.oasis.opendocument.spreadsheet',
+  'application/rtf',
   'text/csv',
+  'text/plain',
   'image/jpeg',
   'image/png',
   'image/webp',
@@ -32,9 +39,11 @@ const ALLOWED_TYPES = new Set([
  * 50 MB cap (video and zip need headroom over the 10 MB receipt cap).
  * Documents, spreadsheets, PDFs, images, video and archives only.
  *
- * Note: the upload rides the session user's Directus token, so the
- * caller's Directus role needs `create` on `directus_files` (portal
- * super_admin and the Administrator system role already hold it).
+ * Note: after the portal gate, the Directus file write uses the shared
+ * server-to-server token for the directus_files record. Uploading with the
+ * session's short-lived user
+ * token failed with 401/503 once that token expired mid-session, even
+ * though the portal access check had already passed.
  */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
@@ -77,10 +86,13 @@ export default defineEventHandler(async (event) => {
   if (!ALLOWED_TYPES.has(mime)) {
     throw createError({
       statusCode: 400,
-      statusMessage: 'Documents, spreadsheets, PDFs, images, video or zip only',
+      statusMessage:
+        'Documents, spreadsheets, presentations, PDFs, images, video or zip only',
       data: {
         code: 'validation_error',
-        fields: { file: 'Send a document, spreadsheet, PDF, image, video or zip file' },
+        fields: {
+          file: 'Send a document, spreadsheet, presentation, PDF, image, video or zip file',
+        },
       },
     })
   }
@@ -93,10 +105,9 @@ export default defineEventHandler(async (event) => {
   )
   let stored: { data: { id: string } }
   try {
-    stored = await ($fetch as any)(`${directusBaseUrl(event)}/files`, {
+    stored = await directusFetch<{ data: { id: string } }>(event, '/files', {
       method: 'POST',
       body: form,
-      headers: scope.token ? { Authorization: `Bearer ${scope.token}` } : undefined,
     })
   } catch (error) {
     throwStoreUnavailable(error, 'resource file store', '0054')

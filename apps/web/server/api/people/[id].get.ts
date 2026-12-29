@@ -1,4 +1,6 @@
 import type { PersonDetail, PersonTimelineItem } from '../../../types/portal'
+import { listHouseholdLinks } from '../../utils/household-links'
+import { loadPersonLeadershipRoles } from '../../utils/person-leadership'
 import {
   ageFromDob,
   branchNames,
@@ -16,6 +18,18 @@ import {
 
 const PERSON_FIELDS = [
   'id',
+  'title',
+  'suffix',
+  'weca_id',
+  'life_status',
+  'christian_experience',
+  'salvation_when',
+  'sanctification_when',
+  'holy_ghost_baptism_when',
+  'water_baptism_when',
+  'water_baptism_date',
+  'water_baptism_note',
+  'music_profile',
   'first_name',
   'last_name',
   'preferred_name',
@@ -27,6 +41,7 @@ const PERSON_FIELDS = [
   'email',
   'address',
   'household',
+  'household_role',
   'branch',
   'membership_status',
   'member_since',
@@ -38,6 +53,59 @@ const PERSON_FIELDS = [
   'notes',
   'safeguarding_flag',
   'photo_file',
+  'hq_worker_id',
+  'profile_review_pending',
+  'profile_review_at',
+  'tags',
+  'worker_roles',
+  'conference_status',
+  'conference_status_updated_at',
+  'email_verified_at',
+  'phone_verified_at',
+  'email_bounced',
+  'email_bounced_at',
+  'email_bounce_type',
+  'email_bounce_code',
+  'email_bounce_reason',
+  'email_bounce_address',
+  'telegram_chat_id',
+  'telegram_report_mode',
+  'alternate_phone',
+  'address_house_number',
+  'address_street',
+  'address_bus_stop',
+  'address_landmark',
+  'address_lga',
+  'address_city',
+  'address_state',
+  'address_country',
+  'address_latitude',
+  'address_longitude',
+  'marital_status',
+  'marriage_date',
+  'occupation',
+  'years_experience',
+  'employment_status',
+  'education_level',
+  'primary_level',
+  'secondary_level',
+  'secondary_department',
+  'post_secondary_status',
+  'post_secondary_level',
+  'sunday_school_class',
+  'sunday_school_class_updated_at',
+  'education_class_as_of',
+  'undergraduate_level',
+  'admission_year',
+  'course_of_study',
+  'institution',
+  'graduation_year',
+  'post_tertiary_status',
+  'member_origin',
+  'other_area',
+  'other_branch',
+  'person_type',
+  'professional_status',
 ]
 
 interface AttendanceRecordRow {
@@ -123,6 +191,34 @@ export default defineEventHandler(async (event): Promise<PersonDetail> => {
         })
       : Promise.resolve({ data: [], meta: { total: 0, page: 1, limit: 1 } }),
   ])
+  const householdLinks = await listHouseholdLinks(event, {
+    personIds: [id],
+    activeOnly: true,
+  })
+  let householdLinkRows: Array<{ id: string; name: string | null; role: string }> = []
+  if (householdLinks.length > 0 && can(scope, 'households', 'read')) {
+    const linkHouseholdIds = [...new Set(householdLinks.map((link) => link.household))]
+    const linkHouseholds = await listItems<{ id: string | number; name: string | null }>(
+      event,
+      scope,
+      'households',
+      {
+        filter: mergeFilters({ id: { _in: linkHouseholdIds } }, scopeFilter(scope)),
+        fields: ['id', 'name'],
+        limit: linkHouseholdIds.length,
+      },
+    ).catch(() => ({ data: [] as Array<{ id: string | number; name: string | null }> }))
+    const linkNames = new Map(
+      linkHouseholds.data.map((row) => [String(row.id), row.name ?? null]),
+    )
+    householdLinkRows = householdLinks
+      .filter((link) => linkNames.has(link.household))
+      .map((link) => ({
+        id: link.household,
+        name: linkNames.get(link.household) ?? null,
+        role: link.role,
+      }))
+  }
   const membershipDepartmentIds = [
     ...new Set(
       memberships.data
@@ -132,31 +228,200 @@ export default defineEventHandler(async (event): Promise<PersonDetail> => {
         ),
     ),
   ]
-  const membershipDepartments = new Map<string, string>()
+  const membershipDepartments = new Map<
+    string,
+    {
+      name: string
+      parent_department: string | null
+      branch: string | null
+      zone: string | null
+      area: string | null
+    }
+  >()
+  const membershipZoneNames = new Map<string, string>()
+  const membershipAreaNames = new Map<string, string>()
   if (membershipDepartmentIds.length > 0) {
-    const departments = await listItems<{ id: string | number; name: string }>(
-      event,
-      scope,
-      'departments',
-      {
-        filter: { id: { _in: membershipDepartmentIds } },
-        fields: ['id', 'name'],
-        limit: membershipDepartmentIds.length,
-      },
-    )
+    const departments = await listItems<{
+      id: string | number
+      name: string
+      parent_department: string | null
+      branch: string | null
+      zone: string | null
+      area: string | null
+    }>(event, scope, 'departments', {
+      filter: { id: { _in: membershipDepartmentIds } },
+      fields: ['id', 'name', 'parent_department', 'branch', 'zone', 'area'],
+      limit: membershipDepartmentIds.length,
+    })
     for (const department of departments.data) {
-      membershipDepartments.set(String(department.id), department.name)
+      membershipDepartments.set(String(department.id), {
+        name: department.name,
+        parent_department: department.parent_department
+          ? String(department.parent_department)
+          : null,
+        branch: department.branch ? String(department.branch) : null,
+        zone: department.zone ? String(department.zone) : null,
+        area: department.area ? String(department.area) : null,
+      })
+    }
+    try {
+      const [zoneRows, areaRows] = await Promise.all([
+        listItems<{ id: string | number; name: string }>(event, scope, 'zones', {
+          fields: ['id', 'name'],
+          limit: -1,
+        }),
+        listItems<{ id: string | number; name: string }>(event, scope, 'areas', {
+          fields: ['id', 'name'],
+          limit: -1,
+        }),
+      ])
+      for (const zone of zoneRows.data)
+        membershipZoneNames.set(String(zone.id), zone.name)
+      for (const area of areaRows.data)
+        membershipAreaNames.set(String(area.id), area.name)
+    } catch {
+      // Labels only.
     }
   }
+  // Sunday School attendance over time (board Dec 2026): present marks
+  // across weekly registers, newest first — gated on the attendance read.
+  let sundaySchoolAttendance: {
+    presentCount: number
+    markedCount: number
+    recent: Array<{ date: string; className: string | null; teacherName: string | null }>
+  } | null = null
+  if (
+    can(scope, 'sunday_school_attendance', 'read') &&
+    can(scope, 'sunday_school_registers', 'read')
+  ) {
+    try {
+      const marks = await listItems<{ register: string | null; present: boolean | null }>(
+        event,
+        scope,
+        'sunday_school_attendance',
+        {
+          filter: mergeFilters({ person: { _eq: id } }, scopeFilter(scope)),
+          fields: ['register', 'present'],
+          limit: -1,
+        },
+      )
+      const registerIds = [
+        ...new Set(
+          marks.data
+            .map((m) => m.register)
+            .filter((v): v is string => typeof v === 'string' && v.length > 0),
+        ),
+      ]
+      const registers = new Map<
+        string,
+        { service_date: string; class: string | null; teacher_person: string | null }
+      >()
+      if (registerIds.length > 0) {
+        const rows = await listItems<{
+          id: string | number
+          service_date: string
+          class: string | null
+          teacher_person: string | null
+        }>(event, scope, 'sunday_school_registers', {
+          filter: mergeFilters({ id: { _in: registerIds } }, scopeFilter(scope)),
+          fields: ['id', 'service_date', 'class', 'teacher_person'],
+          limit: registerIds.length,
+        })
+        for (const row of rows.data) {
+          registers.set(String(row.id), {
+            service_date: row.service_date,
+            class: row.class ? String(row.class) : null,
+            teacher_person: row.teacher_person ? String(row.teacher_person) : null,
+          })
+        }
+      }
+      const classIds = [
+        ...new Set(
+          [...registers.values()]
+            .map((r) => r.class)
+            .filter((v): v is string => typeof v === 'string' && v.length > 0),
+        ),
+      ]
+      const classNames = new Map<string, string>()
+      if (classIds.length > 0) {
+        const classes = await listItems<{ id: string | number; class_name: string }>(
+          event,
+          scope,
+          'sunday_school_classes',
+          {
+            filter: mergeFilters({ id: { _in: classIds } }, scopeFilter(scope)),
+            fields: ['id', 'class_name'],
+            limit: classIds.length,
+          },
+        ).catch(() => ({
+          data: [] as Array<{ id: string | number; class_name: string }>,
+        }))
+        for (const c of classes.data) classNames.set(String(c.id), c.class_name)
+      }
+      const teacherIds = [
+        ...new Set(
+          [...registers.values()]
+            .map((r) => r.teacher_person)
+            .filter((v): v is string => typeof v === 'string' && v.length > 0),
+        ),
+      ]
+      const teacherNames = new Map<string, string>()
+      if (teacherIds.length > 0 && can(scope, 'people', 'read')) {
+        const teachers = await listItems<{
+          id: string | number
+          first_name: string
+          last_name: string
+          preferred_name: string | null
+        }>(event, scope, 'people', {
+          filter: mergeFilters({ id: { _in: teacherIds } }, scopeFilter(scope)),
+          fields: ['id', 'first_name', 'last_name', 'preferred_name'],
+          limit: teacherIds.length,
+        }).catch(() => ({ data: [] as never[] }))
+        for (const t of teachers.data as Array<Record<string, unknown>>) {
+          teacherNames.set(
+            String(t.id),
+            String(t.preferred_name ?? '') ||
+              [t.first_name, t.last_name].filter(Boolean).join(' ') ||
+              String(t.id),
+          )
+        }
+      }
+      const recent = marks.data
+        .filter(
+          (m) => m.present !== false && m.register && registers.has(String(m.register)),
+        )
+        .map((m) => {
+          const reg = registers.get(String(m.register))!
+          return {
+            date: reg.service_date,
+            className: reg.class ? (classNames.get(reg.class) ?? null) : null,
+            teacherName: reg.teacher_person
+              ? (teacherNames.get(reg.teacher_person) ?? null)
+              : null,
+          }
+        })
+        .sort((a, b) => b.date.localeCompare(a.date))
+      sundaySchoolAttendance = {
+        presentCount: recent.length,
+        markedCount: marks.data.length,
+        recent: recent.slice(0, 10),
+      }
+    } catch {
+      sundaySchoolAttendance = null
+    }
+  }
+
   const timeline: PersonTimelineItem[] = []
 
   const [attendance, registrations, visitorRows, welfareRows] = await Promise.all([
-    listItems<AttendanceRecordRow>(event, scope, 'attendance_records', {
-      filter: { person: { _eq: id } },
-      fields: ['id', 'session', 'attendance_category', 'recorded_at'],
-      sort: '-recorded_at',
-      limit: 25,
-    }),
+    can(scope, 'attendance_records', 'read')
+      ? listItems<AttendanceRecordRow>(event, scope, 'attendance_records', {
+          filter: { person: { _eq: id } },
+          fields: ['id', 'session', 'attendance_category', 'recorded_at'],
+          sort: '-recorded_at',
+          limit: 25,
+        })
+      : Promise.resolve({ data: [], meta: { total: 0, page: 1, limit: 25 } }),
     can(scope, 'events', 'read')
       ? listItems<RegistrationRow>(event, scope, 'event_registrations', {
           filter: mergeFilters({ person: { _eq: id } }, scopeFilter(scope)),
@@ -283,21 +548,42 @@ export default defineEventHandler(async (event): Promise<PersonDetail> => {
       : ageFromDob(record.date_of_birth as string | null | undefined),
   })
 
+  const leadershipRoles = await loadPersonLeadershipRoles(event, scope, id).catch(
+    () => [],
+  )
+
   return {
     ...(row as unknown as PersonDetail),
     timeline,
     household: householdId,
     household_name: householdRows.data[0]?.name ?? null,
+    household_links: householdLinkRows,
+    sundaySchoolAttendance,
+    leadership_roles: leadershipRoles,
     departments: memberships.data.flatMap((link) => {
       if (!link.departments) return []
-      const name = membershipDepartments.get(String(link.departments))
-      if (!name) return []
+      const department = membershipDepartments.get(String(link.departments))
+      if (!department) return []
       return [
         {
           id: String(link.departments),
-          name,
-          role: String(link.role ?? 'member'),
+          name: department.name,
+          role:
+            link.role != null && String(link.role).trim() !== ''
+              ? String(link.role)
+              : null,
           joined_at: link.joined_at,
+          parent_department: department.parent_department,
+          branch: department.branch,
+          zone: department.zone,
+          area: department.area,
+          branch_name: department.branch ? (names.get(department.branch) ?? null) : null,
+          zone_name: department.zone
+            ? (membershipZoneNames.get(department.zone) ?? null)
+            : null,
+          area_name: department.area
+            ? (membershipAreaNames.get(department.area) ?? null)
+            : null,
         },
       ]
     }),

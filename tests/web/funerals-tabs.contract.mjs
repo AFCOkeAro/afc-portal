@@ -24,11 +24,11 @@ const codeOf = (rel) =>
     .replace(/\/\/.*/g, '')
 
 describe('AFC-1024 funerals nav entry', () => {
-  it('is exactly one sidebar entry under Family', () => {
+  it('is exactly one sidebar entry under Church Office', () => {
     const src = codeOf('apps/web/utils/navigation.ts')
     const hits = src.match(/to: '\/funerals'/g) ?? []
     assert.equal(hits.length, 1, `expected 1 funerals nav entry, found ${hits.length}`)
-    assert.match(src, /group: 'family'/)
+    assert.match(src, /group: 'office'/)
     assert.match(src, /label: 'Funerals'/)
     assert.match(src, /icon: 'i-lucide-cross'/)
     assert.match(src, /funeral_cases.*read/)

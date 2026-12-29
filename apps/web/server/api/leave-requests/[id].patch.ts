@@ -7,6 +7,7 @@ import {
   updateItem,
 } from '../../utils/portal'
 import { logScopedQuery, officeBranchScope, writeOfficeAudit } from '../../utils/office'
+import { notifyTelegramUser, telegramPortalLink } from '../../utils/telegram-notify'
 
 /**
  * PATCH /api/leave-requests/:id (AFC-1058 cutover over AFC-930, ADR-0012
@@ -89,6 +90,15 @@ export default defineEventHandler(async (event) => {
       actor_user: scope.session.user.id,
       created_at: now,
     })
+    void notifyTelegramUser(
+      event,
+      row.requester_user ? String(row.requester_user) : null,
+      [
+        `📝 Leave request ${parsed.data.status}`,
+        `${String(row.start_date ?? '')} to ${String(row.end_date ?? '')}`,
+        `Open: ${telegramPortalLink(event, '/leave')}`,
+      ].join('\n'),
+    ).catch(() => undefined)
     return { data: updated }
   }
 

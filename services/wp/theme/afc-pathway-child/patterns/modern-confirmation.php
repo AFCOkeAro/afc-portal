@@ -5,8 +5,23 @@
  * Categories: afc
  * Description: PATHWAY registration confirmation — modern ticket card, add-to-calendar, friend invitations (WhatsApp deep link / email), and a client-side shareable flyer. The ticket code in the URL is the bearer key; the page reads only safe event facts.
  */
-$afc_api  = function_exists( 'afc_portal_base_url' ) ? afc_portal_base_url() : 'https://afc.afcokearo.org';
+$afc_api  = function_exists( 'afc_portal_base_url' ) ? afc_portal_base_url() : 'https://office.afcokearo.org';
 $afc_seal = get_stylesheet_directory_uri() . '/assets/img/afc-seal-jtlw.png';
+$afc_status = isset( $_GET['status'] ) ? sanitize_key( wp_unslash( $_GET['status'] ) ) : 'success';
+$afc_ref    = isset( $_GET['ref'] ) ? (string) wp_unslash( $_GET['ref'] ) : '';
+// Server-render the ticket facts so the code (and QR) survive a blocked
+// confirmation script: same shape the JS sets on load, escaped the same way.
+$afc_has_code = in_array( $afc_status, array( 'success', 'waitlisted', 'confirmed' ), true )
+	&& 1 === preg_match( '/^[A-Za-z0-9._-]{1,64}$/', $afc_ref );
+// Successful registrations see Invite-a-friend + Flyer immediately, even
+// if the confirmation script or its context fetch fails (Dec 2026: the
+// hardcoded hidden attribute left them invisible whenever JS hiccuped).
+// The script still hides them again for genuinely unknown ticket codes.
+$afc_sections_hidden = $afc_has_code ? '' : ' hidden';
+$afc_ticket_code = $afc_has_code ? $afc_ref : '';
+$afc_qr_src = $afc_has_code
+	? $afc_api . '/api/tickets/qr/' . rawurlencode( $afc_ticket_code )
+	: '';
 ?>
 <!-- wp:html -->
 <?php echo afc_modern_header( '/', '/ystc26/#register' ); ?>
@@ -24,11 +39,15 @@ $afc_seal = get_stylesheet_directory_uri() . '/assets/img/afc-seal-jtlw.png';
       <p class="page-head__lead" id="afc-confirm-copy">Your place at the Youth Summit + Teen Camp 2026 is reserved. Keep your ticket code for check-in.</p>
       <div class="confirm-ticket-strip">
         <span class="afc-label afc-label--muted">Ticket code</span>
-        <strong id="afc-ticket-ref">—</strong>
+        <strong id="afc-ticket-ref"><?php echo $afc_has_code ? esc_html( $afc_ticket_code ) : '—'; ?></strong>
         <button type="button" class="afc-btn afc-btn--secondary afc-btn--sm" id="afc-copy-code">Copy code</button>
         <span class="afc-badge afc-badge--info" id="afc-ticket-status">Confirmed</span>
       </div>
-      <p class="afc-meta" id="afc-confirm-fallback">If your code does not appear, open the link in your confirmation email.</p>
+      <p class="afc-meta" id="afc-confirm-fallback">If your code does not appear, keep this page or contact the church office. If you gave an email, the link is also in your confirmation email.</p>
+      <p class="afc-meta" id="afc-confirm-script-notice" hidden>Interactive parts (invite-a-friend, flyer and calendar links) did not load. Refresh the page once — if they still do not appear, open this page in Chrome or Safari. Your ticket code above stays valid.</p>
+      <p id="afc-membership-continue" hidden style="margin-top:var(--afc-space-3)">
+        <a class="afc-btn afc-btn--primary" href="https://office.afcokearo.org/member/login">Sign in to finish event registration</a>
+      </p>
     </div>
   </div>
 
@@ -46,13 +65,13 @@ $afc_seal = get_stylesheet_directory_uri() . '/assets/img/afc-seal-jtlw.png';
           </div>
           <div class="confirm-ticket-grid">
             <div class="confirm-qr">
-              <img id="afc-confirm-qr" alt="Your PATHWAY ticket QR code" width="220" height="220" hidden>
-              <div class="confirm-qr__placeholder" id="afc-qr-placeholder">QR loads with your code</div>
+              <img id="afc-confirm-qr" alt="Your PATHWAY ticket QR code" width="220" height="220"<?php echo $afc_has_code ? ' src="' . esc_url( $afc_qr_src ) . '"' : ' hidden'; ?>>
+              <div class="confirm-qr__placeholder" id="afc-qr-placeholder"<?php echo $afc_has_code ? " hidden" : ""; ?>>QR loads with your code</div>
             </div>
             <div class="confirm-ticket-copy">
               <p class="afc-label afc-label--muted">Ticket code</p>
-              <p class="confirm-code" id="afc-ticket-code">—</p>
-              <p class="afc-body">Keep this code. It is also in your confirmation email, and it is the only thing you need at check-in if the camera cannot read the QR.</p>
+              <p class="confirm-code" id="afc-ticket-code"><?php echo $afc_has_code ? esc_html( $afc_ticket_code ) : "—"; ?></p>
+              <p class="afc-body">Keep this code. It is the only thing you need at check-in if the camera cannot read the QR, and it is also in your confirmation email when you gave an email address.</p>
               <div class="confirm-actions confirm-actions--calendar">
                 <div class="calendar-menu">
                   <button type="button" class="afc-btn afc-btn--primary" id="afc-calendar-toggle" aria-haspopup="true" aria-expanded="false">
@@ -72,7 +91,7 @@ $afc_seal = get_stylesheet_directory_uri() . '/assets/img/afc-seal-jtlw.png';
           </div>
         </section>
 
-        <section class="confirm-card" id="afc-invite-card" data-requires-ticket hidden>
+        <section class="confirm-card" id="afc-invite-card" data-requires-ticket<?php echo $afc_sections_hidden; ?>>
           <div class="confirm-card__head">
             <div>
               <p class="afc-label afc-label--muted">Bring a friend</p>
@@ -137,10 +156,10 @@ $afc_seal = get_stylesheet_directory_uri() . '/assets/img/afc-seal-jtlw.png';
             <button type="button" class="afc-btn afc-btn--secondary" id="afc-add-invite">Add another friend</button>
             <button type="button" class="afc-btn afc-btn--ghost" id="afc-email-all">Email everyone with an address</button>
           </div>
-          <p class="afc-meta">Personal WhatsApp opens your app; Church WhatsApp sends from AFC. Email invites are sent by the church.</p>
+          <p class="afc-meta">Personal WhatsApp opens your app; Church WhatsApp sends from Apostolic Faith Church. Email invites are sent by the church.</p>
         </section>
 
-        <section class="confirm-card" id="afc-flyer-card" data-requires-ticket hidden>
+        <section class="confirm-card" id="afc-flyer-card" data-requires-ticket<?php echo $afc_sections_hidden; ?>>
           <div class="confirm-card__head">
             <div>
               <p class="afc-label afc-label--muted">Share the moment</p>
@@ -156,13 +175,13 @@ $afc_seal = get_stylesheet_directory_uri() . '/assets/img/afc-seal-jtlw.png';
             <div class="flyer-controls">
               <div class="afc-field">
                 <label class="afc-field__label" for="afc-flyer-photo">Your photo</label>
-                <input class="afc-input afc-input--file" id="afc-flyer-photo" type="file" accept="image/jpeg,image/png,image/webp">
-                <p class="afc-field__help">JPG, PNG or WebP · max 10 MB · a clear portrait works best.</p>
+                <input class="afc-input afc-input--file" id="afc-flyer-photo" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime">
+                <p class="afc-field__help">Photo or a short video · max 10 MB · a clear, well-lit portrait works best.</p>
               </div>
 
               <div class="afc-field">
                 <label class="afc-field__label" for="afc-flyer-name">Your name <span class="afc-field__req">*</span></label>
-                <input class="afc-input" id="afc-flyer-name" type="text" maxlength="70" placeholder="Your name">
+                <input class="afc-input" id="afc-flyer-name" type="text" maxlength="70" placeholder="Your Name">
               </div>
               <div class="afc-field">
                 <label class="afc-field__label" for="afc-flyer-role">Role or company <span class="afc-field__optional">optional</span></label>
@@ -196,7 +215,7 @@ $afc_seal = get_stylesheet_directory_uri() . '/assets/img/afc-seal-jtlw.png';
             </div>
           </div>
           <ol class="next-steps">
-            <li><span class="afc-steps__num">1</span><p>Watch for your confirmation email. It repeats your ticket code and includes a calendar file.</p></li>
+            <li><span class="afc-steps__num">1</span><p>Save your ticket code above. If you gave an email address, watch for your confirmation email — it repeats the code and includes a calendar file.</p></li>
             <li><span class="afc-steps__num">2</span><p>Bring the QR or the ticket code to check-in on Dec 25 at the Apostolic Faith Church, Lagos North Area Headquarters, Oke Aro.</p></li>
             <li><span class="afc-steps__num">3</span><p>Invite a friend. Every place is free, and a guardian consents for anyone under 18.</p></li>
           </ol>

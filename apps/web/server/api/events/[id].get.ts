@@ -1,4 +1,6 @@
 import type { BlessingRow, EventDetail, RegistrationRow } from '../../../types/portal'
+import { directusFetch } from '../../utils/directus'
+import { canAccessPrivateEvent } from '../../utils/event-access'
 import {
   branchNames,
   can,
@@ -6,13 +8,10 @@ import {
   findScopedItem,
   getPortalScope,
   listItems,
-  mergeFilters,
   requireCan,
-  scopeFilter,
   stripHiddenMany,
   throwStoreUnavailable,
   visibleFields,
-  zoneScopeFilter,
 } from '../../utils/portal'
 
 const EVENT_FIELDS = [
@@ -20,17 +19,25 @@ const EVENT_FIELDS = [
   'title',
   'slug',
   'summary',
+  'guidelines_url',
+  'guidelines_summary',
   'event_type',
+  'event_mode',
+  'meeting_link',
   'branch',
   'start_at',
   'end_at',
   'location',
   'address',
   'capacity',
+  'is_residential',
   'waitlist_enabled',
   'registration_open',
   'registration_opens_at',
   'registration_closes_at',
+  'checkin_opens_minutes_before',
+  'session_checkin_cutoff_minutes_after_start',
+  'session_list_hide_minutes_after_end',
   'fee_amount',
   'currency',
   'payments_enabled',
@@ -39,14 +46,27 @@ const EVENT_FIELDS = [
   'age_min',
   'age_max',
   'visibility',
+  'invite_a_friend_enabled',
+  'is_private',
+  'private_roles',
   'status',
   'registration_visibility',
   'speakers_visibility',
   'resources_visibility',
   'schedule_visibility',
+  'kiosk_session_scope',
   'speakers',
   'resources',
   'schedule',
+  'series_id',
+  'is_series',
+  'recurrence',
+  'recurrence_until',
+  'registration_mode',
+  'feedback_enabled',
+  'feedback_whatsapp_mode',
+  'feedback_questions',
+  'report_fields',
 ]
 
 const REGISTRATION_FIELDS = [
@@ -55,6 +75,7 @@ const REGISTRATION_FIELDS = [
   'person',
   'registrant_first_name',
   'registrant_last_name',
+  'gender',
   'email',
   'phone',
   'date_of_birth',
@@ -75,6 +96,15 @@ const REGISTRATION_FIELDS = [
   'payment_reference',
   'ticket_code',
   'registration_status',
+  'checked_in_at',
+  'check_in_method',
+  'accommodation_needed',
+  'ticket_email_sent_at',
+  'ticket_whatsapp_sent_at',
+  'ticket_email_sent_at',
+  'ticket_whatsapp_sent_at',
+  'participant_category',
+  'extra_categories',
   'source',
   'created_at',
 ]
@@ -110,6 +140,13 @@ export default defineEventHandler(async (event): Promise<EventDetail> => {
       fields: EVENT_FIELDS,
       scope: eventScopeFilter(scope),
     })
+    if (!canAccessPrivateEvent(scope.role, row)) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: 'This private event is restricted to selected roles',
+        data: { code: 'event_private_forbidden' },
+      })
+    }
 
     if (can(scope, 'event_registrations', 'read')) {
       const result = await listItems<RegistrationRow>(
@@ -145,26 +182,67 @@ export default defineEventHandler(async (event): Promise<EventDetail> => {
   }
   const names = await branchNames(event, scope)
 
+  // Visitor tag (AFC-1355): the membership record says how the person
+  // belongs; the registration row carries only the person link. Attach the
+  // flag for display without adding a second event-level column.
+  const personIds = [
+    ...new Set(
+      registrations
+        .map((registration) => registration.person)
+        .filter((value): value is string => typeof value === 'string' && value !== ''),
+    ),
+  ]
+  if (personIds.length > 0 && can(scope, 'people', 'read')) {
+    // Narrow derived read: only the person_type flag for people already
+    // linked to a registration the caller can see. Branch-scoped people
+    // filters would hide a visitor whose branch is null, so this one lookup
+    // rides the server token and returns no name/contact field.
+    const people = await directusFetch<{
+      data: Array<{
+        id: string
+        person_type: string | null
+        gender: 'male' | 'female' | 'unspecified' | null
+      }>
+    }>(event, '/items/people', {
+      accessToken: String(useRuntimeConfig(event).directusServerToken ?? ''),
+      query: {
+        filter: JSON.stringify({ id: { _in: personIds } }),
+        fields: 'id,person_type,gender',
+        limit: -1,
+      },
+    }).catch(() => null)
+    const visitorIds = new Set(
+      (people?.data ?? [])
+        .filter((person) => person.person_type === 'visitor')
+        .map((person) => String(person.id)),
+    )
+    const genders = new Map(
+      (people?.data ?? []).map((person) => [String(person.id), person.gender]),
+    )
+    registrations = registrations.map((registration) => ({
+      ...registration,
+      visitor:
+        typeof registration.person === 'string' && visitorIds.has(registration.person),
+      gender:
+        typeof registration.person === 'string'
+          ? (genders.get(registration.person) ?? null)
+          : null,
+    }))
+  }
+
   const active = registrations.filter(
     (registration) => registration.registration_status !== 'cancelled',
   )
 
   // US-E1 blessings surface: blessings recorded against this event appear
   // on the event page, with counts linking to the underlying records.
-  // Gated on blessings:read; the event scope bounds the read, and the
-  // branch/zone predicate below keeps a cross-branch blessing recorded
-  // against a shared event out of a narrower session (fail-closed).
+  // Gated on blessings:read; the event row was already scope-checked above,
+  // so its blessings are read by event id. An event-wide blessing may have no
+  // branch (0093), which a branch predicate here would hide.
   let blessings: BlessingRow[] = []
   if (can(scope, 'blessings', 'read')) {
     const linked = await listItems<BlessingRow>(event, scope, 'blessings', {
-      filter: mergeFilters(
-        { event: { _eq: id } },
-        scope.isArea
-          ? undefined
-          : scope.zoneIds.length > 0
-            ? zoneScopeFilter(scope)
-            : scopeFilter(scope),
-      ),
+      filter: { event: { _eq: id } },
       fields: BLESSING_FIELDS,
       sort: 'blessing_type,service_date',
       limit: -1,

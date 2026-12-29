@@ -1,4 +1,5 @@
 import type { H3Event } from 'h3'
+import { isProfileVerificationDue } from '@afc/shared'
 import {
   ageFromDob,
   branchNames,
@@ -7,6 +8,7 @@ import {
   throwStoreUnavailable,
   can,
   type PortalScope,
+  mergeFilters,
 } from './portal'
 
 /**
@@ -81,6 +83,14 @@ export interface PeopleSummaryPerson {
   status: string | null
   household: string | null
   branch: string | null
+  profile_verified_at: string | null
+}
+
+/** First instant still counted as "verified this year". */
+export function profileVerificationCutoff(now: Date = new Date()): string {
+  const cutoff = new Date(now)
+  cutoff.setUTCFullYear(cutoff.getUTCFullYear() - 1)
+  return cutoff.toISOString()
 }
 
 export interface PeopleSummaryBranchRow {
@@ -103,6 +113,9 @@ export interface PeopleSummary {
   inactive: number
   gender: { male: number; female: number; not_recorded: number }
   age_buckets: Record<AgeBucket, number>
+  age_gender: Record<AgeBucket, { male: number; female: number; not_recorded: number }>
+  /** Annual "still correct" queue for active rows (AFC-1367 phase 3). */
+  profile_check: { due: number; verified: number; never: number }
   family: {
     households: number
     avg_members: number
@@ -121,9 +134,12 @@ export function summarizePeopleRows(rows: PeopleSummaryPerson[]): {
   inactive: number
   gender: { male: number; female: number; not_recorded: number }
   age_buckets: Record<AgeBucket, number>
+  age_gender: Record<AgeBucket, { male: number; female: number; not_recorded: number }>
+  profile_check: { due: number; verified: number; never: number }
   unlinked_people: number
   linked_people: number
 } {
+  const profile_check = { due: 0, verified: 0, never: 0 }
   const age_buckets: Record<AgeBucket, number> = {
     '0-12': 0,
     '13-17': 0,
@@ -132,6 +148,18 @@ export function summarizePeopleRows(rows: PeopleSummaryPerson[]): {
     '41-60': 0,
     '60+': 0,
     unknown: 0,
+  }
+  const age_gender: Record<
+    AgeBucket,
+    { male: number; female: number; not_recorded: number }
+  > = {
+    '0-12': { male: 0, female: 0, not_recorded: 0 },
+    '13-17': { male: 0, female: 0, not_recorded: 0 },
+    '18-25': { male: 0, female: 0, not_recorded: 0 },
+    '26-40': { male: 0, female: 0, not_recorded: 0 },
+    '41-60': { male: 0, female: 0, not_recorded: 0 },
+    '60+': { male: 0, female: 0, not_recorded: 0 },
+    unknown: { male: 0, female: 0, not_recorded: 0 },
   }
   const gender = { male: 0, female: 0, not_recorded: 0 }
   let active = 0
@@ -142,7 +170,22 @@ export function summarizePeopleRows(rows: PeopleSummaryPerson[]): {
     if (row.gender === 'male') gender.male += 1
     else if (row.gender === 'female') gender.female += 1
     else gender.not_recorded += 1
-    age_buckets[ageBucketFromDob(row.date_of_birth)] += 1
+    const bucket = ageBucketFromDob(row.date_of_birth)
+    age_buckets[bucket] += 1
+    if (row.gender === 'male') age_gender[bucket].male += 1
+    else if (row.gender === 'female') age_gender[bucket].female += 1
+    else age_gender[bucket].not_recorded += 1
+    // Archived records are out of the annual-check queue.
+    if (row.status === 'active') {
+      if (!row.profile_verified_at) {
+        profile_check.never += 1
+        profile_check.due += 1
+      } else if (isProfileVerificationDue(row.profile_verified_at)) {
+        profile_check.due += 1
+      } else {
+        profile_check.verified += 1
+      }
+    }
     if (row.household) linked_people += 1
     else unlinked_people += 1
   }
@@ -152,6 +195,8 @@ export function summarizePeopleRows(rows: PeopleSummaryPerson[]): {
     inactive: rows.length - active,
     gender,
     age_buckets,
+    age_gender,
+    profile_check,
     unlinked_people,
     linked_people,
   }
@@ -173,8 +218,23 @@ interface HouseholdRow {
 export async function collectPeopleSummary(
   event: H3Event,
   scope: PortalScope,
+  branchIds?: string[] | null,
+  bscIds?: string[] | null,
 ): Promise<PeopleSummary> {
-  const filter = scopeFilter(scope)
+  // Optional resolved branch set (dashboard zone/area picks): people carry
+  // only `branch`, so callers resolve zone/area to ids before calling.
+  // An explicitly empty array is a fail-closed filter (match nothing),
+  // not 'no filter': only null/undefined falls back to the session scope.
+  const baseFilter =
+    branchIds !== undefined && branchIds !== null
+      ? { branch: { _in: branchIds } }
+      : scopeFilter(scope)
+  // BSC picks (people dashboard ScopeFilter): people in the selected
+  // centres, intersected with the branch scope above.
+  const filter =
+    bscIds && bscIds.length > 0
+      ? mergeFilters(baseFilter, { bsc: { _in: bscIds } })
+      : baseFilter
   const people: PeopleSummaryPerson[] = []
   let page = 1
   for (;;) {
@@ -187,6 +247,7 @@ export async function collectPeopleSummary(
         'status',
         'household',
         'branch',
+        'profile_verified_at',
       ],
       limit: 200,
       page,
@@ -228,25 +289,56 @@ export async function collectPeopleSummary(
     peopleByZone.set(zoneKey, (peopleByZone.get(zoneKey) ?? 0) + 1)
   }
 
-  const households_visible = can(scope, 'households', 'read')
+  let households_visible = can(scope, 'households', 'read')
   const households: HouseholdRow[] = []
   if (households_visible) {
     try {
-      let householdPage = 1
-      for (;;) {
-        const result = await listItems<HouseholdRow>(event, scope, 'households', {
-          filter,
-          fields: ['id', 'branch', 'zone', 'status'],
-          limit: 200,
-          page: householdPage,
-        })
-        households.push(...result.data)
-        if (result.data.length < 200) break
-        householdPage += 1
+      // Households have no `bsc` column (people do): reuse the BSC-filtered
+      // people filter here would 403 in Directus. Scope households by the
+      // branch base filter, narrowed to the households of the BSC-filtered
+      // people when a BSC pick is active.
+      const householdIds = [
+        ...new Set(
+          people
+            .map((row) => row.household)
+            .filter(
+              (value): value is string => typeof value === 'string' && value.length > 0,
+            ),
+        ),
+      ]
+      const householdFilter =
+        bscIds && bscIds.length > 0
+          ? householdIds.length > 0
+            ? mergeFilters(baseFilter, { id: { _in: householdIds } })
+            : null
+          : baseFilter
+      if (householdFilter) {
+        let householdPage = 1
+        for (;;) {
+          const result = await listItems<HouseholdRow>(event, scope, 'households', {
+            filter: householdFilter,
+            fields: ['id', 'branch', 'zone', 'status'],
+            limit: 200,
+            page: householdPage,
+          })
+          households.push(...result.data)
+          if (result.data.length < 200) break
+          householdPage += 1
+        }
       }
     } catch (error) {
-      if ((error as { statusCode?: number })?.statusCode) throw error
-      throwStoreUnavailable(error, 'household_store', '0020')
+      // A 403 here (policy drift between the portal matrix and Directus)
+      // degrades to "households not visible" so the people figures — the
+      // documented contract — still hold; other failures stay fatal.
+      const status = (error as { statusCode?: number })?.statusCode
+      if (status === 403) {
+        households_visible = false
+        households.length = 0
+      } else if (status) {
+        throw error
+      } else {
+        throwStoreUnavailable(error, 'household_store', '0020')
+      }
     }
   }
 
@@ -301,6 +393,8 @@ export async function collectPeopleSummary(
     inactive: folded.inactive,
     gender: folded.gender,
     age_buckets: folded.age_buckets,
+    age_gender: folded.age_gender,
+    profile_check: folded.profile_check,
     family: {
       households: householdCount,
       avg_members:

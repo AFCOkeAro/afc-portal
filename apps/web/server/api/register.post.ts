@@ -3,12 +3,19 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { EventRecord, RegistrationForm } from '@afc/shared'
 import {
   canonicalPhoneDigits,
+  missingProfileFields,
   PUBLIC_REGISTRATION_FIELDS,
   registrationFormSchema,
 } from '@afc/shared'
 import { DirectusAuthError, directusFetch } from '../utils/directus'
 import { isEventId } from '../utils/event-ids'
 import { verifyMembershipToken } from '../utils/membership-token'
+import { verifyTurnstileReceipt } from '../utils/turnstile-receipt'
+import { verifyTurnstileIfConfigured } from '../utils/turnstile'
+import {
+  resolveRegistrationIdentity,
+  type RegistrationIdentity,
+} from '../utils/registration-identity'
 import {
   checkPublicRateLimit,
   evictExpiredPublicRateLimitBuckets,
@@ -25,21 +32,26 @@ import {
 import {
   buildConfirmationEmail,
   buildConfirmationSms,
+  formatConfirmationLog,
   resolveConfirmationRecipients,
   resolveTicketWhatsappRecipient,
   sendRegistrationConfirmation,
   sendTicketWhatsappHook,
   type TicketWhatsappSendSeam,
 } from '../utils/registration-confirmation'
+import { smtpConfirmationTransport } from '../utils/ticket-send'
 import { renderEmailTemplate } from '../utils/email-template'
+import { assignImmediateTeam } from '../utils/immediate-team'
 import {
   resolveWhatsappEnv,
   sendTicketWhatsappTemplate,
   ticketQrLink,
+  uploadTicketQrMedia,
   type WhatsappEnv,
 } from '../utils/whatsapp-transport'
 import {
   TICKET_WHATSAPP_TEMPLATE_KEY,
+  ticketQrPng,
   type TicketTemplateRef,
 } from '../utils/ticket-delivery'
 
@@ -51,7 +63,7 @@ import {
  * decision below is written down rather than left implicit.
  *
  * 1. VALIDATE, THEN PROJECT. The body is parsed with `registrationFormSchema`
- *    and forwarded as exactly the 16 keys in `PUBLIC_REGISTRATION_FIELDS` plus
+ *    and forwarded as exactly the 17 keys in `PUBLIC_REGISTRATION_FIELDS` plus
  *    the proxy-assigned `registration_status` and the stamped
  *    `idempotency_key`. Nothing else in the submitted body reaches Directus.
  *    `source` and `consent_signed_at` are NOT sent: the writer grant (G3,
@@ -248,7 +260,9 @@ export default defineEventHandler(async (event) => {
   const membershipClaim = verifyMembershipToken(event, rawBody.membership_token)
   if (membershipClaim) {
     if (
-      form.email.trim().toLowerCase() !== membershipClaim.email ||
+      String(form.email ?? '')
+        .trim()
+        .toLowerCase() !== membershipClaim.email ||
       normalizePhoneDigits(form.phone) !== canonicalPhoneDigits(membershipClaim.phone)
     ) {
       throw createError({
@@ -258,12 +272,81 @@ export default defineEventHandler(async (event) => {
         data: { code: 'membership_mismatch' },
       })
     }
+    // The membership token is issued only after the public form saved the
+    // person, but tokens issued before the complete-address rule can still be
+    // presented. Refuse here too so an old token cannot register an
+    // incomplete record.
+    const person = await directusFetch<{ data: Record<string, unknown> | null }>(
+      event,
+      `/items/people/${membershipClaim.pid}`,
+      {
+        accessToken: serverToken,
+        query: {
+          fields:
+            'id,first_name,last_name,gender,date_of_birth,phone,email,address_house_number,address_street,address_lga,address_city,address_state,address_country',
+        },
+      },
+    ).catch(() => null)
+    if (person?.data) {
+      const missing = missingProfileFields(person.data, { requireEmail: false })
+      if (missing.length > 0) {
+        throw createError({
+          statusCode: 409,
+          statusMessage:
+            'Complete your address before confirming the event registration. Sign in to your member record to finish it.',
+          data: {
+            code: 'profile_incomplete',
+            missing_fields: missing,
+            profile_url: '/member/profile',
+          },
+        })
+      }
+    }
   }
   if (!membershipClaim || !membershipClaim.tv) {
-    // Turnstile before any seat work: enforced only when the deploy configured
-    // it, fail-closed in production when it did not (H2/H3 decision).
-    await verifyTurnstileIfConfigured(event, rawBody)
+    // A WordPress partial-match 409 on step 1 already redeemed the one-use
+    // Turnstile token and issued a short-lived signed receipt bound to the
+    // same contact; accept it for this event step. Otherwise verify normally.
+    const receiptOk = verifyTurnstileReceipt(
+      event,
+      rawBody.turnstile_receipt,
+      form.email ?? '',
+      form.phone ?? '',
+    )
+    if (!receiptOk) {
+      // Turnstile before any seat work: enforced only when the deploy configured
+      // it, fail-closed in production when it did not (H2/H3 decision).
+      await verifyTurnstileIfConfigured(event, rawBody, 'register')
+    }
   }
+
+  // Identity resolution state (AFC-1403 §8). A membership claim already
+  // names the person; otherwise the event form resolves surname + contact
+  // itself AFTER the seat is safely written — identity work never blocks
+  // the registration.
+  let identityPid: string | null = membershipClaim?.pid ?? null
+  let identity: RegistrationIdentity = membershipClaim
+    ? {
+        status: 'member-claim',
+        pid: membershipClaim.pid,
+        loginEmailSent: false,
+        welcomeEmailSent: false,
+        accountExists: false,
+        message:
+          'Your membership record is linked to this registration. Sign in at the member portal to manage it.',
+      }
+    : {
+        status: 'unmatched',
+        pid: null,
+        loginEmailSent: false,
+        welcomeEmailSent: false,
+        accountExists: false,
+        message:
+          'Your event place is booked. The church office will link your membership record.',
+      }
+  const siteUrl = String(
+    config.public?.siteUrl ?? config.siteUrl ?? 'https://office.afcokearo.org',
+  ).replace(/\/+$/, '')
 
   const eventRow = await loadPublicEvent(event, publicToken, form.event)
   if (!eventRow) {
@@ -293,6 +376,16 @@ export default defineEventHandler(async (event) => {
       statusCode: 409,
       statusMessage: 'That event is not open for registration',
       data: { code: 'event_not_open' },
+    })
+  }
+
+  // Recurring/series occurrences can deliberately have no registration list.
+  // They still collect feedback and attendance, but no public seat is created.
+  if (eventRow.registration_mode === 'none') {
+    throw createError({
+      statusCode: 409,
+      statusMessage: 'This event does not require registration',
+      data: { code: 'registration_not_required' },
     })
   }
 
@@ -344,7 +437,13 @@ export default defineEventHandler(async (event) => {
   // full event answers 409 here without writing; an unreadable count falls
   // through to the write path and lets the trigger decide, rather than
   // refusing a registration the data layer would have accepted.
-  let seatStatus: 'pending' | 'waitlisted' = 'pending'
+  // A free event confirms at sign-up. A paid event stays pending until the
+  // payment is reconciled, which is the only reason this route ever parked a
+  // place. Capacity overflow still wins and becomes waitlisted below.
+  let seatStatus: 'pending' | 'confirmed' | 'waitlisted' =
+    eventRow.payments_enabled && Number(eventRow.fee_amount ?? 0) > 0
+      ? 'pending'
+      : 'confirmed'
   if (eventRow.capacity !== null) {
     const taken = await readTakenSeats(event, serverToken, eventRow.id).catch(() => null)
     if (taken !== null && taken >= eventRow.capacity) {
@@ -393,9 +492,45 @@ export default defineEventHandler(async (event) => {
   if (replay) {
     if (membershipClaim) {
       await linkRegistrationToPerson(event, serverToken, replay.id, membershipClaim.pid)
+    } else {
+      // A retry heals a crash between the seat write and identity work:
+      // the match re-resolves and links without re-mailing (mails only
+      // ever go out on creation).
+      identity = await resolveRegistrationIdentity(event, serverToken, siteUrl, {
+        firstName: form.registrant_first_name,
+        surname: form.registrant_last_name,
+        gender: form.gender,
+        phone: form.phone ?? '',
+        email: form.email ?? '',
+        dateOfBirth: form.date_of_birth ?? '',
+        ageGroup: form.age_group,
+        branchId: null,
+        guardianName: form.guardian_name ?? '',
+        guardianPhone: form.guardian_phone ?? '',
+        guardianEmail: form.guardian_email ?? '',
+        consentWhatsapp: form.consent_whatsapp === true,
+      })
+      identityPid = identity.pid
+      if (identityPid) {
+        await directusFetch(event, `/items/event_registrations/${replay.id}`, {
+          method: 'PATCH',
+          accessToken: serverToken,
+          body: { person: identityPid },
+        }).catch(() => null)
+      }
     }
-    return { ...replay, replay: true as const, confirmation: 'skipped' as const }
+    return {
+      ...replay,
+      replay: true as const,
+      confirmation: 'skipped' as const,
+      identity: summarizeIdentity(identity),
+    }
   }
+
+  // The public form sends the human branch code (e.g. OKE-ARO) while
+  // event_registrations.branch is a uuid. Resolve it here so every public
+  // registration with a branch can be written; a uuid is accepted as-is.
+  form.branch = await resolveEventBranch(event, serverToken, form.branch)
 
   const created = await createWithRaceGuard(
     event,
@@ -410,6 +545,59 @@ export default defineEventHandler(async (event) => {
   )
   if (membershipClaim) {
     await linkRegistrationToPerson(event, serverToken, created.id, membershipClaim.pid)
+  } else {
+    // Identity resolution runs only now — the seat is safe, so a person
+    // write or mail failure degrades to `unmatched`, never to a lost seat.
+    identity = await resolveRegistrationIdentity(event, serverToken, siteUrl, {
+      firstName: form.registrant_first_name,
+      surname: form.registrant_last_name,
+      gender: form.gender,
+      phone: form.phone ?? '',
+      email: form.email ?? '',
+      dateOfBirth: form.date_of_birth ?? '',
+      ageGroup: form.age_group,
+      branchId:
+        typeof form.branch === 'string' && BRANCH_UUID.test(form.branch)
+          ? form.branch
+          : null,
+      guardianName: form.guardian_name ?? '',
+      guardianPhone: form.guardian_phone ?? '',
+      guardianEmail: form.guardian_email ?? '',
+      consentWhatsapp: form.consent_whatsapp === true,
+    })
+    identityPid = identity.pid
+    if (identityPid) {
+      await directusFetch(event, `/items/event_registrations/${created.id}`, {
+        method: 'PATCH',
+        accessToken: serverToken,
+        body: { person: identityPid },
+      }).catch(() => null)
+    }
+  }
+
+  // Immediate team (board request): every registration lands on a team at
+  // create time so the ticket email + WhatsApp name it at once. The Teams tab
+  // stays the manual override. Best-effort — a miss falls back to the hold.
+  let assignedTeamName: string | null = null
+  try {
+    let gender: string | null = null
+    if (identityPid) {
+      const personRow = await directusFetch<{ data: { gender: string | null } }>(
+        event,
+        `/items/people/${identityPid}`,
+        { accessToken: serverToken, query: { fields: 'gender' } },
+      ).catch(() => null)
+      gender = personRow?.data?.gender ?? null
+    }
+    const assigned = await assignImmediateTeam(event, {
+      eventId: form.event,
+      registrationId: created.id,
+      gender,
+      serverToken,
+    })
+    assignedTeamName = assigned?.teamName ?? null
+  } catch {
+    // Best-effort: a miss falls back to the hold below.
   }
 
   // AFC-1286 confirmation hook: best-effort receipt with the ticket code +
@@ -424,7 +612,9 @@ export default defineEventHandler(async (event) => {
     registrantFirstName: form.registrant_first_name,
     eventTitle: eventRow.title,
     eventStartAt: eventRow.start_at,
+    eventEndAt: eventRow.end_at,
     eventLocation: eventRow.location,
+    eventAddress: eventRow.address ?? null,
     ticketCode: created.ticket_code,
     registrationStatus: seatStatus,
     ageGroup: form.age_group,
@@ -449,16 +639,34 @@ export default defineEventHandler(async (event) => {
         .filter(Boolean)
         .join(' · '),
       ticket_code: confirmationInput.ticketCode ?? 'pending',
+      team: assignedTeamName ?? '',
     },
     baseEmail,
   )
-  const { confirmation } = await sendRegistrationConfirmation({
-    recipients,
-    email: confirmationEmail,
-    smsText: buildConfirmationSms(confirmationInput),
-    registrationId: created.id,
-    log: (line) => console.info(line),
-  })
+  let confirmation: 'sent' | 'failed' | 'skipped'
+  if (!recipients.emailTo) {
+    // No email address and no real SMS transport (Termii pending): report
+    // the honest skip instead of recording a stub "sent".
+    confirmation = 'skipped'
+    console.info(
+      formatConfirmationLog({
+        registrationId: created.id,
+        channel: 'sms',
+        outcome: 'skipped',
+        reason: 'no_recipient',
+      }),
+    )
+  } else {
+    const receipt = await sendRegistrationConfirmation({
+      recipients,
+      email: confirmationEmail,
+      smsText: buildConfirmationSms(confirmationInput),
+      registrationId: created.id,
+      log: (line: string) => console.info(line),
+      transports: { email: smtpConfirmationTransport(event) },
+    })
+    confirmation = receipt.confirmation
+  }
 
   // AFC-1307a WhatsApp leg: same hook, same best-effort contract. The
   // channel decision is `resolveTicketChannel` (ticket-delivery.ts) — every
@@ -473,10 +681,31 @@ export default defineEventHandler(async (event) => {
   const whatsappEnv = resolveWhatsappEnv(useRuntimeConfig(event))
   const templateRef = await readTicketWhatsappTemplate(event, serverToken)
   const preliminaryRecipient = resolveTicketWhatsappRecipient(form, null)
-  let personConsent = membershipClaim
-    ? await readPersonWhatsappConsent(event, serverToken, membershipClaim.pid)
-    : null
-  if (!membershipClaim && preliminaryRecipient.phone) {
+  // The event form's opt-in checkbox must land on the linked person too. The
+  // WordPress membership step writes a consent row before the event step, but
+  // the portal's own /register path and the existing-member (409) path do not,
+  // so previously a ticked box on those paths still skipped with no_consent.
+  // Only a true opt-in writes here; an unchecked box never withdraws an older
+  // grant recorded elsewhere.
+  let peopleConsentFailed = false
+  if (identityPid && form.consent_whatsapp === true) {
+    const branchId =
+      typeof form.branch === 'string' && BRANCH_UUID.test(form.branch)
+        ? form.branch
+        : null
+    peopleConsentFailed = !(await writePersonWhatsappConsent(
+      event,
+      serverToken,
+      identityPid,
+      preliminaryRecipient.isMinor,
+      branchId,
+    ))
+  }
+  let personConsent =
+    identityPid && !peopleConsentFailed
+      ? await readPersonWhatsappConsent(event, serverToken, identityPid)
+      : null
+  if (!identityPid && preliminaryRecipient.phone) {
     // Event-only registration: record the public opt-in/refusal against the
     // contact hash, then read it back. A failed write fails closed (no send).
     const wrote = await writeContactWhatsappConsent(
@@ -498,7 +727,38 @@ export default defineEventHandler(async (event) => {
   const whatsappSeam = whatsappEnv
     ? makeLiveTicketWhatsappSeam(whatsappEnv, created.id)
     : undefined
+  const ticketCode = String(created.ticket_code ?? '').trim()
+  // Prefer an uploaded media id over a public link: it removes CDN/fetch
+  // variables from the header image and is the fallback for Meta 131053.
+  const qrMediaId =
+    whatsappEnv && ticketCode
+      ? await uploadTicketQrMedia(
+          whatsappEnv,
+          ticketQrPng(ticketCode, 16),
+          ticketCode,
+        ).catch(() => null)
+      : null
+  // v5 names the team: the registration above already assigned one, so the
+  // WhatsApp goes out at once with the real team. Only when the event runs
+  // teams but the assignment missed do we hold (team notify resend carries
+  // it). A store failure is treated as "has teams" (fail closed: never send
+  // a pre-assignment ticket by accident). Events without teams send at once
+  // with the event name in the team slot.
+  const teamResponse = await directusFetch<{ data: Array<{ id: string }> }>(
+    event,
+    '/items/event_teams',
+    {
+      accessToken: serverToken,
+      query: {
+        filter: { event: { _eq: form.event } },
+        fields: 'id',
+        limit: 1,
+      },
+    },
+  ).catch(() => null)
+  const hasTeams = teamResponse === null ? true : (teamResponse.data ?? []).length > 0
   await sendTicketWhatsappHook({
+    event,
     registrationId: created.id,
     confirmation: confirmationInput,
     recipient: whatsappRecipient,
@@ -506,11 +766,18 @@ export default defineEventHandler(async (event) => {
     qrLink: whatsappEnv
       ? ticketQrLink(whatsappEnv.publicBaseUrl, created.ticket_code)
       : null,
+    qrMediaId,
+    teamName: assignedTeamName ?? (hasTeams ? null : eventRow.title),
+    requireTeam: hasTeams && !assignedTeamName,
     seam: whatsappSeam,
     log: (line) => console.info(line),
+    logComms: whatsappEnv
+      ? { serverToken, messageRef: TICKET_WHATSAPP_TEMPLATE_KEY, eventId: form.event }
+      : undefined,
+    serverToken: whatsappEnv ? serverToken : undefined,
   })
 
-  return { ...created, confirmation }
+  return { ...created, confirmation, identity: summarizeIdentity(identity) }
 })
 
 /**
@@ -518,6 +785,37 @@ export default defineEventHandler(async (event) => {
  * Only confirmed and pending registrations occupy a place, so a cancelled
  * or no-show registration does not silently shrink the event.
  */
+const BRANCH_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * The public form names a branch by its human code (e.g. OKE-ARO) while
+ * event_registrations.branch is a uuid. Accept either shape and resolve a code
+ * through the branches register with the server token. An unresolvable code is
+ * dropped so the registration still lands with the person and contact details.
+ */
+async function resolveEventBranch(
+  event: H3Event,
+  serverToken: string,
+  value: string | undefined,
+): Promise<string | undefined> {
+  const branch = (value ?? '').trim()
+  if (!branch) return undefined
+  if (BRANCH_UUID.test(branch)) return branch
+  const response = await directusFetch<{ data: Array<{ id: string }> }>(
+    event,
+    '/items/branches',
+    {
+      accessToken: serverToken,
+      query: {
+        filter: JSON.stringify({ code: { _eq: branch } }),
+        fields: 'id',
+        limit: 1,
+      },
+    },
+  )
+  return response.data?.[0]?.id
+}
+
 async function readTakenSeats(
   event: H3Event,
   serverToken: string,
@@ -585,7 +883,7 @@ async function createWithRaceGuard(
   event: H3Event,
   tokens: { writerToken: string; serverToken: string },
   form: RegistrationForm,
-  status: 'pending' | 'waitlisted',
+  status: 'pending' | 'confirmed' | 'waitlisted',
   options: {
     waitlistEnabled: boolean
     idempotencyKey: string | null
@@ -751,7 +1049,7 @@ function isIdempotencyDuplicate(error: unknown): boolean {
 
 /**
  * Project the validated form onto the writer-writable set (G3): exactly the
- * 16 PUBLIC_REGISTRATION_FIELDS. The proxy-assigned `registration_status`
+ * 17 PUBLIC_REGISTRATION_FIELDS. The proxy-assigned `registration_status`
  * and the stamped `idempotency_key` are added by the caller; `source` and
  * `consent_signed_at` are never sent — the writer grant holds no write on
  * them (0072 stamps them server-side).
@@ -769,7 +1067,7 @@ async function createRegistration(
   writerToken: string,
   serverToken: string,
   form: RegistrationForm,
-  status: 'pending' | 'waitlisted',
+  status: 'pending' | 'confirmed' | 'waitlisted',
   idempotencyKey: string | null,
 ): Promise<RegistrationRow> {
   const created = await directusFetch<RegistrationResponse | null>(
@@ -1032,63 +1330,6 @@ async function findIdempotencyReplay(
 }
 
 /**
- * Turnstile verification (AFC-1222 F4, AFC-1226 fail-closed). When the
- * deploy configured the secret, the client must send `turnstile_token` and
- * Cloudflare must accept it, before any seat is allocated. When the secret
- * is absent the deploy has not enabled bot enforcement: outside production
- * the honeypot + rate limit + dedupe stay the active layers and the route
- * says so; IN PRODUCTION the form closes (503) — honeypot-only in prod
- * needs a written CEO risk-acceptance, it is never a silent default.
- */
-async function verifyTurnstileIfConfigured(
-  event: H3Event,
-  body: Record<string, unknown>,
-): Promise<void> {
-  const config = useRuntimeConfig(event)
-  const secret = String(config.turnstileSecretKey ?? '')
-  if (!secret) {
-    if (process.env.NODE_ENV === 'production') {
-      throw createError({
-        statusCode: 503,
-        statusMessage:
-          'Human verification is not configured for this deployment. The public registration form is closed.',
-        data: { code: 'bot_verification_unavailable' },
-      })
-    }
-    return
-  }
-  const token = typeof body.turnstile_token === 'string' ? body.turnstile_token : ''
-  if (!token) {
-    throw createError({
-      statusCode: 400,
-      statusMessage: 'Complete the human verification and submit again',
-      data: { code: 'bot_verification_required' },
-    })
-  }
-  let ok: boolean
-  try {
-    const response = await fetch(
-      'https://challenges.cloudflare.com/turnstile/v0/siteverify',
-      {
-        method: 'POST',
-        body: new URLSearchParams({ secret, response: token }),
-      },
-    )
-    const verdict = (await response.json()) as { success?: boolean }
-    ok = verdict?.success === true
-  } catch {
-    ok = false
-  }
-  if (!ok) {
-    throw createError({
-      statusCode: 403,
-      statusMessage: 'The human verification did not pass — try again',
-      data: { code: 'bot_verification_failed' },
-    })
-  }
-}
-
-/**
  * Read one event, applying the public visibility filter in the query rather
  * than filtering afterwards. The `fields` list is the same list the public
  * role's policy exposes, so an over-broad policy cannot leak the rest of the
@@ -1142,6 +1383,7 @@ async function loadPublicEvent(
         filter: {
           id: { _eq: eventId },
           visibility: { _eq: 'public' },
+          is_series: { _eq: false },
         },
         limit: 1,
         fields: [
@@ -1149,6 +1391,7 @@ async function loadPublicEvent(
           'title',
           'start_at',
           'location',
+          'address',
           'status',
           'visibility',
           'registration_visibility',
@@ -1160,6 +1403,8 @@ async function loadPublicEvent(
           'age_min',
           'age_max',
           'collect_medical',
+          'registration_mode',
+          'feedback_enabled',
         ].join(','),
       },
     })
@@ -1289,6 +1534,40 @@ async function readContactWhatsappConsent(
 }
 
 /**
+ * Record the event form's explicit WhatsApp opt-in against the linked person.
+ * Mirrors the membership form's basis (guardian for minors, explicit opt-in
+ * otherwise) so the latest consent record the ticket leg reads is the answer
+ * the registrant just gave. Failure fails closed (caller skips the send).
+ */
+async function writePersonWhatsappConsent(
+  event: H3Event,
+  serverToken: string,
+  personId: string,
+  minor: boolean,
+  branchId: string | null,
+): Promise<boolean> {
+  try {
+    await directusFetch(event, '/items/consent_records', {
+      method: 'POST',
+      accessToken: serverToken,
+      body: {
+        person: personId,
+        channel: 'whatsapp',
+        granted: true,
+        consent_type: 'channel',
+        basis: minor ? 'guardian' : 'explicit_opt_in',
+        method: 'digital',
+        captured_at: new Date().toISOString(),
+        ...(branchId ? { branch: branchId } : {}),
+      },
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
  * Read a person's CURRENT WhatsApp consent (consent_records, newest first —
  * the comms_resolve_consent priority: the latest record decides, and a
  * granted=false record is the opt-out). Fail closed: unreadable or absent
@@ -1354,7 +1633,7 @@ function makeLiveTicketWhatsappSeam(
         sendKey: `ticket:${registrationId}`,
         to: request.to,
         templateName: env.templateNameTicket,
-        language: env.templateLang,
+        language: env.templateLangTicket,
         components: request.components,
       })
     },
@@ -1401,4 +1680,25 @@ async function linkRegistrationToPerson(
 
 function normalizePhoneDigits(value: string | undefined): string {
   return canonicalPhoneDigits(value)
+}
+
+/**
+ * The public shape of identity resolution: status + mail flags + the
+ * next-step message. The person id stays server-side — the response
+ * confirms a match, never which row.
+ */
+function summarizeIdentity(identity: RegistrationIdentity): {
+  status: RegistrationIdentity['status']
+  login_email_sent: boolean
+  welcome_email_sent: boolean
+  account_exists: boolean
+  message: string
+} {
+  return {
+    status: identity.status,
+    login_email_sent: identity.loginEmailSent,
+    welcome_email_sent: identity.welcomeEmailSent,
+    account_exists: identity.accountExists,
+    message: identity.message,
+  }
 }

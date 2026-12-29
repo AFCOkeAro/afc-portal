@@ -1,11 +1,15 @@
 import { z } from 'zod'
 import {
   assertNyscTransition,
+  assertPairingPerson,
   CAMPUS_STUDENT_FIELDS,
   campusStudentScopeFilter,
   isLevelProgression,
   stripStudent,
 } from '../../../utils/campus'
+import { assertOfficerHomeBranch } from '../../../utils/youth-officers'
+import { directusFetch } from '../../../utils/directus'
+import { directusAdminToken } from '../../../utils/directus-admin'
 import {
   findScopedItem,
   getPortalScope,
@@ -15,7 +19,12 @@ import {
 } from '../../../utils/portal'
 
 const studentPatchSchema = z.object({
+  institution: z.string().uuid().nullish(),
+  campus: z.string().trim().max(200).nullish(),
+  campus_match_status: z.enum(['unmatched', 'matched', 'needs_call']).optional(),
+  campus_match_note: z.string().trim().max(2000).nullish(),
   course: z.string().max(200).nullish(),
+  admission_year: z.number().int().min(1900).max(2100).nullish(),
   level: z
     .enum([
       'freshman',
@@ -29,10 +38,16 @@ const studentPatchSchema = z.object({
     .optional(),
   graduation_year: z.number().int().min(1900).max(2100).nullish(),
   coordinator: z.string().uuid().nullish(),
+  mentor_person: z.string().uuid().nullish(),
+  poc_person: z.string().uuid().nullish(),
+  home_officer: z.string().uuid().nullish(),
   afcf_handshake_status: z
     .enum(['not_contacted', 'contacted', 'connected', 'active', 'declined'])
     .optional(),
   afcmf_linked: z.boolean().optional(),
+  afcf_handshake_date: z.string().date().nullish(),
+  school_branch: z.string().max(200).nullish(),
+  checkin_date: z.string().date().nullish(),
   nysc_status: z
     .enum([
       'not_deployed',
@@ -92,6 +107,31 @@ export default defineEventHandler(async (event) => {
     })
   })
 
+  if (form.institution !== undefined && form.institution !== null) {
+    const adminToken = await directusAdminToken(event)
+    const institution = await directusFetch<{ data: Array<{ id: string }> }>(
+      event,
+      '/items/campus_institutions',
+      {
+        accessToken: adminToken,
+        query: {
+          filter: { id: { _eq: form.institution } },
+          fields: 'id',
+          limit: 1,
+        },
+      },
+    ).catch(() => ({ data: [] as Array<{ id: string }> }))
+    if (!institution.data?.[0]) {
+      throw createError({
+        statusCode: 422,
+        statusMessage: 'That institution is not in the campus directory',
+        data: {
+          code: 'institution_not_found',
+          fields: { institution: 'Choose a known institution' },
+        },
+      })
+    }
+  }
   if (
     form.level &&
     !isLevelProgression(typeof row.level === 'string' ? row.level : null, form.level)
@@ -106,6 +146,22 @@ export default defineEventHandler(async (event) => {
     })
   }
 
+  if (form.mentor_person !== undefined && form.mentor_person !== null) {
+    await assertPairingPerson(event, scope, form.mentor_person, 'mentor_person')
+  }
+  if (form.poc_person !== undefined && form.poc_person !== null) {
+    await assertPairingPerson(event, scope, form.poc_person, 'poc_person')
+  }
+
+  if (form.home_officer !== undefined && form.home_officer !== null) {
+    await assertOfficerHomeBranch(
+      event,
+      scope,
+      form.home_officer,
+      row.branch ? String(row.branch) : null,
+    )
+  }
+
   if (
     form.nysc_status &&
     typeof row.nysc_status === 'string' &&
@@ -118,12 +174,23 @@ export default defineEventHandler(async (event) => {
     updated_at: new Date().toISOString(),
   }
   for (const key of [
+    'institution',
+    'campus',
+    'campus_match_status',
+    'campus_match_note',
     'course',
+    'admission_year',
     'level',
     'graduation_year',
     'coordinator',
+    'mentor_person',
+    'poc_person',
+    'home_officer',
     'afcf_handshake_status',
+    'afcf_handshake_date',
     'afcmf_linked',
+    'school_branch',
+    'checkin_date',
     'nysc_status',
     'nysc_deployment',
     'next_checkup_date',
