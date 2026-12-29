@@ -45,6 +45,7 @@ export const ATTENDANCE_SPECIAL_PROGRAMS = [
   'easter_retreat',
   'december_retreat',
   'october_rally',
+  'birthday_celebration',
   'other',
 ] as const
 
@@ -102,6 +103,7 @@ export const ATTENDANCE_SPECIAL_PROGRAM_LABELS: Record<string, string> = {
   easter_retreat: 'Easter Retreat',
   december_retreat: 'December Retreat',
   october_rally: 'October Rally',
+  birthday_celebration: 'Birthday Celebration',
   other: 'Others',
 }
 

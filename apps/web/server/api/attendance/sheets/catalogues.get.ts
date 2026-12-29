@@ -6,6 +6,69 @@ import {
 import { mergeFilters, throwStoreUnavailable } from '../../../utils/portal'
 import { resolvePrayerRoomTimes } from '@afc/shared'
 
+function mapMemberRows(
+  rows: Array<{
+    id: string | number
+    first_name?: string | null
+    last_name?: string | null
+  }>,
+): Array<{ id: string; name: string }> {
+  return rows
+    .map((row) => ({
+      id: String(row.id),
+      name:
+        [row.first_name, row.last_name]
+          .map((part) => String(part ?? '').trim())
+          .filter(Boolean)
+          .join(' ') || 'Member',
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+}
+
+async function loadAreaMembers(
+  event: Parameters<typeof weeklyFetch>[0],
+  token: string,
+  areaId: string,
+  fallback: Array<{ id: string; name: string }>,
+): Promise<Array<{ id: string; name: string }>> {
+  if (!areaId) return fallback
+  try {
+    const areaBranches = await weeklyFetch<{
+      data: Array<{ id: string | number; status?: string | null }>
+    }>(event, token, '/items/branches', {
+      query: {
+        filter: { area: { _eq: areaId } },
+        fields: 'id,status',
+        limit: -1,
+      },
+    })
+    const branchIds = (areaBranches.data ?? [])
+      .filter((row) => !row.status || String(row.status) === 'active')
+      .map((row) => String(row.id))
+    if (branchIds.length === 0) return fallback
+    const areaPeople = await weeklyFetch<{
+      data: Array<{
+        id: string | number
+        first_name?: string | null
+        last_name?: string | null
+      }>
+    }>(event, token, '/items/people', {
+      query: {
+        filter: {
+          _and: [{ branch: { _in: branchIds } }, { status: { _eq: 'active' } }],
+        },
+        fields: 'id,first_name,last_name',
+        sort: 'first_name,last_name',
+        limit: -1,
+      },
+    })
+    return mapMemberRows(areaPeople.data ?? [])
+  } catch (error) {
+    console.warn('attendance catalogues: area member list unavailable', error)
+    return fallback
+  }
+}
+
 /**
  * GET /api/attendance/sheets/catalogues?branch= — branch catalogues for
  * the weekly form (Sunday School classes + Bible Study centres + whether
@@ -87,14 +150,16 @@ export default defineEventHandler(async (event) => {
       weeklyFetch<{
         data: {
           name: string
+          area?: string | null
           prayer_room_time_1?: string | null
           prayer_room_time_2?: string | null
         }
       }>(event, token, `/items/branches/${branch}`, {
-        query: { fields: 'name,prayer_room_time_1,prayer_room_time_2' },
+        query: { fields: 'name,area,prayer_room_time_1,prayer_room_time_2' },
       }).catch(() => ({
         data: {
           name: '',
+          area: null,
           prayer_room_time_1: null,
           prayer_room_time_2: null,
         },
@@ -123,6 +188,13 @@ export default defineEventHandler(async (event) => {
       })),
     ])
     const branchName = branchRow.data?.name ?? ''
+    const members = mapMemberRows(membersRes.data ?? [])
+    const areaMembers = await loadAreaMembers(
+      event,
+      token,
+      branchRow.data?.area ? String(branchRow.data.area) : '',
+      members,
+    )
     return {
       data: {
         ssClasses: cls.data.map((c) => ({
@@ -140,16 +212,8 @@ export default defineEventHandler(async (event) => {
             branchName.trim() !== '' &&
             c.name.trim().toLowerCase() === branchName.trim().toLowerCase(),
         ),
-        members: (membersRes.data ?? [])
-          .map((row) => ({
-            id: String(row.id),
-            name:
-              [row.first_name, row.last_name]
-                .map((part) => String(part ?? '').trim())
-                .filter(Boolean)
-                .join(' ') || 'Member',
-          }))
-          .sort((a, b) => a.name.localeCompare(b.name)),
+        members,
+        areaMembers,
       },
     }
   } catch (error) {

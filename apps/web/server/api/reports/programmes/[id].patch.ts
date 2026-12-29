@@ -59,6 +59,7 @@ interface PersonRow {
   first_name?: string | null
   last_name?: string | null
   preferred_name?: string | null
+  branch?: string | null
   household?: string | null
 }
 
@@ -185,12 +186,66 @@ export default defineEventHandler(async (event) => {
   const programme = body.special_program ?? existing.special_program ?? 'other'
   const sheetDate = body.service_date ?? String(existing.service_date).slice(0, 10)
 
+  let areaBranchIds: string[] | null = null
+  if (['wedding', 'funeral'].includes(String(programme)) && existing.branch) {
+    try {
+      const branchRow = await directusFetch<{
+        data: { area?: string | null } | null
+      }>(event, `/items/branches/${encodeURIComponent(existing.branch)}`, {
+        accessToken: token,
+        query: { fields: 'area' },
+      })
+      const areaId = branchRow.data?.area ? String(branchRow.data.area) : ''
+      if (areaId) {
+        const rows = await directusFetch<{
+          data: Array<{ id: string; status?: string | null }>
+        }>(event, '/items/branches', {
+          accessToken: token,
+          query: {
+            filter: { area: { _eq: areaId } },
+            fields: 'id,status',
+            limit: -1,
+          },
+        })
+        const ids = (rows.data ?? [])
+          .filter((row) => !row.status || String(row.status) === 'active')
+          .map((row) => String(row.id))
+        areaBranchIds = ids.length > 0 ? ids : null
+      }
+    } catch {
+      areaBranchIds = null
+    }
+  }
   async function loadScopedPerson(
     personId: string | null,
     strict: boolean,
   ): Promise<PersonRow | null> {
     if (!personId) return null
     try {
+      if (areaBranchIds) {
+        const res = await directusFetch<{ data: PersonRow | null }>(
+          event,
+          `/items/people/${encodeURIComponent(personId)}`,
+          { accessToken: token, query: { fields: PERSON_FIELDS } },
+        )
+        const row = res.data
+        if (!row) {
+          throw createError({
+            statusCode: 404,
+            statusMessage: 'That person was not found',
+            data: { code: 'not_found' },
+          })
+        }
+        if (row.branch && !areaBranchIds.includes(String(row.branch))) {
+          throw createError({
+            statusCode: 422,
+            statusMessage:
+              'A linked person must belong to the selected branch or its area',
+            data: { code: 'special_person_branch_mismatch' },
+          })
+        }
+        return row
+      }
       return await findScopedItem<PersonRow>(event, scope, 'people', personId, {
         fields: PERSON_FIELDS,
       })

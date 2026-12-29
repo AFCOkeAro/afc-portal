@@ -399,12 +399,20 @@ interface ChildDedicationEntry {
   children: Array<{ name: string; gender: 'male' | 'female' }>
 }
 const branchMembers = ref<Array<{ id: string; name: string }>>([])
+const areaMembers = ref<Array<{ id: string; name: string }>>([])
 const memberOptions = computed(() =>
   branchMembers.value.map((m: { id: string; name: string }) => ({
     label: m.name,
     value: m.id,
   })),
 )
+const areaMemberOptions = computed(() => {
+  const source = areaMembers.value.length > 0 ? areaMembers.value : branchMembers.value
+  return source.map((m: { id: string; name: string }) => ({
+    label: m.name,
+    value: m.id,
+  }))
+})
 const childDedications = ref<ChildDedicationEntry[]>([])
 function emptyChildDedication(): ChildDedicationEntry {
   return {
@@ -1605,6 +1613,7 @@ async function refreshCataloguesAndLoad(): Promise<void> {
         prayerRoomTimes?: string[]
         isConferenceCentreBranch?: boolean
         members?: Array<{ id: string; name: string }>
+        areaMembers?: Array<{ id: string; name: string }>
       }
     }>('/api/attendance/sheets/catalogues', {
       query: { branch: branchId.value },
@@ -1612,6 +1621,10 @@ async function refreshCataloguesAndLoad(): Promise<void> {
     ssClasses.value = cat.data?.ssClasses ?? []
     bibleStudyCentres.value = dedupeBibleCentres(cat.data?.bibleStudyCentres ?? [])
     branchMembers.value = cat.data?.members ?? []
+    areaMembers.value =
+      cat.data?.areaMembers && cat.data.areaMembers.length > 0
+        ? cat.data.areaMembers
+        : branchMembers.value
     if (
       Array.isArray(cat.data?.prayerRoomTimes) &&
       cat.data.prayerRoomTimes.length >= 2
@@ -2417,7 +2430,7 @@ watch(
               <USelect
                 v-if="!specialPrimaryNotMember"
                 v-model="specialPrimaryPerson"
-                :items="memberOptions"
+                :items="areaMemberOptions"
                 placeholder="Select from People"
                 class="w-full"
                 aria-label="Primary person"
@@ -2449,7 +2462,7 @@ watch(
               <USelect
                 v-if="!specialSecondaryNotMember"
                 v-model="specialSecondaryPerson"
-                :items="memberOptions"
+                :items="areaMemberOptions"
                 placeholder="Select from People"
                 class="w-full"
                 aria-label="Secondary person"

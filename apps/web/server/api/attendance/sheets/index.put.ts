@@ -200,18 +200,45 @@ export default defineEventHandler(async (event) => {
     const branchRow = await weeklyFetch<{
       data: Array<{
         zone: string | null
+        area?: string | null
         prayer_room_time_1?: string | null
         prayer_room_time_2?: string | null
       }>
     }>(event, token, `/items/branches/${form.branch}`, {
-      query: { fields: 'zone,prayer_room_time_1,prayer_room_time_2' },
+      query: { fields: 'zone,area,prayer_room_time_1,prayer_room_time_2' },
     }).catch(() => ({
       data: [] as Array<{
         zone: string | null
+        area?: string | null
         prayer_room_time_1?: string | null
         prayer_room_time_2?: string | null
       }>,
     }))
+    let allowedSpecialBranchIds = [form.branch]
+    const branchAreaId = branchRow.data[0]?.area ? String(branchRow.data[0].area) : ''
+    if (
+      form.kind === 'special' &&
+      ['wedding', 'funeral'].includes(String(form.special_program ?? '')) &&
+      branchAreaId
+    ) {
+      try {
+        const areaBranches = await weeklyFetch<{
+          data: Array<{ id: string | number; status?: string | null }>
+        }>(event, token, '/items/branches', {
+          query: {
+            filter: { area: { _eq: branchAreaId } },
+            fields: 'id,status',
+            limit: -1,
+          },
+        })
+        const ids = (areaBranches.data ?? [])
+          .filter((row) => !row.status || String(row.status) === 'active')
+          .map((row) => String(row.id))
+        if (ids.length > 0) allowedSpecialBranchIds = ids
+      } catch {
+        // Branch-only fallback if area branches cannot be read.
+      }
+    }
     if (!sheetZone) sheetZone = branchRow.data[0]?.zone ?? null
     if (branchRow.data[0]) {
       prayerRoomTimes = resolvePrayerRoomTimes(
@@ -389,7 +416,7 @@ export default defineEventHandler(async (event) => {
           createHousehold: form.create_household === true,
           householdName: form.household_name ?? null,
           markDeceased: form.mark_deceased === true,
-          allowedBranchId: form.branch,
+          allowedBranchIds: allowedSpecialBranchIds,
         },
       )
       sheetBody.primary_person = nextPrimaryPerson
