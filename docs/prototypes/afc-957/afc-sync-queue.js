@@ -446,6 +446,22 @@
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
+  function createElement(doc, tag, className, text) {
+    const node = doc.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function statusChipElement(doc, status) {
+    let kind = 'warn';
+    let label = 'Queued';
+    if (status === 'failed') { kind = 'danger'; label = 'Failed'; }
+    else if (status === 'retrying') { kind = 'info'; label = 'Retrying'; }
+    else if (status === 'sent') { kind = 'success'; label = 'Sent'; }
+    return createElement(doc, 'span', `afc-badge afc-badge--${kind}`, label);
+  }
+
   /* Queue panel renderer. Framework-free so static portal pages can use it.
      Container keeps aria-live polite; the offline banner owns role="status". */
   function renderQueuePanel(container, outbox, opts) {
@@ -456,44 +472,72 @@
     const countLabel = pending === 0
       ? 'Queue is empty — everything has synced.'
       : COPY.pendingCount(pending);
+    const doc = container.ownerDocument || document;
+    const fragment = doc.createDocumentFragment();
 
-    let html = '';
-    html += '<div class="afc-sync-queue__head">';
-    html += `<p class="afc-label afc-label--muted">Sync queue</p>`;
-    html += `<p class="afc-meta"><span class="afc-num" data-queue-count>${pending}</span> · ${escapeHtml(countLabel)}</p>`;
-    html += `<button type="button" class="afc-btn afc-btn--secondary afc-sync-queue__retry" data-retry-now ${pending === 0 ? 'disabled' : ''}>${escapeHtml(COPY.retryNow)}</button>`;
-    html += '</div>';
+    const head = createElement(doc, 'div', 'afc-sync-queue__head');
+    head.append(createElement(doc, 'p', 'afc-label afc-label--muted', 'Sync queue'));
+
+    const meta = createElement(doc, 'p', 'afc-meta');
+    const count = createElement(doc, 'span', 'afc-num', pending);
+    count.setAttribute('data-queue-count', '');
+    meta.append(count, doc.createTextNode(` · ${countLabel}`));
+    head.append(meta);
+
+    const retryNowBtn = createElement(doc, 'button', 'afc-btn afc-btn--secondary afc-sync-queue__retry', COPY.retryNow);
+    retryNowBtn.type = 'button';
+    retryNowBtn.setAttribute('data-retry-now', '');
+    retryNowBtn.disabled = pending === 0;
+    head.append(retryNowBtn);
+    fragment.append(head);
 
     if (pending === 0) {
-      html += '<p class="afc-meta afc-sync-queue__empty">Nothing waiting. New entries appear here when you work offline.</p>';
+      fragment.append(createElement(
+        doc,
+        'p',
+        'afc-meta afc-sync-queue__empty',
+        'Nothing waiting. New entries appear here when you work offline.',
+      ));
     } else {
-      html += '<ul class="afc-sync-queue__list">';
+      const list = createElement(doc, 'ul', 'afc-sync-queue__list');
       snap.forEach((it) => {
-        html += '<li class="afc-card afc-sync-queue__row" data-queue-id="' + escapeHtml(it.id) + '">';
-        html += '<div class="afc-sync-queue__rowmain">';
-        html += `<p class="afc-sync-queue__label">${escapeHtml(it.label)}</p>`;
-        html += `<p class="afc-meta">Queued <span class="afc-num">${escapeHtml(it.queuedAt)}</span> · <span class="afc-sync-queue__optimistic">${escapeHtml(COPY.queuedOptimistic)}</span></p>`;
-        if (it.lastError) {
-          html += `<p class="afc-field__error" role="alert">${escapeHtml(it.lastError)}</p>`;
-        }
-        html += '</div>';
-        html += '<div class="afc-sync-queue__rowside">';
-        html += statusChip(it.status);
-        html += `<button type="button" class="afc-btn afc-btn--ghost afc-sync-queue__retry" data-retry-item="${escapeHtml(it.id)}">Retry</button>`;
-        html += '</div>';
-        html += '</li>';
-      });
-      html += '</ul>';
-    }
-    container.innerHTML = html;
+        const row = createElement(doc, 'li', 'afc-card afc-sync-queue__row');
+        row.setAttribute('data-queue-id', String(it.id));
 
-    const retryNowBtn = container.querySelector('[data-retry-now]');
-    if (retryNowBtn) {
-      retryNowBtn.addEventListener('click', () => {
-        if (typeof o.onRetryNow === 'function') o.onRetryNow();
-        else outbox.retryNow().catch(() => {});
+        const main = createElement(doc, 'div', 'afc-sync-queue__rowmain');
+        main.append(createElement(doc, 'p', 'afc-sync-queue__label', it.label));
+
+        const rowMeta = createElement(doc, 'p', 'afc-meta');
+        rowMeta.append(doc.createTextNode('Queued '));
+        rowMeta.append(createElement(doc, 'span', 'afc-num', it.queuedAt));
+        rowMeta.append(doc.createTextNode(' · '));
+        rowMeta.append(createElement(doc, 'span', 'afc-sync-queue__optimistic', COPY.queuedOptimistic));
+        main.append(rowMeta);
+
+        if (it.lastError) {
+          const error = createElement(doc, 'p', 'afc-field__error', it.lastError);
+          error.setAttribute('role', 'alert');
+          main.append(error);
+        }
+
+        const side = createElement(doc, 'div', 'afc-sync-queue__rowside');
+        side.append(statusChipElement(doc, it.status));
+        const retryItemBtn = createElement(doc, 'button', 'afc-btn afc-btn--ghost afc-sync-queue__retry', 'Retry');
+        retryItemBtn.type = 'button';
+        retryItemBtn.setAttribute('data-retry-item', String(it.id));
+        side.append(retryItemBtn);
+
+        row.append(main, side);
+        list.append(row);
       });
+      fragment.append(list);
     }
+    container.replaceChildren(fragment);
+
+    retryNowBtn.addEventListener('click', () => {
+      if (typeof o.onRetryNow === 'function') o.onRetryNow();
+      else outbox.retryNow().catch(() => {});
+    });
     container.querySelectorAll('[data-retry-item]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.getAttribute('data-retry-item');

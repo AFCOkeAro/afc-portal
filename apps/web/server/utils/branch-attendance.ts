@@ -19,7 +19,7 @@ import { directusAdminToken } from './directus-admin'
  */
 
 /** No 0/O/1/I: the code is read from a WhatsApp message and typed on a tablet. */
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // skylos: ignore[SKY-S101] human-readable code alphabet, not a secret
 export const KIOSK_CODE_LENGTH = 10
 
 export function normalizeKioskCode(value: unknown): string {

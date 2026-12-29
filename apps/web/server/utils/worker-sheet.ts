@@ -14,7 +14,7 @@
  * (people-table match only). Never throws.
  */
 
-export const WORKER_SHEET_DOC_ID = '1UQBoU8ZhhC0_AA2qVDjp82uf2XNisAEQ'
+export const WORKER_SHEET_DOC_ID = '1UQBoU8ZhhC0_AA2qVDjp82uf2XNisAEQ' // skylos: ignore[SKY-S101] public link-shared Google Sheet document ID, not a secret
 export const WORKER_SHEET_GID = '1935558737'
 const WORKER_SHEET_TTL_MS = 10 * 60 * 1000
 
