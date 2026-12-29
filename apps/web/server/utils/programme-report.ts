@@ -1,5 +1,9 @@
 import type { H3Event } from 'h3'
-import { attendanceSpecialProgramLabel, ATTENDANCE_SPECIAL_PROGRAMS } from '@afc/shared'
+import {
+  ATTENDANCE_COST_BREAKDOWN_KEYS,
+  attendanceSpecialProgramLabel,
+  ATTENDANCE_SPECIAL_PROGRAMS,
+} from '@afc/shared'
 import {
   branchNames,
   getPortalScope,
@@ -25,9 +29,11 @@ export interface ProgrammeReportRow {
   branch_name: string | null
   zone: string | null
   programme: string
+  special_program: string
   programme_label: string
   title: string | null
   source: string | null
+  zone_name: string | null
   services_count: number
   total_attendance: number
   male: number
@@ -35,6 +41,10 @@ export interface ProgrammeReportRow {
   children: number
   newcomers: number
   blessings_total: number
+  cost_breakdown: Record<string, number>
+  total_cost: number
+  attendance_breakdown: Record<string, number>
+  approval_status: string
   updated_at: string | null
 }
 
@@ -46,6 +56,7 @@ export interface ProgrammeReport {
     zone: string | null
     area: string | null
     program: string
+    search: string
   }
   rows: ProgrammeReportRow[]
   meta: {
@@ -60,12 +71,14 @@ export interface ProgrammeReport {
       children: number
       newcomers: number
       blessings_total: number
+      total_cost: number
     }
     by_programme: Array<{
       programme: string
       label: string
       count: number
       total_attendance: number
+      total_cost: number
     }>
   }
 }
@@ -131,6 +144,7 @@ export async function buildProgrammeReport(
   const branch = readString(rawQuery.branch)
   const zone = readString(rawQuery.zone)
   const area = readString(rawQuery.area)
+  const search = (readString(rawQuery.search) ?? '').toLowerCase().slice(0, 120)
 
   if (branch && !scope.isArea && !scope.branchIds.includes(branch)) {
     throw createError({
@@ -183,6 +197,9 @@ export async function buildProgrammeReport(
         'special_program',
         'special_note',
         'source',
+        'cost_breakdown',
+        'total_cost',
+        'approval_status',
         'salvation',
         'sanctification',
         'baptism_holy_ghost',
@@ -196,10 +213,7 @@ export async function buildProgrammeReport(
     },
   )
 
-  const sheetRows = sheets.data.filter((row) => {
-    if (programRaw === 'all') return true
-    return String(row.special_program ?? 'other') === programRaw
-  })
+  const sheetRows = sheets.data
   const ids = sheetRows.map((row) => String(row.id))
   const sessionsBySheet = new Map<
     string,
@@ -214,7 +228,12 @@ export async function buildProgrammeReport(
   >()
   const countsBySheet = new Map<
     string,
-    { male: number; female: number; newcomers: number }
+    {
+      male: number
+      female: number
+      newcomers: number
+      categories: Record<string, number>
+    }
   >()
   if (ids.length > 0) {
     const sessions = await listItems<Record<string, unknown>>(
@@ -285,10 +304,12 @@ export async function buildProgrammeReport(
           male: 0,
           female: 0,
           newcomers: 0,
+          categories: {},
         }
         const value = asNumber(count.count)
         const category = String(count.category ?? '')
         const sex = String(count.sex ?? '')
+        current.categories[category] = (current.categories[category] ?? 0) + value
         if (category === 'newcomers') current.newcomers += value
         else if (sex === 'male') current.male += value
         else if (sex === 'female') current.female += value
@@ -297,6 +318,12 @@ export async function buildProgrammeReport(
     }
   }
   const names = await branchNames(event, scope).catch(() => new Map<string, string>())
+  const zoneNames = await listItems<{ id: string; name: string }>(event, scope, 'zones', {
+    fields: ['id', 'name'],
+    limit: -1,
+  })
+    .then((res) => new Map(res.data.map((zoneRow) => [String(zoneRow.id), zoneRow.name])))
+    .catch(() => new Map<string, string>())
 
   const allRows: ProgrammeReportRow[] = sheetRows.map((row) => {
     const id = String(row.id)
@@ -318,7 +345,12 @@ export async function buildProgrammeReport(
       (sum, session) => sum + asNumber(session.headcount_children),
       0,
     )
-    const counts = countsBySheet.get(id) ?? { male: 0, female: 0, newcomers: 0 }
+    const counts = countsBySheet.get(id) ?? {
+      male: 0,
+      female: 0,
+      newcomers: 0,
+      categories: {},
+    }
     const blessingsTotal =
       asNumber(row.salvation) +
       asNumber(row.sanctification) +
@@ -328,13 +360,44 @@ export async function buildProgrammeReport(
       asNumber(row.other_count)
     const programme = String(row.special_program ?? 'other')
     const branchId = row.branch ? String(row.branch) : null
+    const rawBreakdown =
+      row.cost_breakdown && typeof row.cost_breakdown === 'object'
+        ? (row.cost_breakdown as Record<string, unknown>)
+        : {}
+    const costBreakdown: Record<string, number> = Object.fromEntries(
+      ATTENDANCE_COST_BREAKDOWN_KEYS.map((key) => [key, asNumber(rawBreakdown[key])]),
+    )
+    const breakdownSum = ATTENDANCE_COST_BREAKDOWN_KEYS.reduce(
+      (sum, key) => sum + costBreakdown[key]!,
+      0,
+    )
+    const storedTotal = asNumber(row.total_cost)
+    const totalCost = storedTotal > 0 ? storedTotal : breakdownSum
+    const attendanceBreakdown: Record<string, number> = {
+      teachers_secretaries: counts.categories.teachers_secretaries ?? 0,
+      adults: counts.categories.adults ?? counts.categories.adult ?? 0,
+      youth: counts.categories.youth ?? 0,
+      teens: counts.categories.teens ?? 0,
+      children: counts.categories.children ?? 0,
+      visitors: counts.categories.visitors ?? 0,
+    }
+    if (
+      Object.values(attendanceBreakdown).every((value) => value === 0) &&
+      (sessionTotal > 0 || counts.male + counts.female > 0)
+    ) {
+      attendanceBreakdown.adults = sessionMale || counts.male
+      attendanceBreakdown.children = sessionChildren
+      attendanceBreakdown.youth = sessionFemale || counts.female
+    }
     return {
       id,
       service_date: String(row.service_date ?? ''),
       branch: branchId,
       branch_name: branchId ? (names.get(branchId) ?? null) : null,
       zone: row.zone ? String(row.zone) : null,
+      zone_name: row.zone ? (zoneNames.get(String(row.zone)) ?? null) : null,
       programme,
+      special_program: programme,
       programme_label: attendanceSpecialProgramLabel(programme),
       title: row.special_note ? String(row.special_note) : null,
       source: row.source ? String(row.source) : null,
@@ -342,27 +405,59 @@ export async function buildProgrammeReport(
       total_attendance: sessionTotal > 0 ? sessionTotal : counts.male + counts.female,
       male: sessionMale > 0 ? sessionMale : counts.male,
       female: sessionFemale > 0 ? sessionFemale : counts.female,
-      children: sessionChildren,
+      children: sessionChildren || attendanceBreakdown.children || 0,
       newcomers: counts.newcomers,
       blessings_total: blessingsTotal,
+      cost_breakdown: costBreakdown,
+      total_cost: totalCost,
+      attendance_breakdown: attendanceBreakdown,
+      approval_status: String(row.approval_status ?? 'approved'),
       updated_at: row.updated_at ? String(row.updated_at) : null,
     }
   })
 
+  const searchRows = search
+    ? allRows.filter((row) =>
+        [
+          row.branch_name,
+          row.zone_name,
+          row.programme_label,
+          row.title,
+          row.source,
+          row.service_date,
+        ]
+          .filter(Boolean)
+          .some((value) => String(value).toLowerCase().includes(search)),
+      )
+    : allRows
+  const visibleRows =
+    programRaw === 'all'
+      ? searchRows
+      : searchRows.filter((row) => row.programme === programRaw)
+
   const totals = {
-    programmes: allRows.length,
-    total_attendance: allRows.reduce((sum, row) => sum + row.total_attendance, 0),
-    male: allRows.reduce((sum, row) => sum + row.male, 0),
-    female: allRows.reduce((sum, row) => sum + row.female, 0),
-    children: allRows.reduce((sum, row) => sum + row.children, 0),
-    newcomers: allRows.reduce((sum, row) => sum + row.newcomers, 0),
-    blessings_total: allRows.reduce((sum, row) => sum + row.blessings_total, 0),
+    programmes: visibleRows.length,
+    total_attendance: visibleRows.reduce((sum, row) => sum + row.total_attendance, 0),
+    male: visibleRows.reduce((sum, row) => sum + row.male, 0),
+    female: visibleRows.reduce((sum, row) => sum + row.female, 0),
+    children: visibleRows.reduce((sum, row) => sum + row.children, 0),
+    newcomers: visibleRows.reduce((sum, row) => sum + row.newcomers, 0),
+    blessings_total: visibleRows.reduce((sum, row) => sum + row.blessings_total, 0),
+    total_cost: visibleRows.reduce((sum, row) => sum + row.total_cost, 0),
   }
-  const programmeMap = new Map<string, { count: number; total_attendance: number }>()
-  for (const row of allRows) {
-    const current = programmeMap.get(row.programme) ?? { count: 0, total_attendance: 0 }
+  const programmeMap = new Map<
+    string,
+    { count: number; total_attendance: number; total_cost: number }
+  >()
+  for (const row of searchRows) {
+    const current = programmeMap.get(row.programme) ?? {
+      count: 0,
+      total_attendance: 0,
+      total_cost: 0,
+    }
     current.count += 1
     current.total_attendance += row.total_attendance
+    current.total_cost += row.total_cost
     programmeMap.set(row.programme, current)
   }
   const byProgramme = [...programmeMap.entries()]
@@ -371,9 +466,12 @@ export async function buildProgrammeReport(
       label: attendanceSpecialProgramLabel(programme),
       count: value.count,
       total_attendance: value.total_attendance,
+      total_cost: value.total_cost,
     }))
     .sort((a, b) => b.count - a.count || b.total_attendance - a.total_attendance)
-  const rows = options.all ? allRows : allRows.slice((page - 1) * limit, page * limit)
+  const rows = options.all
+    ? visibleRows
+    : visibleRows.slice((page - 1) * limit, page * limit)
 
   return {
     filters: {
@@ -383,10 +481,11 @@ export async function buildProgrammeReport(
       zone,
       area,
       program: programRaw,
+      search,
     },
     rows,
     meta: {
-      total: allRows.length,
+      total: visibleRows.length,
       page,
       limit,
       totals,

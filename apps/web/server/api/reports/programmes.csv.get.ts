@@ -1,3 +1,4 @@
+import { ATTENDANCE_COST_BREAKDOWN_KEYS } from '@afc/shared'
 import { csvResponse } from '../../utils/portal'
 import { buildProgrammeReport } from '../../utils/programme-report'
 
@@ -8,6 +9,7 @@ export default defineEventHandler(async (event) => {
     [
       'date',
       'branch',
+      'zone',
       'programme',
       'title',
       'services',
@@ -17,10 +19,19 @@ export default defineEventHandler(async (event) => {
       'children',
       'newcomers',
       'blessings',
+      'total_cost',
+      'transport',
+      'accommodation',
+      'feeding',
+      'venue',
+      'materials',
+      'honorarium',
+      'other_cost',
     ],
     ...report.rows.map((row) => [
       row.service_date,
       row.branch_name ?? '',
+      row.zone_name ?? '',
       row.programme_label,
       row.title ?? '',
       String(row.services_count),
@@ -30,6 +41,10 @@ export default defineEventHandler(async (event) => {
       String(row.children),
       String(row.newcomers),
       String(row.blessings_total),
+      String(row.total_cost),
+      ...ATTENDANCE_COST_BREAKDOWN_KEYS.map((key) =>
+        String(row.cost_breakdown[key] ?? 0),
+      ),
     ]),
   ]
   return csvResponse(

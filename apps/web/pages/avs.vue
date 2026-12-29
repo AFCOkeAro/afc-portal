@@ -36,6 +36,7 @@ const { personOptions, personPending, onPersonSearch } = usePersonSearch()
 const TABS = [
   { id: 'locations', label: 'Outreach List', icon: 'i-lucide-list-plus' },
   { id: 'secretaries', label: 'Secretaries', icon: 'i-lucide-clipboard-list' },
+  { id: 'weekly', label: 'Weekly Reports', icon: 'i-lucide-clipboard-check' },
   { id: 'quarterly', label: 'Quarterly Report', icon: 'i-lucide-file-text' },
 ] as const
 
@@ -1289,6 +1290,14 @@ watch(secretaryLocationId, (id: string) => {
         </div>
       </UCard>
       <p v-if="assignError !== ''" class="mt-3 text-sm text-red-600">{{ assignError }}</p>
+    </section>
+
+    <section
+      v-else-if="tab === 'weekly'"
+      aria-label="Secretary weekly outreach reports"
+      class="mt-4"
+    >
+      <OutreachWeeklyReports />
     </section>
 
     <section

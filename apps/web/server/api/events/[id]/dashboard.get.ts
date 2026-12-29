@@ -46,6 +46,15 @@ export interface BranchSegment {
   total: number
 }
 
+export interface BranchAttendedRow {
+  teens: BranchSegment
+  youth: BranchSegment
+  adult: BranchSegment
+  children: BranchSegment
+  na: BranchSegment
+  total: number
+}
+
 export interface BranchRegistrationRow {
   branchId: string | null
   branchName: string
@@ -57,6 +66,8 @@ export interface BranchRegistrationRow {
   children: BranchSegment
   na: BranchSegment
   total: number
+  /** Attended registrations by the same age/sex segments (Dec 2026). */
+  attended: BranchAttendedRow
 }
 
 function emptySegment(): BranchSegment {
@@ -306,6 +317,14 @@ async function fetchByBranch(
           children: emptySegment(),
           na: emptySegment(),
           total: 0,
+          attended: {
+            teens: emptySegment(),
+            youth: emptySegment(),
+            adult: emptySegment(),
+            children: emptySegment(),
+            na: emptySegment(),
+            total: 0,
+          },
         }
         rows.set(key, row)
       }
@@ -313,13 +332,22 @@ async function fetchByBranch(
     }
     for (const reg of registrations) {
       const row = rowFor(reg.branch ? String(reg.branch) : null)
-      const segment = row[ageBucket(reg.age_group)]
+      const bucket = ageBucket(reg.age_group)
+      const segment = row[bucket]
       const gender = reg.person ? (genderById.get(String(reg.person)) ?? '') : ''
       if (gender === 'male') segment.male += 1
       else if (gender === 'female') segment.female += 1
       else segment.unspecified += 1
       segment.total += 1
       row.total += 1
+      if (String(reg.registration_status ?? '') === 'attended') {
+        const attendedSegment = row.attended[bucket]
+        if (gender === 'male') attendedSegment.male += 1
+        else if (gender === 'female') attendedSegment.female += 1
+        else attendedSegment.unspecified += 1
+        attendedSegment.total += 1
+        row.attended.total += 1
+      }
     }
     return [...rows.values()].sort(
       (a, b) => b.total - a.total || a.branchName.localeCompare(b.branchName),

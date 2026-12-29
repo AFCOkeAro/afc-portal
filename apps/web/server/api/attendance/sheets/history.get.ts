@@ -20,6 +20,9 @@ interface SheetHistoryRow {
   healing?: number | null
   reanointing?: number | null
   other_count?: number | null
+  approval_status?: string | null
+  approval_note?: string | null
+  total_cost?: number | null
 }
 
 /**
@@ -56,7 +59,7 @@ export default defineEventHandler(async (event) => {
         query: {
           filter: { branch: { _eq: branch } },
           fields:
-            'id,kind,service_date,special_program,special_note,source,created_at,updated_at,salvation,sanctification,baptism_holy_ghost,healing,reanointing,other_count',
+            'id,kind,service_date,special_program,special_note,source,created_at,updated_at,salvation,sanctification,baptism_holy_ghost,healing,reanointing,other_count,approval_status,approval_note,total_cost',
           sort: '-service_date,-updated_at',
           limit,
         },
@@ -184,6 +187,9 @@ export default defineEventHandler(async (event) => {
             ? visitorsForDate
             : Math.max(visitorsForDate, legacyNewcomers),
         updated_at: row.updated_at,
+        approval_status: row.approval_status ?? 'approved',
+        approval_note: row.approval_note ?? null,
+        total_cost: Number(row.total_cost ?? 0),
       }
     })
     // Sudden increase/decrease signal: compare each Sunday sheet total with

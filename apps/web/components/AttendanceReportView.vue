@@ -44,8 +44,17 @@ const yearOptions = computed(() => {
   ]
 })
 const compare = ref(false)
+const searchInput = ref('')
+const search = ref('')
 const page = ref(1)
 const limit = 25
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+watch(searchInput, (value: string) => {
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    search.value = value.trim()
+  }, 300)
+})
 
 function applyYear(value: string): void {
   year.value = value
@@ -61,6 +70,7 @@ const query = computed(() => ({
   period: period.value,
   ...(sessionType.value !== 'all' ? { session_type: sessionType.value } : {}),
   ...(specialProgram.value !== 'all' ? { special_program: specialProgram.value } : {}),
+  ...(search.value ? { search: search.value } : {}),
   ...(period.value === 'custom'
     ? { date_from: dateFrom.value, date_to: dateTo.value }
     : { date_to: dateTo.value }),
@@ -73,7 +83,17 @@ const query = computed(() => ({
 }))
 
 watch(
-  [groupBy, sessionType, specialProgram, period, dateFrom, dateTo, pageScope, compare],
+  [
+    groupBy,
+    sessionType,
+    specialProgram,
+    period,
+    dateFrom,
+    dateTo,
+    pageScope,
+    compare,
+    search,
+  ],
   () => {
     page.value = 1
   },
@@ -126,6 +146,24 @@ const groupOptions = [
 const totalPages = computed(() =>
   Math.max(1, Math.ceil((data.value?.meta.total ?? 0) / limit)),
 )
+const summaryTotals = computed(() => {
+  const rows = data.value?.summaries ?? []
+  return {
+    branches: rows.length,
+    sessions: rows.reduce((sum, row) => sum + row.sessions, 0),
+    male: rows.reduce((sum, row) => sum + row.male, 0),
+    female: rows.reduce((sum, row) => sum + row.female, 0),
+    total: rows.reduce((sum, row) => sum + row.total, 0),
+    average: rows.reduce((sum, row) => sum + row.average, 0),
+  }
+})
+function weeklyPrintUrl(): string {
+  const params = new URLSearchParams()
+  if (pageScope.value.branch) params.set('branch', pageScope.value.branch)
+  params.set('from', dateFrom.value)
+  params.set('to', dateTo.value)
+  return `/attendance/weekly/print?${params.toString()}`
+}
 
 /** Average attendance = total headcount ÷ frequency, whole number. */
 const averageAttendance = computed((): string => {
@@ -230,9 +268,30 @@ function groupLabel(row: AttendanceReport['rows'][number]): string {
         <UFormField label="To">
           <UInput v-model="dateTo" type="date" class="w-full" />
         </UFormField>
+        <UFormField label="Search">
+          <UInput
+            v-model="searchInput"
+            icon="i-lucide-search"
+            placeholder="Branch, zone, service or category…"
+            class="w-full"
+            aria-label="Search attendance report"
+          />
+        </UFormField>
         <UFormField label="Compare with prior year">
           <USwitch v-model="compare" />
         </UFormField>
+      </div>
+      <div class="mt-3 flex flex-wrap justify-end gap-2">
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-printer"
+          label="Print weekly Sunday sheet"
+          :to="weeklyPrintUrl()"
+          target="_blank"
+          rel="noopener"
+        />
       </div>
 
       <UAlert
@@ -290,6 +349,89 @@ function groupLabel(row: AttendanceReport['rows'][number]): string {
             hint="Branch Sundays marked combined"
           />
         </div>
+
+        <UCard class="mt-6">
+          <template #header>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-sm font-semibold">All branches — sum and average</h2>
+                <p class="text-xs text-gray-500">
+                  One row per branch ({{ summaryTotals.branches }} branches) for
+                  {{ data.filters.from }} to {{ data.filters.to }}. Average is total
+                  attendance ÷ recorded
+                  {{ data.filters.period === 'weekly' ? 'weeks' : 'dates' }}.
+                </p>
+              </div>
+              <UBadge color="neutral" variant="subtle">
+                {{ data.filters.period }}
+              </UBadge>
+            </div>
+          </template>
+          <div class="overflow-x-auto">
+            <table
+              class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
+            >
+              <thead>
+                <tr
+                  class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
+                >
+                  <th class="px-3 py-2 font-medium">Branch</th>
+                  <th class="px-3 py-2 font-medium">Zone</th>
+                  <th class="px-3 py-2 text-right font-medium">Recorded dates</th>
+                  <th class="px-3 py-2 text-right font-medium">Male</th>
+                  <th class="px-3 py-2 text-right font-medium">Female</th>
+                  <th class="px-3 py-2 text-right font-medium">Total (sum)</th>
+                  <th class="px-3 py-2 text-right font-medium">Average</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                <tr v-for="row in data.summaries" :key="`summary-${row.branch}`">
+                  <td class="px-3 py-2 font-medium">{{ row.branch_name }}</td>
+                  <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
+                    {{ row.zone_name || '—' }}
+                  </td>
+                  <td class="px-3 py-2 text-right tabular-nums">
+                    {{ formatInt(row.sessions) }}
+                  </td>
+                  <td class="px-3 py-2 text-right tabular-nums">
+                    {{ formatInt(row.male) }}
+                  </td>
+                  <td class="px-3 py-2 text-right tabular-nums">
+                    {{ formatInt(row.female) }}
+                  </td>
+                  <td class="px-3 py-2 text-right font-semibold tabular-nums">
+                    {{ formatInt(row.total) }}
+                  </td>
+                  <td class="px-3 py-2 text-right font-semibold tabular-nums">
+                    {{ formatInt(row.average) }}
+                  </td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr class="border-t border-gray-200 font-semibold dark:border-gray-700">
+                  <td class="px-3 py-2" colspan="2">
+                    Total ({{ summaryTotals.branches }} branches)
+                  </td>
+                  <td class="px-3 py-2 text-right tabular-nums">
+                    {{ formatInt(summaryTotals.sessions) }}
+                  </td>
+                  <td class="px-3 py-2 text-right tabular-nums">
+                    {{ formatInt(summaryTotals.male) }}
+                  </td>
+                  <td class="px-3 py-2 text-right tabular-nums">
+                    {{ formatInt(summaryTotals.female) }}
+                  </td>
+                  <td class="px-3 py-2 text-right tabular-nums">
+                    {{ formatInt(summaryTotals.total) }}
+                  </td>
+                  <td class="px-3 py-2 text-right tabular-nums">
+                    {{ formatInt(summaryTotals.average) }}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </UCard>
 
         <div class="mt-6 flex items-center justify-between">
           <h2 class="text-base font-semibold">Breakdown</h2>
