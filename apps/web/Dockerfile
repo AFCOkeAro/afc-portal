@@ -76,6 +76,14 @@ ENV NODE_ENV=production
 ENV NITRO_HOST=0.0.0.0
 ENV NITRO_PORT=3000
 
+# Attendance report images are rendered to PNG/SVG server-side with resvg.
+# The slim runtime image ships no fonts, which left the report PNGs with table
+# rules only; install a deterministic sans-serif family and fontconfig cache.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends fontconfig fonts-liberation fonts-dejavu-core \
+    && fc-cache -f \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 COPY --from=build /repo/apps/web/.output ./.output

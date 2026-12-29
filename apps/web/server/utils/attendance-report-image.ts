@@ -64,7 +64,7 @@ function tableRowsSvg(
       const weight = row.bold || isHeader ? '700' : '400'
       const fill = row.dim ? '#666666' : '#111111'
       parts.push(
-        `<text x="${tx}" y="${ry + rowHeight / 2 + fontSize * 0.35}" font-family="Arial, Helvetica, sans-serif" font-size="${fontSize}" font-weight="${weight}" fill="${fill}" text-anchor="${anchor}">${esc(row.cells[colIndex] ?? '')}</text>`,
+        `<text x="${tx}" y="${ry + rowHeight / 2 + fontSize * 0.35}" font-family="Liberation Sans, DejaVu Sans, Arial, Helvetica, sans-serif" font-size="${fontSize}" font-weight="${weight}" fill="${fill}" text-anchor="${anchor}">${esc(row.cells[colIndex] ?? '')}</text>`,
       )
       cx += col.width
     })
@@ -96,21 +96,21 @@ function branchSvg(
   let y = 82
   parts.push(`<rect x="0" y="0" width="${width}" height="12" fill="#ffffff"/>`)
   parts.push(
-    `<text x="${width / 2}" y="32" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#111">${esc(`APOSTOLIC FAITH CHURCH, ${branch.branchName.toUpperCase()} — SUNDAY ATTENDANCE AND OTHER RECORDS`)}</text>`,
+    `<text x="${width / 2}" y="32" text-anchor="middle" font-family="Liberation Sans, DejaVu Sans, Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#111">${esc(`APOSTOLIC FAITH CHURCH, ${branch.branchName.toUpperCase()} — SUNDAY ATTENDANCE AND OTHER RECORDS`)}</text>`,
   )
   parts.push(
-    `<text x="${width / 2}" y="60" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#222">${esc(`Sunday ${prettyDate(report.date)} · ${branch.zoneName} Zone · ${branch.areaName}`)}</text>`,
+    `<text x="${width / 2}" y="60" text-anchor="middle" font-family="Liberation Sans, DejaVu Sans, Arial, Helvetica, sans-serif" font-size="15" fill="#222">${esc(`Sunday ${prettyDate(report.date)} · ${branch.zoneName} Zone · ${branch.areaName}`)}</text>`,
   )
   if (!branch.hasSheet) {
     parts.push(
-      `<text x="${width / 2}" y="${y + 28}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#555">No Sunday attendance sheet recorded for this branch.</text>`,
+      `<text x="${width / 2}" y="${y + 28}" text-anchor="middle" font-family="Liberation Sans, DejaVu Sans, Arial, Helvetica, sans-serif" font-size="17" fill="#555">No Sunday attendance sheet recorded for this branch.</text>`,
     )
     return wrapSvg(width, y + 70, parts.join(''))
   }
   const serviceWidths = [400, 240, 240, 300]
   for (const service of branch.services) {
     parts.push(
-      `<text x="${width / 2}" y="${y + 20}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#111">${esc(service.label.toUpperCase())}</text>`,
+      `<text x="${width / 2}" y="${y + 20}" text-anchor="middle" font-family="Liberation Sans, DejaVu Sans, Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#111">${esc(service.label.toUpperCase())}</text>`,
     )
     y += 28
     if (service.preacherName || service.sermonTopic) {
@@ -121,7 +121,7 @@ function branchSvg(
         .filter(Boolean)
         .join(' · ')
       parts.push(
-        `<text x="10" y="${y + 17}" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#333">${esc(details)}</text>`,
+        `<text x="10" y="${y + 17}" font-family="Liberation Sans, DejaVu Sans, Arial, Helvetica, sans-serif" font-size="13" fill="#333">${esc(details)}</text>`,
       )
       y += 24
     }
@@ -133,13 +133,13 @@ function branchSvg(
         .filter(Boolean)
         .join(' · ')
       parts.push(
-        `<text x="10" y="${y + 17}" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#333">${esc(details)}</text>`,
+        `<text x="10" y="${y + 17}" font-family="Liberation Sans, DejaVu Sans, Arial, Helvetica, sans-serif" font-size="13" fill="#333">${esc(details)}</text>`,
       )
       y += 24
     }
     if (!service.held) {
       parts.push(
-        `<text x="10" y="${y + 18}" font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#555">Not held this Sunday.</text>`,
+        `<text x="10" y="${y + 18}" font-family="Liberation Sans, DejaVu Sans, Arial, Helvetica, sans-serif" font-size="14" fill="#555">Not held this Sunday.</text>`,
       )
       y += 30
       continue
@@ -179,12 +179,12 @@ function branchSvg(
   }
   if (branch.bibleStudyServices.length > 0) {
     parts.push(
-      `<text x="${width / 2}" y="${y + 20}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#111">${esc(`BIBLE STUDY — ${prettyDate(report.previousWednesday)}`)}</text>`,
+      `<text x="${width / 2}" y="${y + 20}" text-anchor="middle" font-family="Liberation Sans, DejaVu Sans, Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#111">${esc(`BIBLE STUDY — ${prettyDate(report.previousWednesday)}`)}</text>`,
     )
     y += 28
     for (const svc of branch.bibleStudyServices) {
       parts.push(
-        `<text x="${width / 2}" y="${y + 18}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#111">${esc(svc.label.toUpperCase())}</text>`,
+        `<text x="${width / 2}" y="${y + 18}" text-anchor="middle" font-family="Liberation Sans, DejaVu Sans, Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#111">${esc(svc.label.toUpperCase())}</text>`,
       )
       y += 26
       const rows = [
@@ -217,7 +217,7 @@ function branchSvg(
   }
   // Blessings
   parts.push(
-    `<text x="${width / 2}" y="${y + 20}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#111">RECORD OF BLESSINGS</text>`,
+    `<text x="${width / 2}" y="${y + 20}" text-anchor="middle" font-family="Liberation Sans, DejaVu Sans, Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#111">RECORD OF BLESSINGS</text>`,
   )
   y += 28
   const b = branch.blessingsBreakdown
@@ -341,10 +341,10 @@ function zoneSvg(
   const parts: string[] = []
   const title = `APOSTOLIC FAITH CHURCH, ${zone.zoneName.toUpperCase()} — ZONE SUNDAY ATTENDANCE SUMMARY`
   parts.push(
-    `<text x="${width / 2}" y="32" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#111">${esc(title)}</text>`,
+    `<text x="${width / 2}" y="32" text-anchor="middle" font-family="Liberation Sans, DejaVu Sans, Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#111">${esc(title)}</text>`,
   )
   parts.push(
-    `<text x="${width / 2}" y="60" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#222">${esc(`Sunday ${prettyDate(report.date)} · ${zone.areaName} Area`)}</text>`,
+    `<text x="${width / 2}" y="60" text-anchor="middle" font-family="Liberation Sans, DejaVu Sans, Arial, Helvetica, sans-serif" font-size="15" fill="#222">${esc(`Sunday ${prettyDate(report.date)} · ${zone.areaName} Area`)}</text>`,
   )
   let y = 82
   const cols = summaryColumns(false)
@@ -383,7 +383,7 @@ function zoneSvg(
   parts.push(table.svg)
   y += table.height
   parts.push(
-    `<text x="${width / 2}" y="${y + 24}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#555">${esc(`${zone.recordedCount} of ${zone.branchCount} branches recorded · generated ${new Date().toISOString().slice(0, 10)}`)}</text>`,
+    `<text x="${width / 2}" y="${y + 24}" text-anchor="middle" font-family="Liberation Sans, DejaVu Sans, Arial, Helvetica, sans-serif" font-size="12" fill="#555">${esc(`${zone.recordedCount} of ${zone.branchCount} branches recorded · generated ${new Date().toISOString().slice(0, 10)}`)}</text>`,
   )
   return wrapSvg(width, y + 36, parts.join(''))
 }
@@ -393,10 +393,10 @@ function areaSvg(report: AttendanceSummaryReport, areaName: string): string {
   const parts: string[] = []
   const title = `APOSTOLIC FAITH CHURCH, ${areaName.toUpperCase()} — AREA SUNDAY ATTENDANCE SUMMARY`
   parts.push(
-    `<text x="${width / 2}" y="32" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#111">${esc(title)}</text>`,
+    `<text x="${width / 2}" y="32" text-anchor="middle" font-family="Liberation Sans, DejaVu Sans, Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#111">${esc(title)}</text>`,
   )
   parts.push(
-    `<text x="${width / 2}" y="60" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#222">${esc(`Sunday ${prettyDate(report.date)}`)}</text>`,
+    `<text x="${width / 2}" y="60" text-anchor="middle" font-family="Liberation Sans, DejaVu Sans, Arial, Helvetica, sans-serif" font-size="15" fill="#222">${esc(`Sunday ${prettyDate(report.date)}`)}</text>`,
   )
   let y = 82
   // area has one extra Branch count column compared to zone; zone columns include Branch count first.
@@ -429,7 +429,7 @@ function areaSvg(report: AttendanceSummaryReport, areaName: string): string {
   parts.push(table.svg)
   y += table.height
   parts.push(
-    `<text x="${width / 2}" y="${y + 24}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#555">${esc(`${report.totals.recorded} of ${report.totals.branches} branches recorded · generated ${new Date().toISOString().slice(0, 10)}`)}</text>`,
+    `<text x="${width / 2}" y="${y + 24}" text-anchor="middle" font-family="Liberation Sans, DejaVu Sans, Arial, Helvetica, sans-serif" font-size="12" fill="#555">${esc(`${report.totals.recorded} of ${report.totals.branches} branches recorded · generated ${new Date().toISOString().slice(0, 10)}`)}</text>`,
   )
   return wrapSvg(width, y + 36, parts.join(''))
 }
@@ -457,10 +457,25 @@ export function attendanceAreaSvg(
   return areaSvg(report, areaName ?? report.scopeName)
 }
 
+/** Portrait report page: 1080 x 1920 (the portrait equivalent of 1920 x 1080). */
+export const REPORT_IMAGE_WIDTH = 1080
+export const REPORT_IMAGE_HEIGHT = 1920
+
+function portraitReportSvg(svg: string): string {
+  const match = svg.match(/^\s*<svg[^>]*viewBox="([^"]+)"[^>]*>([\s\S]*)<\/svg>\s*$/)
+  if (!match) return svg
+  const [, viewBox, content] = match
+  const inset = 16
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${REPORT_IMAGE_WIDTH}" height="${REPORT_IMAGE_HEIGHT}" viewBox="0 0 ${REPORT_IMAGE_WIDTH} ${REPORT_IMAGE_HEIGHT}">
+<rect x="0" y="0" width="${REPORT_IMAGE_WIDTH}" height="${REPORT_IMAGE_HEIGHT}" fill="#ffffff"/>
+<svg x="${inset}" y="${inset}" width="${REPORT_IMAGE_WIDTH - inset * 2}" height="${REPORT_IMAGE_HEIGHT - inset * 2}" viewBox="${viewBox}" preserveAspectRatio="xMidYMin meet">${content}</svg>
+</svg>`
+}
+
 export function svgToPng(svg: string): Buffer {
-  const resvg = new Resvg(svg, {
-    fitTo: { mode: 'width', value: 1600 },
-    font: { loadSystemFonts: true, defaultFontFamily: 'Arial' },
+  const resvg = new Resvg(portraitReportSvg(svg), {
+    fitTo: { mode: 'width', value: REPORT_IMAGE_WIDTH },
+    font: { loadSystemFonts: true, defaultFontFamily: 'Liberation Sans' },
   })
   return Buffer.from(resvg.render().asPng())
 }
