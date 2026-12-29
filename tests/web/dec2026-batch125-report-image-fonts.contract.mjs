@@ -21,5 +21,14 @@ describe('batch 125 — attendance report image fonts', () => {
     assert.match(image, /REPORT_IMAGE_HEIGHT = 1920/)
     assert.match(image, /portraitReportSvg/)
     assert.match(image, /preserveAspectRatio="xMidYMin meet"/)
+    assert.match(image, /REPORT_PAGE_WIDTH = 1044/)
+    assert.match(image, /REPORT_PAGE_HEIGHT = 1884/)
+    assert.match(image, /fitBranchBody/)
+    assert.match(image, /numericColumns/)
+    assert.match(image, /body.height \+ 86/)
+    assert.match(
+      image,
+      /if \(svg.includes\(`width="\$\{REPORT_IMAGE_WIDTH\}" height=`\)\) return svg/,
+    )
   })
 })
