@@ -98,7 +98,8 @@ BEGIN
       'department', 'special', 'breakout', 'panel', 'talk', 'q_and_a',
       'workshop', 'worship', 'other', 'article_review', 'interactive',
       'prayer_session', 'keynote', 'movie',
-      'prayer_room', 'bible_study', 'afternoon_sunday_school'
+      'prayer_room', 'bible_study', 'conference_centre', 'meal',
+      'afternoon_sunday_school'
     ]));
 END $$;
 

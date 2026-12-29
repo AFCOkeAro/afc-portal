@@ -52,7 +52,7 @@ ALTER TABLE attendance_sessions
     'department', 'special', 'breakout', 'panel', 'talk', 'q_and_a',
     'workshop', 'worship', 'other', 'article_review', 'interactive',
     'prayer_session', 'keynote', 'movie',
-    'prayer_room', 'bible_study'
+    'prayer_room', 'bible_study', 'conference_centre', 'meal'
   ]));
 
 ALTER TABLE attendance_counts
