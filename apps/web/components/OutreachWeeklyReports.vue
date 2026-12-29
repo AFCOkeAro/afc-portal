@@ -283,6 +283,15 @@ watch([filterLocation, filterWeek], () => {
               size="sm"
               color="neutral"
               variant="outline"
+              icon="i-lucide-external-link"
+              label="Public secretary form"
+              to="/avs-weekly-report"
+              target="_blank"
+            />
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
               icon="i-lucide-refresh-cw"
               label="Refresh"
               :loading="loading"

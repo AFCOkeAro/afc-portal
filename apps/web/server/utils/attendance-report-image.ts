@@ -125,6 +125,18 @@ function branchSvg(
       )
       y += 24
     }
+    if (service.lessonNumber || service.lessonTitle) {
+      const details = [
+        service.lessonNumber ? `Lesson: ${service.lessonNumber}` : '',
+        service.lessonTitle ? `Title: ${service.lessonTitle}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      parts.push(
+        `<text x="10" y="${y + 17}" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#333">${esc(details)}</text>`,
+      )
+      y += 24
+    }
     if (!service.held) {
       parts.push(
         `<text x="10" y="${y + 18}" font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#555">Not held this Sunday.</text>`,

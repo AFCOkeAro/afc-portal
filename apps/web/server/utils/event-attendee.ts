@@ -15,6 +15,7 @@ export interface AttendeeFeedbackQuestion {
   type: string
   options: string[]
   required: boolean
+  allow_note: boolean
 }
 
 export interface AttendeeEventSummary {
@@ -102,6 +103,7 @@ export function normalizeAttendeeQuestions(value: unknown): AttendeeFeedbackQues
         ? question.options.map((option) => String(option))
         : [],
       required: question.required === true,
+      allow_note: question.allow_note === true,
     }))
 }
 

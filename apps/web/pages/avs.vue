@@ -1297,6 +1297,26 @@ watch(secretaryLocationId, (id: string) => {
       aria-label="Secretary weekly outreach reports"
       class="mt-4"
     >
+      <div
+        class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-100"
+      >
+        <div>
+          <p class="font-medium">Public secretary weekly report</p>
+          <p class="text-xs opacity-80">
+            Secretaries can fill this report from a public link without logging in, or
+            from Telegram. Share this link: /avs-weekly-report
+          </p>
+        </div>
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-external-link"
+          label="Open public form"
+          to="/avs-weekly-report"
+          target="_blank"
+        />
+      </div>
       <OutreachWeeklyReports />
     </section>
 

@@ -16,6 +16,7 @@ export const outreachWeeklyReportSchema = z
   .object({
     location: uuidSchema,
     secretary_person: uuidSchema.nullable().optional(),
+    secretary_name: z.string().trim().max(200).nullable().optional(),
     week_start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Week start must be YYYY-MM-DD'),
     visited: z.boolean().default(true),
     nothing_to_report: z.boolean().default(false),

@@ -65,6 +65,7 @@ export interface ProgrammeReport {
     area: string | null
     program: string
     search: string
+    sort?: string
   }
   rows: ProgrammeReportRow[]
   meta: {
@@ -155,6 +156,7 @@ export async function buildProgrammeReport(
   const zone = readString(rawQuery.zone)
   const area = readString(rawQuery.area)
   const search = (readString(rawQuery.search) ?? '').toLowerCase().slice(0, 120)
+  const sortRaw = readString(rawQuery.sort) ?? 'date_desc'
 
   if (branch && !scope.isArea && !scope.branchIds.includes(branch)) {
     throw createError({
@@ -536,6 +538,32 @@ export async function buildProgrammeReport(
     programRaw === 'all'
       ? searchRows
       : searchRows.filter((row) => row.programme === programRaw)
+  const sortedRows = [...visibleRows]
+  const compareText = (a: string | null, b: string | null): number =>
+    String(a ?? '').localeCompare(String(b ?? ''))
+  if (sortRaw === 'date_asc') {
+    sortedRows.sort((a, b) => compareText(a.service_date, b.service_date))
+  } else if (sortRaw === 'date_desc') {
+    sortedRows.sort((a, b) => compareText(b.service_date, a.service_date))
+  } else if (sortRaw === 'branch_asc') {
+    sortedRows.sort((a, b) => compareText(a.branch_name, b.branch_name))
+  } else if (sortRaw === 'branch_desc') {
+    sortedRows.sort((a, b) => compareText(b.branch_name, a.branch_name))
+  } else if (sortRaw === 'programme_asc') {
+    sortedRows.sort((a, b) => compareText(a.programme_label, b.programme_label))
+  } else if (sortRaw === 'total_desc') {
+    sortedRows.sort((a, b) => b.total_attendance - a.total_attendance)
+  } else if (sortRaw === 'total_asc') {
+    sortedRows.sort((a, b) => a.total_attendance - b.total_attendance)
+  } else if (sortRaw === 'cost_desc') {
+    sortedRows.sort((a, b) => b.total_cost - a.total_cost)
+  } else if (sortRaw === 'cost_asc') {
+    sortedRows.sort((a, b) => a.total_cost - b.total_cost)
+  } else if (sortRaw === 'updated_desc') {
+    sortedRows.sort((a, b) => compareText(b.updated_at, a.updated_at))
+  } else if (sortRaw === 'title_asc') {
+    sortedRows.sort((a, b) => compareText(a.title, b.title))
+  }
 
   const totals = {
     programmes: visibleRows.length,
@@ -601,8 +629,8 @@ export async function buildProgrammeReport(
         (programmeOrder.get(a.programme) ?? 99) - (programmeOrder.get(b.programme) ?? 99),
     )
   const rows = options.all
-    ? visibleRows
-    : visibleRows.slice((page - 1) * limit, page * limit)
+    ? sortedRows
+    : sortedRows.slice((page - 1) * limit, page * limit)
 
   return {
     filters: {
@@ -613,6 +641,7 @@ export async function buildProgrammeReport(
       area,
       program: programRaw,
       search,
+      sort: sortRaw,
     },
     rows,
     meta: {

@@ -123,9 +123,13 @@ export default defineEventHandler(async (event) => {
     }
     zone = branchRow.data?.zone ? String(branchRow.data.zone) : null
   }
-  const questionKeys = new Set(
-    questions.map((question) => String(question?.key ?? '')).filter(Boolean),
-  )
+  const questionKeys = new Set<string>()
+  for (const question of questions) {
+    const key = String(question?.key ?? '')
+    if (!key) continue
+    questionKeys.add(key)
+    if (question?.allow_note === true) questionKeys.add(`${key}__note`)
+  }
   const answerFilled = (value: unknown): boolean => {
     if (Array.isArray(value)) return value.some((entry) => String(entry).trim() !== '')
     if (typeof value === 'boolean') return true

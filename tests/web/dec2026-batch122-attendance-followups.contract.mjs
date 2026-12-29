@@ -20,13 +20,11 @@ describe('batch 122 — attendance, feedback and tracking follow-ups', () => {
     assert.match(weekly, /ATTENDANCE_SPECIAL_PROGRAMS\.filter/)
   })
 
-  it('collapses service attendance sections by default', () => {
+  it('keeps service attendance sections fully expanded (batch 124 restored)', () => {
     const weekly = read('apps/web/pages/attendance/weekly/index.vue')
-    assert.match(weekly, /const expandedServices = ref<Record<string, boolean>>\(\{\}\)/)
-    assert.match(weekly, /function isServiceExpanded/)
-    assert.match(weekly, /function toggleService/)
-    assert.match(weekly, /v-if="isServiceExpanded\(service\.service_key\)"/)
-    assert.match(weekly, /Click the arrow to open/)
+    assert.doesNotMatch(weekly, /expandedServices/)
+    assert.doesNotMatch(weekly, /isServiceExpanded/)
+    assert.doesNotMatch(weekly, /Click the arrow to open/)
   })
 
   it('limits people details to wedding/funeral and mirrors baby-dedication parent input', () => {
@@ -127,7 +125,7 @@ describe('batch 122 — attendance, feedback and tracking follow-ups', () => {
     )
     const dashboard = read('apps/web/components/AttendanceSpecialTrackingDashboard.vue')
     assert.match(dashboard, /Special programmes tracking/)
-    assert.match(dashboard, /grouped by programme type/)
+    assert.match(dashboard, /grouped by programme\s+type/)
     assert.match(dashboard, /Branches missing data/)
     assert.match(dashboard, /row\.missing_branches\.join/)
     const page = read('apps/web/pages/attendance/index.vue')

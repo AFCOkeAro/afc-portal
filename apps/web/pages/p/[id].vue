@@ -10,6 +10,8 @@
  * Later phases (recorded on AFC-828, not built here): resources download,
  * feedback form, registration code + QR display, blessings.
  */
+import type { FeedbackQuestion } from '@afc/shared'
+
 definePageMeta({ layout: 'public' })
 
 interface PublicEvent {
@@ -32,13 +34,7 @@ interface PublicEvent {
   }> | null
   event_mode?: string | null
   meeting_link?: string | null
-  feedback_questions?: Array<{
-    key: string
-    label: string
-    type: 'text' | 'textarea' | 'radio' | 'checkbox' | 'stars' | 'branch'
-    options?: string[]
-    required?: boolean
-  }> | null
+  feedback_questions?: FeedbackQuestion[] | null
 }
 
 const route = useRoute()

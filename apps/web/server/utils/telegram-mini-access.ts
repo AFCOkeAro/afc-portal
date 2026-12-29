@@ -134,6 +134,7 @@ export interface TelegramMiniAccess {
   canSubmitAttendance: boolean
   canSubmitYouthReport: boolean
   canSubmitQuarterlyReport: boolean
+  canSubmitAvsWeekly: boolean
   canSubmitFeedback: boolean
   canSubmitSundaySchool: boolean
   canViewCoverage: boolean
@@ -783,6 +784,7 @@ export async function resolveTelegramMiniAccess(
   const canSubmitQuarterlyReport =
     canSection(scope, 'office') &&
     (leaderOffice || can(scope, 'events', 'create') || can(scope, 'events', 'update'))
+  const canSubmitAvsWeekly = true
   const canSubmitFeedback =
     Boolean(recipient.personId || recipient.userId) &&
     canSection(scope, 'events') &&
@@ -871,6 +873,7 @@ export async function resolveTelegramMiniAccess(
     canSubmitAttendance,
     canSubmitYouthReport,
     canSubmitQuarterlyReport,
+    canSubmitAvsWeekly,
     canSubmitFeedback,
     canSubmitSundaySchool,
     canViewCoverage,

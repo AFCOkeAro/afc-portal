@@ -66,6 +66,9 @@ export default defineEventHandler(async (event) => {
       branch,
       zone,
       secretary_person: form.secretary_person ?? null,
+      ...(form.secretary_name !== undefined
+        ? { secretary_name: form.secretary_name?.trim() || null }
+        : {}),
       week_start: weekStart,
       visited: form.visited,
       nothing_to_report: form.nothing_to_report,

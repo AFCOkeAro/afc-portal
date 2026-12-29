@@ -1,4 +1,4 @@
-import type { FeedbackQuestion } from '@afc/shared'
+import { feedbackQuestionTypeHasOptions, type FeedbackQuestion } from '@afc/shared'
 import type { H3Event } from 'h3'
 import { directusAdminToken } from './directus-admin'
 import { can, type PortalScope } from './portal'
@@ -67,7 +67,7 @@ export function normalizeTemplateQuestions(
     }
     keys.add(key)
     if (
-      (question.type === 'radio' || question.type === 'checkbox') &&
+      feedbackQuestionTypeHasOptions(question.type) &&
       !(question.options ?? []).some((option) => option.trim() !== '')
     ) {
       throw createError({
@@ -80,7 +80,7 @@ export function normalizeTemplateQuestions(
       key,
       label: question.label.trim(),
       type: question.type,
-      ...(question.type === 'radio' || question.type === 'checkbox'
+      ...(feedbackQuestionTypeHasOptions(question.type)
         ? {
             options: (question.options ?? [])
               .map((option) => option.trim())
@@ -88,6 +88,7 @@ export function normalizeTemplateQuestions(
           }
         : {}),
       required: question.required === true,
+      allow_note: question.allow_note === true,
     }
   })
 }

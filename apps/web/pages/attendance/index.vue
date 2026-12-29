@@ -342,7 +342,60 @@ const stripItems = computed(() => [
   },
 ])
 
-const rows = computed(() => data.value?.data ?? [])
+const sessionSortKey = ref<string | null>(null)
+const sessionSortDir = ref<'asc' | 'desc'>('asc')
+function toggleSessionSort(key: string): void {
+  if (sessionSortKey.value === key) {
+    sessionSortDir.value = sessionSortDir.value === 'asc' ? 'desc' : 'asc'
+  } else {
+    sessionSortKey.value = key
+    sessionSortDir.value = 'asc'
+  }
+}
+function sessionSortValue(row: AttendanceSessionRow, key: string): string | number {
+  switch (key) {
+    case 'session':
+      return row.session_name ?? ''
+    case 'date':
+      return row.session_date ?? ''
+    case 'branch':
+      return row.branch_name ?? ''
+    case 'program_type':
+      return programTypeLabel(row)
+    case 'men':
+      return Number(row.headcount_men ?? 0)
+    case 'women':
+      return Number(row.headcount_women ?? 0)
+    case 'children':
+      return Number(row.headcount_children ?? 0)
+    case 'total':
+      return Number(row.headcount_total ?? 0)
+    case 'checked_in':
+      return Number(row.records_count ?? 0)
+    case 'newcomers':
+      return Number(row.newcomers_count ?? 0)
+    case 'blessings':
+      return Number(row.blessings_count ?? 0)
+    case 'conference':
+      return (row.conference_centres ?? []).join(', ')
+    case 'bsc':
+      return row.bsc_name ?? ''
+    default:
+      return ''
+  }
+}
+const rows = computed(() => {
+  const list = [...(data.value?.data ?? [])]
+  const key = sessionSortKey.value
+  if (!key) return list
+  const dir = sessionSortDir.value === 'asc' ? 1 : -1
+  return list.sort((a, b) => {
+    const av = sessionSortValue(a, key)
+    const bv = sessionSortValue(b, key)
+    if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * dir
+    return String(av).localeCompare(String(bv)) * dir
+  })
+})
 const aggregates = computed(
   () =>
     (
@@ -593,60 +646,110 @@ function typeLabel(value: string): string {
               <tr
                 class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
               >
-                <th v-if="sessionColumnVisible('session')" class="px-3 py-2 font-medium">
-                  Service
-                </th>
-                <th v-if="sessionColumnVisible('date')" class="px-3 py-2 font-medium">
-                  Date
-                </th>
-                <th v-if="sessionColumnVisible('branch')" class="px-3 py-2 font-medium">
-                  Branch
-                </th>
-                <th
+                <SortableTh
+                  v-if="sessionColumnVisible('session')"
+                  label="Service"
+                  column-key="session"
+                  :sort-key="sessionSortKey"
+                  :sort-dir="sessionSortDir"
+                  @sort="toggleSessionSort"
+                />
+                <SortableTh
+                  v-if="sessionColumnVisible('date')"
+                  label="Date"
+                  column-key="date"
+                  :sort-key="sessionSortKey"
+                  :sort-dir="sessionSortDir"
+                  @sort="toggleSessionSort"
+                />
+                <SortableTh
+                  v-if="sessionColumnVisible('branch')"
+                  label="Branch"
+                  column-key="branch"
+                  :sort-key="sessionSortKey"
+                  :sort-dir="sessionSortDir"
+                  @sort="toggleSessionSort"
+                />
+                <SortableTh
                   v-if="sessionColumnVisible('program_type')"
-                  class="px-3 py-2 font-medium"
-                >
-                  Program type
-                </th>
-                <th v-if="sessionColumnVisible('men')" class="px-3 py-2 font-medium">
-                  Men
-                </th>
-                <th v-if="sessionColumnVisible('women')" class="px-3 py-2 font-medium">
-                  Women
-                </th>
-                <th v-if="sessionColumnVisible('children')" class="px-3 py-2 font-medium">
-                  Children
-                </th>
-                <th v-if="sessionColumnVisible('total')" class="px-3 py-2 font-medium">
-                  Total
-                </th>
-                <th
+                  label="Program type"
+                  column-key="program_type"
+                  :sort-key="sessionSortKey"
+                  :sort-dir="sessionSortDir"
+                  @sort="toggleSessionSort"
+                />
+                <SortableTh
+                  v-if="sessionColumnVisible('men')"
+                  label="Men"
+                  column-key="men"
+                  :sort-key="sessionSortKey"
+                  :sort-dir="sessionSortDir"
+                  @sort="toggleSessionSort"
+                />
+                <SortableTh
+                  v-if="sessionColumnVisible('women')"
+                  label="Women"
+                  column-key="women"
+                  :sort-key="sessionSortKey"
+                  :sort-dir="sessionSortDir"
+                  @sort="toggleSessionSort"
+                />
+                <SortableTh
+                  v-if="sessionColumnVisible('children')"
+                  label="Children"
+                  column-key="children"
+                  :sort-key="sessionSortKey"
+                  :sort-dir="sessionSortDir"
+                  @sort="toggleSessionSort"
+                />
+                <SortableTh
+                  v-if="sessionColumnVisible('total')"
+                  label="Total"
+                  column-key="total"
+                  :sort-key="sessionSortKey"
+                  :sort-dir="sessionSortDir"
+                  @sort="toggleSessionSort"
+                />
+                <SortableTh
                   v-if="sessionColumnVisible('checked_in')"
-                  class="px-3 py-2 font-medium"
-                >
-                  Checked in
-                </th>
-                <th
+                  label="Checked in"
+                  column-key="checked_in"
+                  :sort-key="sessionSortKey"
+                  :sort-dir="sessionSortDir"
+                  @sort="toggleSessionSort"
+                />
+                <SortableTh
                   v-if="sessionColumnVisible('newcomers')"
-                  class="px-3 py-2 font-medium"
-                >
-                  Newcomers
-                </th>
-                <th
+                  label="Newcomers"
+                  column-key="newcomers"
+                  :sort-key="sessionSortKey"
+                  :sort-dir="sessionSortDir"
+                  @sort="toggleSessionSort"
+                />
+                <SortableTh
                   v-if="sessionColumnVisible('blessings')"
-                  class="px-3 py-2 font-medium"
-                >
-                  Blessings
-                </th>
-                <th
+                  label="Blessings"
+                  column-key="blessings"
+                  :sort-key="sessionSortKey"
+                  :sort-dir="sessionSortDir"
+                  @sort="toggleSessionSort"
+                />
+                <SortableTh
                   v-if="sessionColumnVisible('conference')"
-                  class="px-3 py-2 font-medium"
-                >
-                  Conference Centre
-                </th>
-                <th v-if="sessionColumnVisible('bsc')" class="px-3 py-2 font-medium">
-                  Bible Study Centre
-                </th>
+                  label="Conference Centre"
+                  column-key="conference"
+                  :sort-key="sessionSortKey"
+                  :sort-dir="sessionSortDir"
+                  @sort="toggleSessionSort"
+                />
+                <SortableTh
+                  v-if="sessionColumnVisible('bsc')"
+                  label="Bible Study Centre"
+                  column-key="bsc"
+                  :sort-key="sessionSortKey"
+                  :sort-dir="sessionSortDir"
+                  @sort="toggleSessionSort"
+                />
                 <th class="px-3 py-2"><span class="sr-only">Open</span></th>
               </tr>
             </thead>

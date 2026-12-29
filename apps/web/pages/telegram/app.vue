@@ -16,6 +16,7 @@ import {
   lagosTodayKey,
   lastSundayKey,
   lastWednesdayKey,
+  outreachWeekStartKey,
   prayerRoomRowDefs,
   resolvePrayerRoomTimes,
   resolveSundaySchoolAgeBand,
@@ -62,6 +63,7 @@ interface MiniFeedbackQuestion {
   type: string
   options: string[]
   required?: boolean
+  allow_note?: boolean
 }
 interface MiniFeedbackEvent {
   id: string
@@ -83,6 +85,7 @@ interface MiniPermissions {
   canSubmitAttendance: boolean
   canSubmitYouthReport: boolean
   canSubmitQuarterlyReport: boolean
+  canSubmitAvsWeekly: boolean
   canSubmitFeedback: boolean
   canSubmitSundaySchool: boolean
   canViewCoverage: boolean
@@ -270,6 +273,7 @@ type MiniTab =
   | 'sunday_school'
   | 'youth'
   | 'quarterly'
+  | 'avs_weekly'
   | 'feedback'
   | 'coverage'
   | 'newcomers'
@@ -309,6 +313,7 @@ const TILE_LABELS: Record<MiniTab, string> = {
   sunday_school: 'Sunday School',
   youth: 'Youth Report',
   quarterly: 'Quarterly Report',
+  avs_weekly: 'AVS Weekly Report',
   feedback: 'Feedback',
   coverage: 'Coverage',
   newcomers: 'Newcomers',
@@ -1491,6 +1496,21 @@ const quarterlyForm = reactive({
   testimony: '',
   other_notes: '',
 })
+const avsLocations = ref<
+  Array<{ id: string; name: string; branch_name?: string | null }>
+>([])
+const avsLocationsLoading = ref(false)
+const avsLocationsError = ref('')
+const avsLocationsLoaded = ref(false)
+const avsForm = reactive({
+  location: '',
+  week_start: outreachWeekStartKey(new Date()),
+  visited: true,
+  nothing_to_report: false,
+  challenges: '',
+  victories: '',
+  notes: '',
+})
 const feedbackForm = reactive({
   event: '',
   branch: '',
@@ -1795,6 +1815,61 @@ async function submitQuarterlyReport(): Promise<void> {
     await postMini('/api/telegram/mini/quarterly-report', { ...quarterlyForm })
     submitMessage.value = 'Church quarterly report submitted ✓'
     await refreshMini()
+  } catch (cause) {
+    submitError.value = submitErrorText(cause)
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function loadAvsLocations(): Promise<void> {
+  if (avsLocationsLoaded.value || avsLocationsLoading.value) return
+  avsLocationsLoading.value = true
+  avsLocationsError.value = ''
+  try {
+    const payload = await fetchMini<{
+      locations: Array<{ id: string; name: string; branch_name?: string | null }>
+      default_week?: string
+      secretary_name?: string
+    }>('/api/telegram/mini/avs-weekly-report')
+    avsLocations.value = payload.locations ?? []
+    if (payload.default_week && !avsForm.week_start) {
+      avsForm.week_start = payload.default_week
+    }
+    if (!avsForm.location && avsLocations.value[0]) {
+      avsForm.location = avsLocations.value[0].id
+    }
+    avsLocationsLoaded.value = true
+  } catch (cause) {
+    avsLocationsError.value = submitErrorText(cause)
+  } finally {
+    avsLocationsLoading.value = false
+  }
+}
+
+async function submitAvsWeeklyReport(): Promise<void> {
+  submitting.value = true
+  submitMessage.value = ''
+  submitError.value = ''
+  try {
+    if (!avsForm.location) {
+      submitError.value = 'Choose the school / outreach location.'
+      return
+    }
+    await postMini('/api/telegram/mini/avs-weekly-report', {
+      location: avsForm.location,
+      week_start: avsForm.week_start,
+      visited: avsForm.visited,
+      nothing_to_report: avsForm.nothing_to_report,
+      challenges: avsForm.challenges.trim() || null,
+      victories: avsForm.victories.trim() || null,
+      notes: avsForm.notes.trim() || null,
+    })
+    submitMessage.value = 'AVS weekly report submitted ✓'
+    avsForm.challenges = ''
+    avsForm.victories = ''
+    avsForm.notes = ''
+    avsForm.nothing_to_report = false
   } catch (cause) {
     submitError.value = submitErrorText(cause)
   } finally {
@@ -3578,6 +3653,7 @@ watch(activeTab, (tab: MiniTab) => {
   if (tab === 'sunday_school') void loadSundaySchool()
   if (tab === 'coverage') void loadCoverage()
   if (tab === 'newcomers') void loadNewcomers()
+  if (tab === 'avs_weekly') void loadAvsLocations()
   if (tab === 'scanner') void loadBadgeScanner()
   if (tab === 'attendee_updates') startAttendeeUpdatesPolling()
   if (tab === 'attendee_resources') void loadAttendeeResources()
@@ -5314,6 +5390,95 @@ onMounted(async () => {
             </form>
           </template>
 
+          <template v-else-if="activeTab === 'avs_weekly'">
+            <form
+              class="space-y-4 rounded-xl bg-white p-4 dark:bg-gray-900"
+              @submit.prevent="submitAvsWeeklyReport"
+            >
+              <h2 class="text-sm font-semibold">AVS weekly school report</h2>
+              <p class="text-xs text-gray-500">
+                Log the weekly school visitation report for your assigned school.
+              </p>
+              <p v-if="avsLocationsError" class="text-xs text-red-600">
+                {{ avsLocationsError }}
+              </p>
+              <p v-else-if="avsLocationsLoading" class="text-xs text-gray-500">
+                Loading schools…
+              </p>
+              <template v-else>
+                <label class="block text-xs text-gray-500">
+                  School / outreach location
+                  <select v-model="avsForm.location" :class="inputClass" class="mt-1">
+                    <option value="">Choose a school</option>
+                    <option
+                      v-for="location in avsLocations"
+                      :key="location.id"
+                      :value="location.id"
+                    >
+                      {{ location.name
+                      }}{{ location.branch_name ? ` — ${location.branch_name}` : '' }}
+                    </option>
+                  </select>
+                </label>
+                <label class="block text-xs text-gray-500">
+                  Week starting (Monday)
+                  <input
+                    v-model="avsForm.week_start"
+                    type="date"
+                    :class="inputClass"
+                    class="mt-1"
+                  />
+                </label>
+                <div class="grid gap-2 sm:grid-cols-2">
+                  <label class="flex items-center gap-2 text-sm">
+                    <input v-model="avsForm.visited" type="checkbox" class="size-4" />
+                    School visited
+                  </label>
+                  <label class="flex items-center gap-2 text-sm">
+                    <input
+                      v-model="avsForm.nothing_to_report"
+                      type="checkbox"
+                      class="size-4"
+                      :disabled="!avsForm.visited"
+                    />
+                    Visited — nothing to report
+                  </label>
+                </div>
+                <label class="block text-xs text-gray-500">
+                  Challenges
+                  <textarea
+                    v-model="avsForm.challenges"
+                    rows="2"
+                    :class="inputClass"
+                    class="mt-1"
+                    :disabled="avsForm.nothing_to_report || !avsForm.visited"
+                  />
+                </label>
+                <label class="block text-xs text-gray-500">
+                  Victories / testimonies
+                  <textarea
+                    v-model="avsForm.victories"
+                    rows="2"
+                    :class="inputClass"
+                    class="mt-1"
+                    :disabled="avsForm.nothing_to_report || !avsForm.visited"
+                  />
+                </label>
+                <label class="block text-xs text-gray-500">
+                  Additional notes
+                  <input v-model="avsForm.notes" :class="inputClass" class="mt-1" />
+                </label>
+                <button
+                  type="submit"
+                  :disabled="submitting || !avsForm.location"
+                  class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+                >
+                  {{ submitting ? 'Submitting…' : 'Submit AVS weekly report' }}
+                </button>
+              </template>
+            </form>
+          </template>
+
           <template v-else-if="activeTab === 'feedback'">
             <form
               class="space-y-4 rounded-xl bg-white p-4 dark:bg-gray-900"
@@ -5386,6 +5551,62 @@ onMounted(async () => {
                       :class="inputClass"
                       @input="setFeedbackAnswer(question.key, feedbackEventValue($event))"
                     />
+                    <input
+                      v-else-if="question.type === 'number'"
+                      type="number"
+                      :value="String(feedbackForm.answers[question.key] ?? '')"
+                      :class="inputClass"
+                      @input="setFeedbackAnswer(question.key, feedbackEventValue($event))"
+                    />
+                    <input
+                      v-else-if="question.type === 'date'"
+                      type="date"
+                      :value="String(feedbackForm.answers[question.key] ?? '')"
+                      :class="inputClass"
+                      @input="setFeedbackAnswer(question.key, feedbackEventValue($event))"
+                    />
+                    <input
+                      v-else-if="question.type === 'email'"
+                      type="email"
+                      :value="String(feedbackForm.answers[question.key] ?? '')"
+                      :class="inputClass"
+                      placeholder="name@example.com"
+                      @input="setFeedbackAnswer(question.key, feedbackEventValue($event))"
+                    />
+                    <input
+                      v-else-if="question.type === 'phone'"
+                      type="tel"
+                      :value="String(feedbackForm.answers[question.key] ?? '')"
+                      :class="inputClass"
+                      placeholder="Phone number"
+                      @input="setFeedbackAnswer(question.key, feedbackEventValue($event))"
+                    />
+                    <input
+                      v-else-if="question.type === 'url'"
+                      type="url"
+                      :value="String(feedbackForm.answers[question.key] ?? '')"
+                      :class="inputClass"
+                      placeholder="https://"
+                      @input="setFeedbackAnswer(question.key, feedbackEventValue($event))"
+                    />
+                    <select
+                      v-else-if="question.type === 'select'"
+                      :value="String(feedbackForm.answers[question.key] ?? '')"
+                      :class="inputClass"
+                      :aria-label="question.label"
+                      @change="
+                        setFeedbackAnswer(question.key, feedbackEventValue($event))
+                      "
+                    >
+                      <option value="">Choose an option</option>
+                      <option
+                        v-for="option in question.options"
+                        :key="option"
+                        :value="option"
+                      >
+                        {{ option }}
+                      </option>
+                    </select>
                     <div
                       v-else-if="question.type === 'stars'"
                       class="flex items-center gap-1.5"
@@ -5465,6 +5686,23 @@ onMounted(async () => {
                         {{ option }}
                       </button>
                     </div>
+                    <label v-if="question.allow_note" class="block text-xs text-gray-500">
+                      Add a note about your answer (optional)
+                      <textarea
+                        :value="
+                          String(feedbackForm.answers[`${question.key}__note`] ?? '')
+                        "
+                        rows="2"
+                        :class="inputClass"
+                        class="mt-1"
+                        @input="
+                          setFeedbackAnswer(
+                            `${question.key}__note`,
+                            feedbackEventValue($event),
+                          )
+                        "
+                      />
+                    </label>
                   </div>
                 </div>
                 <label class="block text-xs text-gray-500">

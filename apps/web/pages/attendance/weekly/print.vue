@@ -30,6 +30,8 @@ interface PrintService {
   special_note: string | null
   preacher_name?: string | null
   sermon_topic?: string | null
+  lesson_number?: string | null
+  lesson_title?: string | null
   rows: PrintRow[]
 }
 interface PrintSheet {
@@ -503,6 +505,12 @@ function childDedicationsCount(sheet: PrintSheet): number {
         <!-- Sunday School Service -->
         <template v-if="serviceByKey(sheet, 'sunday_school')">
           <h3>SUNDAY SCHOOL SERVICE</h3>
+          <p v-if="serviceByKey(sheet, 'sunday_school')!.lesson_number">
+            Lesson: {{ serviceByKey(sheet, 'sunday_school')!.lesson_number
+            }}<template v-if="serviceByKey(sheet, 'sunday_school')!.lesson_title">
+              — {{ serviceByKey(sheet, 'sunday_school')!.lesson_title }}</template
+            >
+          </p>
           <table>
             <thead>
               <tr>
@@ -580,6 +588,17 @@ function childDedicationsCount(sheet: PrintSheet): number {
         >
           <template v-if="serviceByKey(sheet, key)">
             <h3>{{ serviceByKey(sheet, key)!.session_name?.toUpperCase() }}</h3>
+            <p
+              v-if="
+                ['elementary', 'afternoon_sunday_school'].includes(key) &&
+                serviceByKey(sheet, key)!.lesson_number
+              "
+            >
+              Lesson: {{ serviceByKey(sheet, key)!.lesson_number
+              }}<template v-if="serviceByKey(sheet, key)!.lesson_title">
+                — {{ serviceByKey(sheet, key)!.lesson_title }}</template
+              >
+            </p>
             <p
               v-if="
                 ['devotional_children', 'devotional_adults', 'revival'].includes(key) &&

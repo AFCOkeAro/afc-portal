@@ -150,6 +150,16 @@ const rows = computed(() => data.value?.data ?? [])
 const total = computed(() => data.value?.meta.total ?? 0)
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / limit)))
 
+const visitorColumns: TableColumnDef<VisitorRow>[] = [
+  { key: 'name', label: 'Visitor', value: (r) => name(r) },
+  { key: 'visit_date', label: 'Visit', value: (r) => r.visit_date ?? '' },
+  { key: 'branch', label: 'Branch', value: (r) => r.branch_name ?? '' },
+  { key: 'age_group', label: 'Age group', value: (r) => r.age_group ?? '' },
+  { key: 'follow_up', label: 'Follow-up', value: (r) => r.next_follow_up_date ?? '' },
+  { key: 'status', label: 'Status', value: (r) => r.status ?? '' },
+]
+const { visibleKeys: visitorVisibleKeys, isVisible: visitorColumnVisible } =
+  useColumnVisibility('attendance-newcomers', visitorColumns)
 const sortKey = ref('visit_date')
 const sortDir = ref<'asc' | 'desc'>('desc')
 
@@ -292,7 +302,10 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
             aria-label="Sort visitors"
           />
         </div>
-        <div v-if="eventFilter" class="mt-3">
+        <div class="mt-3 flex justify-end">
+          <ColumnVisibilityMenu v-model="visitorVisibleKeys" :columns="visitorColumns" />
+        </div>
+        <div v-if="eventFilter" class="mt-2">
           <UBadge color="neutral" variant="subtle">
             Event: {{ eventFilter }}
             <UButton
@@ -339,45 +352,51 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
                 class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
               >
                 <SortableTh
+                  v-if="visitorColumnVisible('name')"
                   label="Visitor"
-                  sort-key="name"
-                  :active-key="sortKey"
-                  :direction="sortDir"
+                  column-key="name"
+                  :sort-key="sortKey"
+                  :sort-dir="sortDir"
                   @sort="toggleSort"
                 />
                 <SortableTh
+                  v-if="visitorColumnVisible('visit_date')"
                   label="Visit"
-                  sort-key="visit_date"
-                  :active-key="sortKey"
-                  :direction="sortDir"
+                  column-key="visit_date"
+                  :sort-key="sortKey"
+                  :sort-dir="sortDir"
                   @sort="toggleSort"
                 />
                 <SortableTh
+                  v-if="visitorColumnVisible('branch')"
                   label="Branch"
-                  sort-key="branch"
-                  :active-key="sortKey"
-                  :direction="sortDir"
+                  column-key="branch"
+                  :sort-key="sortKey"
+                  :sort-dir="sortDir"
                   @sort="toggleSort"
                 />
                 <SortableTh
+                  v-if="visitorColumnVisible('age_group')"
                   label="Age group"
-                  sort-key="age_group"
-                  :active-key="sortKey"
-                  :direction="sortDir"
+                  column-key="age_group"
+                  :sort-key="sortKey"
+                  :sort-dir="sortDir"
                   @sort="toggleSort"
                 />
                 <SortableTh
+                  v-if="visitorColumnVisible('follow_up')"
                   label="Follow-up"
-                  sort-key="follow_up"
-                  :active-key="sortKey"
-                  :direction="sortDir"
+                  column-key="follow_up"
+                  :sort-key="sortKey"
+                  :sort-dir="sortDir"
                   @sort="toggleSort"
                 />
                 <SortableTh
+                  v-if="visitorColumnVisible('status')"
                   label="Status"
-                  sort-key="status"
-                  :active-key="sortKey"
-                  :direction="sortDir"
+                  column-key="status"
+                  :sort-key="sortKey"
+                  :sort-dir="sortDir"
                   @sort="toggleSort"
                 />
                 <th class="px-3 py-2"><span class="sr-only">Open</span></th>
@@ -389,7 +408,7 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
                 :key="visitor.id"
                 class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
               >
-                <td class="px-3 py-3">
+                <td v-if="visitorColumnVisible('name')" class="px-3 py-3">
                   <NuxtLink
                     :to="`/visitors/${visitor.id}`"
                     class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
@@ -400,16 +419,28 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
                     {{ visitor.phone || visitor.email || 'No contact' }}
                   </p>
                 </td>
-                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="visitorColumnVisible('visit_date')"
+                  class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                >
                   {{ formatDate(visitor.visit_date) }}
                 </td>
-                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="visitorColumnVisible('branch')"
+                  class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                >
                   {{ visitor.branch_name || '—' }}
                 </td>
-                <td class="px-3 py-3 capitalize text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="visitorColumnVisible('age_group')"
+                  class="px-3 py-3 capitalize text-gray-600 dark:text-gray-300"
+                >
                   {{ visitor.age_group }}
                 </td>
-                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="visitorColumnVisible('follow_up')"
+                  class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                >
                   <p>{{ formatDate(visitor.next_follow_up_date) }}</p>
                   <p class="text-xs text-gray-500 dark:text-gray-400">
                     {{ visitor.follow_up_owner || 'Unassigned' }}
@@ -424,7 +455,7 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
                     Cross-branch visit
                   </UBadge>
                 </td>
-                <td class="px-3 py-3">
+                <td v-if="visitorColumnVisible('status')" class="px-3 py-3">
                   <UBadge
                     :color="statusColor[visitor.status] ?? 'neutral'"
                     variant="subtle"

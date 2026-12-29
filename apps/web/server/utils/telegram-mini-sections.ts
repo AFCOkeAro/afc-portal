@@ -29,6 +29,7 @@ export type MiniTabKey =
   | 'sunday_school'
   | 'youth'
   | 'quarterly'
+  | 'avs_weekly'
   | 'feedback'
   | 'coverage'
   | 'newcomers'
@@ -443,6 +444,22 @@ export const MINI_SECTION_DEFS: readonly MiniSectionDef[] = [
     ],
   },
   {
+    key: 'avs',
+    label: 'AVS & Outreach',
+    description: 'Weekly school visitation reports',
+    icon: 'i-lucide-map',
+    tiles: [
+      {
+        key: 'avs_weekly',
+        label: 'AVS Weekly Report',
+        description: 'Fill the weekly school visitation report',
+        icon: 'i-lucide-clipboard-check',
+        tab: 'avs_weekly',
+        allowed: (access) => access.canSubmitAvsWeekly,
+      },
+    ],
+  },
+  {
     key: 'office',
     label: 'Church Office',
     description: 'Quarterly reports, office returns and office modules',
@@ -748,7 +765,12 @@ export function buildMiniSections(access: TelegramMiniAccess): MiniSection[] {
     // badge scanner registration, and their assigned organiser/department
     // sections. Shared collection grants (e.g. branches:read from Youth
     // Documents) must not conjure staff Office/Worship/Events/People menus.
-    if (memberOnlyAccount && section.key !== 'registration' && section.key !== 'youth')
+    if (
+      memberOnlyAccount &&
+      section.key !== 'registration' &&
+      section.key !== 'youth' &&
+      section.key !== 'avs'
+    )
       continue
     if (
       section.key === 'registration' &&

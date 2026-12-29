@@ -108,9 +108,10 @@ export async function enrichOutreachWeeklyReports(
       location_name: location?.name ?? 'Unknown school',
       location_category: location?.category ?? null,
       branch_name: row.branch ? (branchMap.get(String(row.branch)) ?? null) : null,
-      secretary_name: row.secretary_person
-        ? (personMap.get(String(row.secretary_person)) ?? null)
-        : null,
+      secretary_name:
+        (row.secretary_person
+          ? (personMap.get(String(row.secretary_person)) ?? null)
+          : null) ?? (row.secretary_name ? String(row.secretary_name) : null),
     }
   })
 }
@@ -155,6 +156,7 @@ export default defineEventHandler(async (event) => {
           'branch',
           'zone',
           'secretary_person',
+          'secretary_name',
           'week_start',
           'visited',
           'nothing_to_report',

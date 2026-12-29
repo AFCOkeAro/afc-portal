@@ -17,6 +17,8 @@ export interface AttendanceSummaryService {
   held: boolean
   preacherName: string | null
   sermonTopic: string | null
+  lessonNumber: string | null
+  lessonTitle: string | null
   rows: AttendanceSummaryRow[]
   total: number
 }
@@ -136,6 +138,8 @@ interface RawSession {
   special_note?: string | null
   preacher_name?: string | null
   sermon_topic?: string | null
+  lesson_number?: string | null
+  lesson_title?: string | null
   bsc?: string | null
   headcount_total?: number | null
 }
@@ -356,7 +360,7 @@ export async function loadAttendanceSummaryReport(
               ],
             },
             fields:
-              'id,branch,session_date,sheet_service_key,session_type,session_name,held,is_special,special_note,preacher_name,sermon_topic,bsc,headcount_total',
+              'id,branch,session_date,sheet_service_key,session_type,session_name,held,is_special,special_note,preacher_name,sermon_topic,lesson_number,lesson_title,bsc,headcount_total',
             limit: -1,
           },
         }).catch(() => ({ data: [] as RawSession[] })),
@@ -396,7 +400,7 @@ export async function loadAttendanceSummaryReport(
           query: {
             filter: { sheet_id: { _in: allSheetIds } },
             fields:
-              'id,sheet_id,branch,session_date,sheet_service_key,session_type,session_name,held,is_special,special_note,preacher_name,sermon_topic,bsc,headcount_total',
+              'id,sheet_id,branch,session_date,sheet_service_key,session_type,session_name,held,is_special,special_note,preacher_name,sermon_topic,lesson_number,lesson_title,bsc,headcount_total',
             limit: -1,
           },
         },
@@ -473,6 +477,8 @@ export async function loadAttendanceSummaryReport(
         held: false,
         preacherName: null,
         sermonTopic: null,
+        lessonNumber: null,
+        lessonTitle: null,
         rows: [],
         total: 0,
       }
@@ -507,6 +513,8 @@ export async function loadAttendanceSummaryReport(
       held,
       preacherName: session.preacher_name ?? null,
       sermonTopic: session.sermon_topic ?? null,
+      lessonNumber: session.lesson_number ?? null,
+      lessonTitle: session.lesson_title ?? null,
       rows,
       total,
     }

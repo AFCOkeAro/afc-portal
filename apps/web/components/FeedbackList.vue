@@ -139,10 +139,12 @@ function answerText(value: unknown): string {
   return String(value ?? '')
 }
 function questionLabel(key: string): string {
-  return (
-    questions.value.find((question: FeedbackQuestion) => question.key === key)?.label ??
-    key
-  )
+  const isNote = key.endsWith('__note')
+  const baseKey = isNote ? key.slice(0, -6) : key
+  const label =
+    questions.value.find((question: FeedbackQuestion) => question.key === baseKey)
+      ?.label ?? baseKey
+  return isNote ? `${label} (note)` : label
 }
 
 onMounted(() => {
@@ -183,7 +185,18 @@ onMounted(() => {
 
     <UCard v-if="canManage" class="mb-3">
       <template #header>
-        <h3 class="text-sm font-semibold">Feedback questions</h3>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-sm font-semibold">Feedback questions</h3>
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-layout-template"
+            label="Template manager"
+            to="/events/feedback-templates"
+            target="_blank"
+          />
+        </div>
       </template>
       <p class="text-xs text-gray-500">
         Tap-friendly extra questions on the public form, in order. The form always asks

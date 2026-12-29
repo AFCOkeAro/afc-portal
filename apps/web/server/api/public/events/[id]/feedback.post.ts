@@ -177,14 +177,16 @@ export default defineEventHandler(async (event) => {
       // Unlinked is fine — feedback still counts.
     }
   }
-  const questionKeys = new Set(
-    (Array.isArray(eventRow.feedback_questions)
-      ? (eventRow.feedback_questions as Array<Record<string, unknown>>)
-      : []
-    )
-      .map((q) => String(q?.key ?? ''))
-      .filter(Boolean),
-  )
+  const configuredQuestions = Array.isArray(eventRow.feedback_questions)
+    ? (eventRow.feedback_questions as Array<Record<string, unknown>>)
+    : []
+  const questionKeys = new Set<string>()
+  for (const question of configuredQuestions) {
+    const key = String(question?.key ?? '')
+    if (!key) continue
+    questionKeys.add(key)
+    if (question?.allow_note === true) questionKeys.add(`${key}__note`)
+  }
   const answers: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(form.answers ?? {})) {
     if (questionKeys.has(key)) answers[key] = value

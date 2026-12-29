@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { feedbackQuestionSchema } from '@afc/shared'
+import { feedbackQuestionSchema, feedbackQuestionTypeHasOptions } from '@afc/shared'
 import {
   eventScopeFilter,
   findScopedItem,
@@ -65,7 +65,7 @@ export default defineEventHandler(async (event) => {
     }
     keys.add(question.key)
     if (
-      (question.type === 'radio' || question.type === 'checkbox') &&
+      feedbackQuestionTypeHasOptions(question.type) &&
       !question.options?.some((option) => option.trim() !== '')
     ) {
       throw createError({

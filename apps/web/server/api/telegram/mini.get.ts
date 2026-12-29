@@ -308,6 +308,7 @@ export default defineEventHandler(async (event) => {
           ? question.options.map((option) => String(option))
           : [],
         required: question.required === true,
+        allow_note: question.allow_note === true,
       })),
   }))
   return {

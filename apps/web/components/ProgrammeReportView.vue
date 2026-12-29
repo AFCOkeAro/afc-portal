@@ -50,6 +50,7 @@ interface ProgrammeReportResponse {
     area: string | null
     program: string
     search: string
+    sort?: string
   }
   rows: ProgrammeReportRow[]
   meta: {
@@ -94,6 +95,92 @@ const pageScope = ref({ area: '', zone: '', branch: '' })
 const dateFrom = ref('2024-01-01')
 const dateTo = ref(new Date().toISOString().slice(0, 10))
 const program = ref('all')
+const sort = ref('date_desc')
+const sortOptions = [
+  { label: 'Newest first', value: 'date_desc' },
+  { label: 'Oldest first', value: 'date_asc' },
+  { label: 'Branch A–Z', value: 'branch_asc' },
+  { label: 'Branch Z–A', value: 'branch_desc' },
+  { label: 'Programme type', value: 'programme_asc' },
+  { label: 'Attendance high–low', value: 'total_desc' },
+  { label: 'Attendance low–high', value: 'total_asc' },
+  { label: 'Cost high–low', value: 'cost_desc' },
+  { label: 'Cost low–high', value: 'cost_asc' },
+  { label: 'Title A–Z', value: 'title_asc' },
+  { label: 'Recently updated', value: 'updated_desc' },
+]
+const programmeColumns: TableColumnDef<ProgrammeReportRow>[] = [
+  { key: 'date', label: 'Date', value: (r) => r.service_date },
+  { key: 'branch', label: 'Branch', value: (r) => r.branch_name ?? 'Area-wide' },
+  { key: 'zone', label: 'Zone', value: (r) => r.zone_name ?? '' },
+  { key: 'programme', label: 'Programme', value: (r) => r.programme_label },
+  { key: 'title', label: 'Topic / theme / names', value: (r) => r.title ?? '' },
+  {
+    key: 'people',
+    label: 'People / household',
+    value: (r) =>
+      [
+        r.primary_person_name || r.primary_name,
+        r.secondary_person_name || r.secondary_name,
+        r.linked_household_name,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+  },
+  { key: 'source', label: 'Source', value: (r) => r.source ?? '' },
+  { key: 'services', label: 'Services', value: (r) => r.services_count },
+  { key: 'total', label: 'Total', value: (r) => r.total_attendance },
+  {
+    key: 'teachers_secretaries',
+    label: 'Teachers / Sec.',
+    value: (r) => r.attendance_breakdown.teachers_secretaries ?? 0,
+  },
+  {
+    key: 'adults',
+    label: 'Adult',
+    value: (r) => r.attendance_breakdown.adults ?? 0,
+  },
+  {
+    key: 'youth',
+    label: 'Youth',
+    value: (r) => r.attendance_breakdown.youth ?? 0,
+  },
+  {
+    key: 'teens',
+    label: 'Teens',
+    value: (r) => r.attendance_breakdown.teens ?? 0,
+  },
+  {
+    key: 'children',
+    label: 'Children',
+    value: (r) => r.attendance_breakdown.children ?? r.children,
+  },
+  {
+    key: 'visitors',
+    label: 'Visitors',
+    value: (r) => r.attendance_breakdown.visitors ?? 0,
+  },
+  { key: 'mf', label: 'M/F', value: (r) => `${r.male}/${r.female}` },
+  { key: 'newcomers', label: 'Newcomers', value: (r) => r.newcomers },
+  { key: 'blessings', label: 'Blessings', value: (r) => r.blessings_total },
+  { key: 'feeding', label: 'Feeding', value: (r) => r.cost_breakdown.feeding ?? 0 },
+  {
+    key: 'transport',
+    label: 'Transport',
+    value: (r) => r.cost_breakdown.transport ?? 0,
+  },
+  {
+    key: 'publicity',
+    label: 'Publicity',
+    value: (r) => r.cost_breakdown.publicity ?? 0,
+  },
+  { key: 'misc', label: 'Misc', value: (r) => r.cost_breakdown.misc ?? 0 },
+  { key: 'total_cost', label: 'Total cost', value: (r) => r.total_cost },
+  { key: 'updated', label: 'Updated', value: (r) => r.updated_at ?? '' },
+  { key: 'action', label: 'Action', value: () => '' },
+]
+const { visibleKeys: programmeVisibleKeys, isVisible: programmeColumnVisible } =
+  useColumnVisibility('attendance-programme-report', programmeColumns)
 const searchInput = ref('')
 const search = ref('')
 const page = ref(1)
@@ -127,6 +214,7 @@ const query = computed(() => ({
   date_to: dateTo.value,
   ...(program.value !== 'all' ? { program: program.value } : {}),
   ...(search.value ? { search: search.value } : {}),
+  sort: sort.value,
   ...(pageScope.value.area ? { area: pageScope.value.area } : {}),
   ...(pageScope.value.zone ? { zone: pageScope.value.zone } : {}),
   ...(pageScope.value.branch ? { branch: pageScope.value.branch } : {}),
@@ -134,7 +222,7 @@ const query = computed(() => ({
   limit,
 }))
 
-watch([pageScope, dateFrom, dateTo, program, search], () => {
+watch([pageScope, dateFrom, dateTo, program, search, sort], () => {
   page.value = 1
 })
 
@@ -385,15 +473,27 @@ async function saveEdit(): Promise<void> {
           target="_blank"
           rel="noopener"
         />
-        <UButton
-          size="xs"
-          color="neutral"
-          variant="outline"
-          icon="i-lucide-refresh-cw"
-          label="Refresh"
-          :loading="pending"
-          @click="refresh()"
-        />
+        <div class="flex flex-wrap items-center gap-2">
+          <USelect
+            v-model="sort"
+            :items="sortOptions"
+            class="w-52"
+            aria-label="Sort special programmes"
+          />
+          <ColumnVisibilityMenu
+            v-model="programmeVisibleKeys"
+            :columns="programmeColumns"
+          />
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-refresh-cw"
+            label="Refresh"
+            :loading="pending"
+            @click="refresh()"
+          />
+        </div>
       </div>
     </UCard>
 
@@ -520,45 +620,161 @@ async function saveEdit(): Promise<void> {
           <table class="min-w-full text-left text-sm">
             <thead>
               <tr class="text-xs uppercase tracking-wide text-gray-500">
-                <th class="px-2 py-2 font-medium">Date</th>
-                <th class="px-2 py-2 font-medium">Branch</th>
-                <th class="px-2 py-2 font-medium">Zone</th>
-                <th class="px-2 py-2 font-medium">Programme</th>
-                <th class="px-2 py-2 font-medium">Topic / theme / names</th>
-                <th class="px-2 py-2 font-medium">People / household</th>
-                <th class="px-2 py-2 font-medium">Source</th>
-                <th class="px-2 py-2 text-right font-medium">Services</th>
-                <th class="px-2 py-2 text-right font-medium">Total</th>
-                <th class="px-2 py-2 text-right font-medium">Teachers / Sec.</th>
-                <th class="px-2 py-2 text-right font-medium">Adult</th>
-                <th class="px-2 py-2 text-right font-medium">Youth</th>
-                <th class="px-2 py-2 text-right font-medium">Teens</th>
-                <th class="px-2 py-2 text-right font-medium">Children</th>
-                <th class="px-2 py-2 text-right font-medium">Visitors</th>
-                <th class="px-2 py-2 text-right font-medium">M/F</th>
-                <th class="px-2 py-2 text-right font-medium">Newcomers</th>
-                <th class="px-2 py-2 text-right font-medium">Blessings</th>
-                <th class="px-2 py-2 text-right font-medium">Feeding</th>
-                <th class="px-2 py-2 text-right font-medium">Transport</th>
-                <th class="px-2 py-2 text-right font-medium">Publicity</th>
-                <th class="px-2 py-2 text-right font-medium">Misc</th>
-                <th class="px-2 py-2 text-right font-medium">Total cost</th>
-                <th class="px-2 py-2 text-right font-medium">Updated</th>
-                <th v-if="canEditProgramme" class="px-2 py-2 font-medium">Action</th>
+                <th v-if="programmeColumnVisible('date')" class="px-2 py-2 font-medium">
+                  Date
+                </th>
+                <th v-if="programmeColumnVisible('branch')" class="px-2 py-2 font-medium">
+                  Branch
+                </th>
+                <th v-if="programmeColumnVisible('zone')" class="px-2 py-2 font-medium">
+                  Zone
+                </th>
+                <th
+                  v-if="programmeColumnVisible('programme')"
+                  class="px-2 py-2 font-medium"
+                >
+                  Programme
+                </th>
+                <th v-if="programmeColumnVisible('title')" class="px-2 py-2 font-medium">
+                  Topic / theme / names
+                </th>
+                <th v-if="programmeColumnVisible('people')" class="px-2 py-2 font-medium">
+                  People / household
+                </th>
+                <th v-if="programmeColumnVisible('source')" class="px-2 py-2 font-medium">
+                  Source
+                </th>
+                <th
+                  v-if="programmeColumnVisible('services')"
+                  class="px-2 py-2 text-right font-medium"
+                >
+                  Services
+                </th>
+                <th
+                  v-if="programmeColumnVisible('total')"
+                  class="px-2 py-2 text-right font-medium"
+                >
+                  Total
+                </th>
+                <th
+                  v-if="programmeColumnVisible('teachers_secretaries')"
+                  class="px-2 py-2 text-right font-medium"
+                >
+                  Teachers / Sec.
+                </th>
+                <th
+                  v-if="programmeColumnVisible('adults')"
+                  class="px-2 py-2 text-right font-medium"
+                >
+                  Adult
+                </th>
+                <th
+                  v-if="programmeColumnVisible('youth')"
+                  class="px-2 py-2 text-right font-medium"
+                >
+                  Youth
+                </th>
+                <th
+                  v-if="programmeColumnVisible('teens')"
+                  class="px-2 py-2 text-right font-medium"
+                >
+                  Teens
+                </th>
+                <th
+                  v-if="programmeColumnVisible('children')"
+                  class="px-2 py-2 text-right font-medium"
+                >
+                  Children
+                </th>
+                <th
+                  v-if="programmeColumnVisible('visitors')"
+                  class="px-2 py-2 text-right font-medium"
+                >
+                  Visitors
+                </th>
+                <th
+                  v-if="programmeColumnVisible('mf')"
+                  class="px-2 py-2 text-right font-medium"
+                >
+                  M/F
+                </th>
+                <th
+                  v-if="programmeColumnVisible('newcomers')"
+                  class="px-2 py-2 text-right font-medium"
+                >
+                  Newcomers
+                </th>
+                <th
+                  v-if="programmeColumnVisible('blessings')"
+                  class="px-2 py-2 text-right font-medium"
+                >
+                  Blessings
+                </th>
+                <th
+                  v-if="programmeColumnVisible('feeding')"
+                  class="px-2 py-2 text-right font-medium"
+                >
+                  Feeding
+                </th>
+                <th
+                  v-if="programmeColumnVisible('transport')"
+                  class="px-2 py-2 text-right font-medium"
+                >
+                  Transport
+                </th>
+                <th
+                  v-if="programmeColumnVisible('publicity')"
+                  class="px-2 py-2 text-right font-medium"
+                >
+                  Publicity
+                </th>
+                <th
+                  v-if="programmeColumnVisible('misc')"
+                  class="px-2 py-2 text-right font-medium"
+                >
+                  Misc
+                </th>
+                <th
+                  v-if="programmeColumnVisible('total_cost')"
+                  class="px-2 py-2 text-right font-medium"
+                >
+                  Total cost
+                </th>
+                <th
+                  v-if="programmeColumnVisible('updated')"
+                  class="px-2 py-2 text-right font-medium"
+                >
+                  Updated
+                </th>
+                <th
+                  v-if="canEditProgramme && programmeColumnVisible('action')"
+                  class="px-2 py-2 font-medium"
+                >
+                  Action
+                </th>
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
               <tr v-for="row in data.rows" :key="row.id">
-                <td class="whitespace-nowrap px-2 py-2.5 align-top text-xs text-gray-500">
+                <td
+                  v-if="programmeColumnVisible('date')"
+                  class="whitespace-nowrap px-2 py-2.5 align-top text-xs text-gray-500"
+                >
                   {{ formatDate(row.service_date) }}
                 </td>
-                <td class="px-2 py-2.5 align-top">
+                <td v-if="programmeColumnVisible('branch')" class="px-2 py-2.5 align-top">
                   {{ row.branch_name || 'Area-wide' }}
                 </td>
-                <td class="px-2 py-2.5 align-top text-xs text-gray-500">
+                <td
+                  v-if="programmeColumnVisible('zone')"
+                  class="px-2 py-2.5 align-top text-xs text-gray-500"
+                >
                   {{ row.zone_name || '—' }}
                 </td>
-                <td class="px-2 py-2.5 align-top">
+                <td
+                  v-if="programmeColumnVisible('programme')"
+                  class="px-2 py-2.5 align-top"
+                >
                   <UBadge color="primary" variant="subtle" size="xs">
                     {{ row.programme_label }}
                   </UBadge>
@@ -572,8 +788,16 @@ async function saveEdit(): Promise<void> {
                     Pending approval
                   </UBadge>
                 </td>
-                <td class="px-2 py-2.5 align-top text-xs">{{ row.title || '—' }}</td>
-                <td class="px-2 py-2.5 align-top text-xs">
+                <td
+                  v-if="programmeColumnVisible('title')"
+                  class="px-2 py-2.5 align-top text-xs"
+                >
+                  {{ row.title || '—' }}
+                </td>
+                <td
+                  v-if="programmeColumnVisible('people')"
+                  class="px-2 py-2.5 align-top text-xs"
+                >
                   <div v-if="row.primary_person_name || row.primary_name">
                     {{ row.primary_person_name || row.primary_name }}
                   </div>
@@ -594,56 +818,102 @@ async function saveEdit(): Promise<void> {
                     >—</span
                   >
                 </td>
-                <td class="px-2 py-2.5 align-top text-xs text-gray-500">
+                <td
+                  v-if="programmeColumnVisible('source')"
+                  class="px-2 py-2.5 align-top text-xs text-gray-500"
+                >
                   {{ row.source || '—' }}
                 </td>
-                <td class="px-2 py-2.5 text-right align-top tabular-nums">
+                <td
+                  v-if="programmeColumnVisible('services')"
+                  class="px-2 py-2.5 text-right align-top tabular-nums"
+                >
                   {{ formatInt(row.services_count) }}
                 </td>
-                <td class="px-2 py-2.5 text-right align-top font-semibold tabular-nums">
+                <td
+                  v-if="programmeColumnVisible('total')"
+                  class="px-2 py-2.5 text-right align-top font-semibold tabular-nums"
+                >
                   {{ formatInt(row.total_attendance) }}
                 </td>
-                <td class="px-2 py-2.5 text-right align-top tabular-nums">
+                <td
+                  v-if="programmeColumnVisible('teachers_secretaries')"
+                  class="px-2 py-2.5 text-right align-top tabular-nums"
+                >
                   {{ formatInt(row.attendance_breakdown.teachers_secretaries ?? 0) }}
                 </td>
-                <td class="px-2 py-2.5 text-right align-top tabular-nums">
+                <td
+                  v-if="programmeColumnVisible('adults')"
+                  class="px-2 py-2.5 text-right align-top tabular-nums"
+                >
                   {{ formatInt(row.attendance_breakdown.adults ?? 0) }}
                 </td>
-                <td class="px-2 py-2.5 text-right align-top tabular-nums">
+                <td
+                  v-if="programmeColumnVisible('youth')"
+                  class="px-2 py-2.5 text-right align-top tabular-nums"
+                >
                   {{ formatInt(row.attendance_breakdown.youth ?? 0) }}
                 </td>
-                <td class="px-2 py-2.5 text-right align-top tabular-nums">
+                <td
+                  v-if="programmeColumnVisible('teens')"
+                  class="px-2 py-2.5 text-right align-top tabular-nums"
+                >
                   {{ formatInt(row.attendance_breakdown.teens ?? 0) }}
                 </td>
-                <td class="px-2 py-2.5 text-right align-top tabular-nums">
+                <td
+                  v-if="programmeColumnVisible('children')"
+                  class="px-2 py-2.5 text-right align-top tabular-nums"
+                >
                   {{ formatInt(row.attendance_breakdown.children ?? row.children) }}
                 </td>
-                <td class="px-2 py-2.5 text-right align-top tabular-nums">
+                <td
+                  v-if="programmeColumnVisible('visitors')"
+                  class="px-2 py-2.5 text-right align-top tabular-nums"
+                >
                   {{ formatInt(row.attendance_breakdown.visitors ?? 0) }}
                 </td>
-                <td class="px-2 py-2.5 text-right align-top text-xs tabular-nums">
+                <td
+                  v-if="programmeColumnVisible('mf')"
+                  class="px-2 py-2.5 text-right align-top text-xs tabular-nums"
+                >
                   {{ formatInt(row.male) }}/{{ formatInt(row.female) }}
                 </td>
-                <td class="px-2 py-2.5 text-right align-top tabular-nums">
+                <td
+                  v-if="programmeColumnVisible('newcomers')"
+                  class="px-2 py-2.5 text-right align-top tabular-nums"
+                >
                   {{ formatInt(row.newcomers) }}
                 </td>
-                <td class="px-2 py-2.5 text-right align-top tabular-nums">
+                <td
+                  v-if="programmeColumnVisible('blessings')"
+                  class="px-2 py-2.5 text-right align-top tabular-nums"
+                >
                   {{ formatInt(row.blessings_total) }}
                 </td>
                 <td
                   v-for="key in ATTENDANCE_COST_BREAKDOWN_KEYS"
+                  v-show="programmeColumnVisible(key)"
                   :key="key"
                   class="px-2 py-2.5 text-right align-top tabular-nums"
                 >
                   {{ formatCost(row.cost_breakdown[key] ?? 0) }}
                 </td>
-                <td class="px-2 py-2.5 text-right align-top font-semibold tabular-nums">
+                <td
+                  v-if="programmeColumnVisible('total_cost')"
+                  class="px-2 py-2.5 text-right align-top font-semibold tabular-nums"
+                >
                   {{ formatCost(row.total_cost) }}
                 </td>
-                <td class="whitespace-nowrap px-2 py-2.5 align-top text-xs text-gray-500">
+                <td
+                  v-if="programmeColumnVisible('updated')"
+                  class="whitespace-nowrap px-2 py-2.5 align-top text-xs text-gray-500"
+                >
                   {{ row.updated_at ? row.updated_at.slice(0, 10) : '—' }}
                 </td>
-                <td v-if="canEditProgramme" class="px-2 py-2.5 align-top">
+                <td
+                  v-if="canEditProgramme && programmeColumnVisible('action')"
+                  class="px-2 py-2.5 align-top"
+                >
                   <UButton
                     size="xs"
                     color="neutral"
