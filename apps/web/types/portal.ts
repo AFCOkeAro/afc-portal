@@ -798,6 +798,7 @@ export interface AttendanceReport {
     group_by: AttendanceReportGroup
     period: AttendanceReportPeriod
     search?: string
+    worship_only?: boolean
   }
 }
 

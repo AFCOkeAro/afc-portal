@@ -34,6 +34,14 @@ export interface ProgrammeReportRow {
   title: string | null
   source: string | null
   zone_name: string | null
+  primary_person: string | null
+  secondary_person: string | null
+  primary_person_name: string | null
+  secondary_person_name: string | null
+  primary_name: string | null
+  secondary_name: string | null
+  linked_household: string | null
+  linked_household_name: string | null
   services_count: number
   total_attendance: number
   male: number
@@ -79,6 +87,8 @@ export interface ProgrammeReport {
       count: number
       total_attendance: number
       total_cost: number
+      newcomers: number
+      blessings_total: number
     }>
   }
 }
@@ -196,6 +206,11 @@ export async function buildProgrammeReport(
         'service_date',
         'special_program',
         'special_note',
+        'primary_person',
+        'secondary_person',
+        'primary_name',
+        'secondary_name',
+        'linked_household',
         'source',
         'cost_breakdown',
         'total_cost',
@@ -325,6 +340,74 @@ export async function buildProgrammeReport(
     .then((res) => new Map(res.data.map((zoneRow) => [String(zoneRow.id), zoneRow.name])))
     .catch(() => new Map<string, string>())
 
+  const linkedPersonIds = [
+    ...new Set(
+      sheetRows
+        .flatMap((row) => [row.primary_person, row.secondary_person])
+        .filter(
+          (value): value is string => typeof value === 'string' && value.length > 0,
+        ),
+    ),
+  ]
+  const linkedHouseholdIds = [
+    ...new Set(
+      sheetRows
+        .map((row) => row.linked_household)
+        .filter(
+          (value): value is string => typeof value === 'string' && value.length > 0,
+        ),
+    ),
+  ]
+  const [peopleRes, householdsRes] = await Promise.all([
+    linkedPersonIds.length > 0
+      ? listItems<{
+          id: string
+          first_name?: string | null
+          last_name?: string | null
+          preferred_name?: string | null
+        }>(event, scope, 'people', {
+          filter: { id: { _in: linkedPersonIds } },
+          fields: ['id', 'first_name', 'last_name', 'preferred_name'],
+          limit: -1,
+        }).catch(() => ({
+          data: [] as Array<{
+            id: string
+            first_name?: string | null
+            last_name?: string | null
+            preferred_name?: string | null
+          }>,
+        }))
+      : {
+          data: [] as Array<{
+            id: string
+            first_name?: string | null
+            last_name?: string | null
+            preferred_name?: string | null
+          }>,
+        },
+    linkedHouseholdIds.length > 0
+      ? listItems<{ id: string; name?: string | null }>(event, scope, 'households', {
+          filter: { id: { _in: linkedHouseholdIds } },
+          fields: ['id', 'name'],
+          limit: -1,
+        }).catch(() => ({ data: [] as Array<{ id: string; name?: string | null }> }))
+      : { data: [] as Array<{ id: string; name?: string | null }> },
+  ])
+  const personNames = new Map(
+    peopleRes.data.map((person) => [
+      String(person.id),
+      String(person.preferred_name ?? '').trim() ||
+        `${String(person.first_name ?? '').trim()} ${String(person.last_name ?? '').trim()}`.trim() ||
+        'Linked person',
+    ]),
+  )
+  const householdNames = new Map(
+    householdsRes.data.map((household) => [
+      String(household.id),
+      String(household.name ?? '').trim() || 'Household',
+    ]),
+  )
+
   const allRows: ProgrammeReportRow[] = sheetRows.map((row) => {
     const id = String(row.id)
     const sessions = sessionsBySheet.get(id) ?? []
@@ -401,6 +484,20 @@ export async function buildProgrammeReport(
       programme_label: attendanceSpecialProgramLabel(programme),
       title: row.special_note ? String(row.special_note) : null,
       source: row.source ? String(row.source) : null,
+      primary_person: row.primary_person ? String(row.primary_person) : null,
+      secondary_person: row.secondary_person ? String(row.secondary_person) : null,
+      primary_person_name: row.primary_person
+        ? (personNames.get(String(row.primary_person)) ?? null)
+        : null,
+      secondary_person_name: row.secondary_person
+        ? (personNames.get(String(row.secondary_person)) ?? null)
+        : null,
+      primary_name: row.primary_name ? String(row.primary_name) : null,
+      secondary_name: row.secondary_name ? String(row.secondary_name) : null,
+      linked_household: row.linked_household ? String(row.linked_household) : null,
+      linked_household_name: row.linked_household
+        ? (householdNames.get(String(row.linked_household)) ?? null)
+        : null,
       services_count: held.length,
       total_attendance: sessionTotal > 0 ? sessionTotal : counts.male + counts.female,
       male: sessionMale > 0 ? sessionMale : counts.male,
@@ -423,6 +520,11 @@ export async function buildProgrammeReport(
           row.zone_name,
           row.programme_label,
           row.title,
+          row.primary_person_name,
+          row.secondary_person_name,
+          row.primary_name,
+          row.secondary_name,
+          row.linked_household_name,
           row.source,
           row.service_date,
         ]
@@ -447,19 +549,41 @@ export async function buildProgrammeReport(
   }
   const programmeMap = new Map<
     string,
-    { count: number; total_attendance: number; total_cost: number }
+    {
+      count: number
+      total_attendance: number
+      total_cost: number
+      newcomers: number
+      blessings_total: number
+    }
   >()
+  for (const programme of ATTENDANCE_SPECIAL_PROGRAMS) {
+    programmeMap.set(programme, {
+      count: 0,
+      total_attendance: 0,
+      total_cost: 0,
+      newcomers: 0,
+      blessings_total: 0,
+    })
+  }
   for (const row of searchRows) {
     const current = programmeMap.get(row.programme) ?? {
       count: 0,
       total_attendance: 0,
       total_cost: 0,
+      newcomers: 0,
+      blessings_total: 0,
     }
     current.count += 1
     current.total_attendance += row.total_attendance
     current.total_cost += row.total_cost
+    current.newcomers += row.newcomers
+    current.blessings_total += row.blessings_total
     programmeMap.set(row.programme, current)
   }
+  const programmeOrder = new Map<string, number>(
+    ATTENDANCE_SPECIAL_PROGRAMS.map((programme, index) => [programme, index]),
+  )
   const byProgramme = [...programmeMap.entries()]
     .map(([programme, value]) => ({
       programme,
@@ -467,8 +591,15 @@ export async function buildProgrammeReport(
       count: value.count,
       total_attendance: value.total_attendance,
       total_cost: value.total_cost,
+      newcomers: value.newcomers,
+      blessings_total: value.blessings_total,
     }))
-    .sort((a, b) => b.count - a.count || b.total_attendance - a.total_attendance)
+    .sort(
+      (a, b) =>
+        b.count - a.count ||
+        b.total_attendance - a.total_attendance ||
+        (programmeOrder.get(a.programme) ?? 99) - (programmeOrder.get(b.programme) ?? 99),
+    )
   const rows = options.all
     ? visibleRows
     : visibleRows.slice((page - 1) * limit, page * limit)

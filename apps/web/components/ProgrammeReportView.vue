@@ -20,6 +20,14 @@ interface ProgrammeReportRow {
   programme_label: string
   title: string | null
   source: string | null
+  primary_person: string | null
+  secondary_person: string | null
+  primary_person_name: string | null
+  secondary_person_name: string | null
+  primary_name: string | null
+  secondary_name: string | null
+  linked_household: string | null
+  linked_household_name: string | null
   services_count: number
   total_attendance: number
   male: number
@@ -64,6 +72,8 @@ interface ProgrammeReportResponse {
       count: number
       total_attendance: number
       total_cost: number
+      newcomers: number
+      blessings_total: number
     }>
   }
 }
@@ -71,6 +81,7 @@ interface ProgrammeReportResponse {
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 const api = useApi()
 const permissions = usePermissions()
+const { personOptions, onPersonSearch } = usePersonSearch()
 const canEditProgramme = computed(() => permissions.can('attendance_sheets', 'update'))
 const pageScope = ref({ area: '', zone: '', branch: '' })
 const dateFrom = ref('2024-01-01')
@@ -167,10 +178,20 @@ function applyProgram(value: string): void {
 const showEdit = ref(false)
 const editSaving = ref(false)
 const editError = ref('')
+const editNotice = ref('')
 const editRow = ref<ProgrammeReportRow | null>(null)
 const editForm = ref({
+  service_date: '',
   special_program: 'easter_retreat',
   special_note: '',
+  primary_person: '',
+  secondary_person: '',
+  primary_name: '',
+  secondary_name: '',
+  mark_married: true,
+  create_household: true,
+  household_name: '',
+  mark_deceased: true,
   cost_breakdown: Object.fromEntries(
     ATTENDANCE_COST_BREAKDOWN_KEYS.map((key) => [key, '']),
   ) as Record<string, string>,
@@ -182,12 +203,55 @@ const editCostTotal = computed(() =>
     0,
   ),
 )
+const editIsWedding = computed(() => editForm.value.special_program === 'wedding')
+const editIsFuneral = computed(() => editForm.value.special_program === 'funeral')
+const editPrimaryLabel = computed(() => {
+  if (editIsWedding.value) return 'Groom / first person'
+  if (editIsFuneral.value) return 'Name of the deceased'
+  return 'Primary person'
+})
+const editSecondaryLabel = computed(() => {
+  if (editIsWedding.value) return 'Bride / second person'
+  if (editIsFuneral.value) return 'Family contact (optional)'
+  return 'Second person (optional)'
+})
+const editPersonOptions = computed(() => {
+  const items = [...personOptions.value]
+  const row = editRow.value
+  const additions: Array<{ label: string; value: string }> = []
+  if (row?.primary_person && !items.some((item) => item.value === row.primary_person)) {
+    additions.push({
+      label: row.primary_person_name ?? 'Linked primary person',
+      value: row.primary_person,
+    })
+  }
+  if (
+    row?.secondary_person &&
+    !items.some((item) => item.value === row.secondary_person)
+  ) {
+    additions.push({
+      label: row.secondary_person_name ?? 'Linked secondary person',
+      value: row.secondary_person,
+    })
+  }
+  return [...additions, ...items]
+})
 function openEdit(row: ProgrammeReportRow): void {
   editRow.value = row
   editError.value = ''
+  editNotice.value = ''
   editForm.value = {
+    service_date: row.service_date.slice(0, 10),
     special_program: row.special_program || 'easter_retreat',
     special_note: row.title ?? '',
+    primary_person: row.primary_person ?? '',
+    secondary_person: row.secondary_person ?? '',
+    primary_name: row.primary_name ?? '',
+    secondary_name: row.secondary_name ?? '',
+    mark_married: true,
+    create_household: true,
+    household_name: '',
+    mark_deceased: true,
     cost_breakdown: Object.fromEntries(
       ATTENDANCE_COST_BREAKDOWN_KEYS.map((key) => [
         key,
@@ -202,10 +266,22 @@ async function saveEdit(): Promise<void> {
   if (!editRow.value) return
   editSaving.value = true
   editError.value = ''
+  editNotice.value = ''
   try {
-    await api.patch(`/api/reports/programmes/${editRow.value.id}`, {
+    const response = await api.patch<{
+      meta?: { household_action?: string | null; household_id?: string | null }
+    }>(`/api/reports/programmes/${editRow.value.id}`, {
+      service_date: editForm.value.service_date,
       special_program: editForm.value.special_program,
       special_note: editForm.value.special_note.trim() || null,
+      primary_person: editForm.value.primary_person || null,
+      secondary_person: editForm.value.secondary_person || null,
+      primary_name: editForm.value.primary_name.trim() || null,
+      secondary_name: editForm.value.secondary_name.trim() || null,
+      mark_married: editIsWedding.value && editForm.value.mark_married,
+      create_household: editIsWedding.value && editForm.value.create_household,
+      household_name: editForm.value.household_name.trim() || null,
+      mark_deceased: editIsFuneral.value && editForm.value.mark_deceased,
       cost_breakdown: Object.fromEntries(
         ATTENDANCE_COST_BREAKDOWN_KEYS.map((key) => [
           key,
@@ -214,7 +290,12 @@ async function saveEdit(): Promise<void> {
       ),
       total_cost: Number(editForm.value.total_cost) || editCostTotal.value,
     })
+    const meta = response?.meta
+    const householdText = meta?.household_id
+      ? ` Household ${meta.household_action ?? 'saved'}.`
+      : ''
     showEdit.value = false
+    editNotice.value = `Special programme updated.${householdText}`
     await refresh()
   } catch (cause) {
     editError.value =
@@ -272,6 +353,13 @@ async function saveEdit(): Promise<void> {
       </div>
     </UCard>
 
+    <UAlert
+      v-if="editNotice"
+      class="mb-4"
+      color="success"
+      variant="subtle"
+      :title="editNotice"
+    />
     <UAlert
       v-if="error"
       class="mb-4"
@@ -341,7 +429,7 @@ async function saveEdit(): Promise<void> {
             size="xs"
             :color="program === item.programme ? 'primary' : 'neutral'"
             :variant="program === item.programme ? 'solid' : 'subtle'"
-            :label="`${item.label} · ${item.count} · ${formatInt(item.total_attendance)} · cost ${formatCost(item.total_cost)}`"
+            :label="`${item.label} · ${item.count} · ${formatInt(item.total_attendance)} att · ${formatInt(item.newcomers)} new · ${formatInt(item.blessings_total)} blessings · cost ${formatCost(item.total_cost)}`"
             :aria-pressed="program === item.programme"
             @click="applyProgram(item.programme)"
           />
@@ -392,7 +480,8 @@ async function saveEdit(): Promise<void> {
                 <th class="px-2 py-2 font-medium">Branch</th>
                 <th class="px-2 py-2 font-medium">Zone</th>
                 <th class="px-2 py-2 font-medium">Programme</th>
-                <th class="px-2 py-2 font-medium">Title / note</th>
+                <th class="px-2 py-2 font-medium">Topic / theme / names</th>
+                <th class="px-2 py-2 font-medium">People / household</th>
                 <th class="px-2 py-2 font-medium">Source</th>
                 <th class="px-2 py-2 text-right font-medium">Services</th>
                 <th class="px-2 py-2 text-right font-medium">Total</th>
@@ -405,6 +494,10 @@ async function saveEdit(): Promise<void> {
                 <th class="px-2 py-2 text-right font-medium">M/F</th>
                 <th class="px-2 py-2 text-right font-medium">Newcomers</th>
                 <th class="px-2 py-2 text-right font-medium">Blessings</th>
+                <th class="px-2 py-2 text-right font-medium">Feeding</th>
+                <th class="px-2 py-2 text-right font-medium">Transport</th>
+                <th class="px-2 py-2 text-right font-medium">Publicity</th>
+                <th class="px-2 py-2 text-right font-medium">Misc</th>
                 <th class="px-2 py-2 text-right font-medium">Total cost</th>
                 <th class="px-2 py-2 text-right font-medium">Updated</th>
                 <th v-if="canEditProgramme" class="px-2 py-2 font-medium">Action</th>
@@ -436,6 +529,27 @@ async function saveEdit(): Promise<void> {
                   </UBadge>
                 </td>
                 <td class="px-2 py-2.5 align-top text-xs">{{ row.title || '—' }}</td>
+                <td class="px-2 py-2.5 align-top text-xs">
+                  <div v-if="row.primary_person_name || row.primary_name">
+                    {{ row.primary_person_name || row.primary_name }}
+                  </div>
+                  <div v-if="row.secondary_person_name || row.secondary_name">
+                    {{ row.secondary_person_name || row.secondary_name }}
+                  </div>
+                  <div v-if="row.linked_household_name" class="text-gray-500">
+                    Household: {{ row.linked_household_name }}
+                  </div>
+                  <span
+                    v-if="
+                      !row.primary_person_name &&
+                      !row.primary_name &&
+                      !row.secondary_person_name &&
+                      !row.secondary_name
+                    "
+                    class="text-gray-400"
+                    >—</span
+                  >
+                </td>
                 <td class="px-2 py-2.5 align-top text-xs text-gray-500">
                   {{ row.source || '—' }}
                 </td>
@@ -472,7 +586,14 @@ async function saveEdit(): Promise<void> {
                 <td class="px-2 py-2.5 text-right align-top tabular-nums">
                   {{ formatInt(row.blessings_total) }}
                 </td>
-                <td class="px-2 py-2.5 text-right align-top tabular-nums">
+                <td
+                  v-for="key in ATTENDANCE_COST_BREAKDOWN_KEYS"
+                  :key="key"
+                  class="px-2 py-2.5 text-right align-top tabular-nums"
+                >
+                  {{ formatCost(row.cost_breakdown[key] ?? 0) }}
+                </td>
+                <td class="px-2 py-2.5 text-right align-top font-semibold tabular-nums">
                   {{ formatCost(row.total_cost) }}
                 </td>
                 <td class="whitespace-nowrap px-2 py-2.5 align-top text-xs text-gray-500">
@@ -505,21 +626,103 @@ async function saveEdit(): Promise<void> {
             variant="subtle"
             :description="editError"
           />
-          <UFormField label="Programme type" required>
-            <USelect
-              v-model="editForm.special_program"
-              :items="
-                ATTENDANCE_SPECIAL_PROGRAMS.map((value: string) => ({
-                  label: ATTENDANCE_SPECIAL_PROGRAM_LABELS[value] ?? value,
-                  value,
-                }))
-              "
+          <div class="grid gap-3 sm:grid-cols-2">
+            <UFormField label="Programme date" required>
+              <UInput v-model="editForm.service_date" type="date" class="w-full" />
+            </UFormField>
+            <UFormField label="Programme type" required>
+              <USelect
+                v-model="editForm.special_program"
+                :items="
+                  ATTENDANCE_SPECIAL_PROGRAMS.map((value: string) => ({
+                    label: ATTENDANCE_SPECIAL_PROGRAM_LABELS[value] ?? value,
+                    value,
+                  }))
+                "
+                class="w-full"
+              />
+            </UFormField>
+          </div>
+          <UFormField
+            label="Topic / theme / names"
+            hint="Topic or theme, or the names of the people getting married or the name of the deceased"
+          >
+            <UInput
+              v-model="editForm.special_note"
               class="w-full"
+              placeholder="e.g. Christmas Service 2026 / Ade & Bisi / Late Chief John"
             />
           </UFormField>
-          <UFormField label="Title / note">
-            <UInput v-model="editForm.special_note" class="w-full" />
-          </UFormField>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <UFormField :label="editPrimaryLabel">
+              <EntitySelect
+                v-model="editForm.primary_person"
+                :items="editPersonOptions"
+                placeholder="Link a person (optional)"
+                class="w-full"
+                @update:search-term="onPersonSearch"
+              />
+              <UInput
+                v-model="editForm.primary_name"
+                class="mt-2 w-full"
+                placeholder="Or type the name manually"
+                aria-label="Primary person manual name"
+              />
+            </UFormField>
+            <UFormField :label="editSecondaryLabel">
+              <EntitySelect
+                v-model="editForm.secondary_person"
+                :items="editPersonOptions"
+                placeholder="Link a second person (optional)"
+                class="w-full"
+                @update:search-term="onPersonSearch"
+              />
+              <UInput
+                v-model="editForm.secondary_name"
+                class="mt-2 w-full"
+                placeholder="Or type the name manually"
+                aria-label="Secondary person manual name"
+              />
+            </UFormField>
+          </div>
+          <div
+            v-if="editIsWedding"
+            class="grid gap-2 rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800"
+          >
+            <label class="flex items-center gap-2">
+              <UCheckbox v-model="editForm.mark_married" />
+              Mark linked people as married
+            </label>
+            <label class="flex items-center gap-2">
+              <UCheckbox v-model="editForm.create_household" />
+              Create / update household for the married couple
+            </label>
+            <UFormField
+              v-if="editForm.create_household"
+              label="Household name (optional)"
+            >
+              <UInput
+                v-model="editForm.household_name"
+                class="w-full"
+                placeholder="Defaults to the couple’s names"
+              />
+            </UFormField>
+            <p v-if="editRow?.linked_household_name" class="text-xs text-gray-500">
+              Current household: {{ editRow.linked_household_name }}
+            </p>
+          </div>
+          <div
+            v-if="editIsFuneral"
+            class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800"
+          >
+            <label class="flex items-center gap-2">
+              <UCheckbox v-model="editForm.mark_deceased" />
+              Mark linked deceased person as deceased
+            </label>
+          </div>
+          <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+            Retreats / Rally expenses
+          </p>
           <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <UFormField
               v-for="key in ATTENDANCE_COST_BREAKDOWN_KEYS"

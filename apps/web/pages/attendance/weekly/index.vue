@@ -4,6 +4,7 @@ import {
   ATTENDANCE_COST_BREAKDOWN_LABELS,
   ATTENDANCE_RETREAT_RALLY_PROGRAMS,
   ATTENDANCE_SPECIAL_BREAKDOWN_ROWS,
+  ATTENDANCE_SPECIAL_PROGRAMS,
   ATTENDANCE_SPECIAL_PROGRAM_LABELS,
   ATTENDANCE_SERVICE_ROW_DEFS,
   CONFERENCE_ATTENDANCE_STATUSES,
@@ -25,13 +26,56 @@ const route = useRoute()
 const auth = useAuth()
 const embedded = computed(() => route.query.embedded === '1')
 const pastOnly = computed(() => route.query.past === '1')
-const captureOnly = computed(() => route.query.capture === '1')
 const lockedKind = computed(() => route.query.locked === '1')
 const showHistory = computed(() => pastOnly.value)
 const editingHistory = ref(false)
-const showBlessings = computed(
-  () => !captureOnly.value && (pastOnly.value || editingHistory.value),
+const showBlessings = computed(() => kind.value === 'sunday' || kind.value === 'special')
+const activeRecordTab = computed(() =>
+  pastOnly.value
+    ? 'past'
+    : kind.value === 'bible_study'
+      ? 'bible_study'
+      : kind.value === 'special'
+        ? 'retreats_rally'
+        : kind.value === 'conference_centre'
+          ? 'teachers_conference'
+          : 'worship',
 )
+const recordNavItems = computed(() => {
+  const branchParam = branchId.value ? `&branch=${branchId.value}` : ''
+  return [
+    {
+      id: 'worship',
+      label: 'Worship',
+      icon: 'i-lucide-church',
+      to: `/attendance/weekly?kind=sunday&capture=1&locked=1${branchParam}`,
+    },
+    {
+      id: 'bible_study',
+      label: 'Bible Study',
+      icon: 'i-lucide-book-open',
+      to: `/attendance/weekly?kind=bible_study&capture=1&locked=1${branchParam}`,
+    },
+    {
+      id: 'teachers_conference',
+      label: 'Teachers Conference',
+      icon: 'i-lucide-graduation-cap',
+      to: `/sunday-school/teachers-conference${branchId.value ? `?branch=${branchId.value}` : ''}`,
+    },
+    {
+      id: 'retreats_rally',
+      label: 'Retreats & Rally',
+      icon: 'i-lucide-tent',
+      to: `/attendance/weekly?kind=special&capture=1&locked=1${branchParam}`,
+    },
+    {
+      id: 'past',
+      label: 'Past attendance',
+      icon: 'i-lucide-history',
+      to: `/attendance/weekly?past=1&locked=1${branchParam}`,
+    },
+  ]
+})
 const embeddedBodyClass = 'attendance-weekly-embedded'
 watch(
   embedded,
@@ -118,6 +162,11 @@ interface LoadedSheet {
   service_date: string
   special_program: string | null
   special_note: string | null
+  primary_person?: string | null
+  secondary_person?: string | null
+  primary_name?: string | null
+  secondary_name?: string | null
+  linked_household?: string | null
   cost_breakdown?: Record<string, number> | null
   total_cost?: number | null
   approval_status?: string | null
@@ -257,21 +306,17 @@ const todayIsoDate = new Date().toISOString().slice(0, 10)
 const serviceDate = ref(defaultDateFor(kind.value))
 const specialProgram = ref('easter_retreat')
 const specialProgramOptions = computed(() => {
-  const base = ATTENDANCE_RETREAT_RALLY_PROGRAMS.map((value) => ({
+  const ordered = [
+    ...ATTENDANCE_RETREAT_RALLY_PROGRAMS,
+    ...ATTENDANCE_SPECIAL_PROGRAMS.filter(
+      (value) =>
+        !(ATTENDANCE_RETREAT_RALLY_PROGRAMS as readonly string[]).includes(value),
+    ),
+  ].filter((value, index, arr) => arr.indexOf(value) === index)
+  return ordered.map((value) => ({
     value,
     label: ATTENDANCE_SPECIAL_PROGRAM_LABELS[value] ?? value,
-  })) as Array<{ value: string; label: string }>
-  if (
-    specialProgram.value &&
-    !base.some((option) => option.value === specialProgram.value)
-  ) {
-    base.push({
-      value: specialProgram.value,
-      label:
-        ATTENDANCE_SPECIAL_PROGRAM_LABELS[specialProgram.value] ?? specialProgram.value,
-    })
-  }
-  return base
+  }))
 })
 const specialNote = ref('')
 const costBreakdown = ref<Record<string, string>>(
@@ -282,6 +327,30 @@ const costBreakdownTotal = computed(() =>
     (sum, key) => sum + (numOrNull(costBreakdown.value[key]) ?? 0),
     0,
   ),
+)
+const specialPrimaryPerson = ref('')
+const specialSecondaryPerson = ref('')
+const specialPrimaryName = ref('')
+const specialSecondaryName = ref('')
+const specialHouseholdName = ref('')
+const specialCreateHousehold = ref(true)
+const specialMarkMarried = ref(true)
+const specialMarkDeceased = ref(true)
+const specialIsWedding = computed(() => specialProgram.value === 'wedding')
+const specialIsFuneral = computed(() => specialProgram.value === 'funeral')
+const specialPrimaryLabel = computed(() =>
+  specialIsWedding.value
+    ? 'Groom / first person'
+    : specialIsFuneral.value
+      ? 'Name of the deceased'
+      : 'Primary person',
+)
+const specialSecondaryLabel = computed(() =>
+  specialIsWedding.value
+    ? 'Bride / second person'
+    : specialIsFuneral.value
+      ? 'Family contact (optional)'
+      : 'Second person (optional)',
 )
 interface ChildDedicationEntry {
   id?: string
@@ -1244,6 +1313,10 @@ async function approveHistoryRow(row: HistoryRow): Promise<void> {
 }
 
 async function loadSheet(): Promise<void> {
+  clearTimeout(draftTimer)
+  hydratingSheet.value = true
+  draftSavedAt.value = null
+  draftRestoredAt.value = null
   services.value = defaultServices(kind.value)
   newcomers.value = []
   childDedications.value = []
@@ -1268,7 +1341,18 @@ async function loadSheet(): Promise<void> {
   costBreakdown.value = Object.fromEntries(
     ATTENDANCE_COST_BREAKDOWN_KEYS.map((key) => [key, '']),
   )
-  if (!branchId.value) return
+  specialPrimaryPerson.value = ''
+  specialSecondaryPerson.value = ''
+  specialPrimaryName.value = ''
+  specialSecondaryName.value = ''
+  specialHouseholdName.value = ''
+  specialCreateHousehold.value = true
+  specialMarkMarried.value = true
+  specialMarkDeceased.value = true
+  if (!branchId.value) {
+    hydratingSheet.value = false
+    return
+  }
   loadingSheet.value = true
   try {
     const res = await api.get<{
@@ -1326,6 +1410,11 @@ async function loadSheet(): Promise<void> {
           sheet.cost_breakdown?.[key] != null ? String(sheet.cost_breakdown[key]) : '',
         ]),
       )
+      specialPrimaryPerson.value = sheet.primary_person ?? ''
+      specialSecondaryPerson.value = sheet.secondary_person ?? ''
+      specialPrimaryName.value = sheet.primary_name ?? ''
+      specialSecondaryName.value = sheet.secondary_name ?? ''
+      specialCreateHousehold.value = true
       childDedications.value = (sheet.child_dedications ?? []).map((row) => ({
         id: row.id,
         date_of_birth: String(row.date_of_birth ?? '').slice(0, 10),
@@ -1441,6 +1530,9 @@ async function loadSheet(): Promise<void> {
     } catch {
       // Bible Study defaults stay editable.
     }
+    restoreDraft()
+    await nextTick()
+    hydratingSheet.value = false
     loadingSheet.value = false
   }
   if (kind.value === 'conference_centre' && selectedIsConferenceBranch.value) {
@@ -1505,6 +1597,7 @@ async function saveSheet(): Promise<void> {
   saving.value = true
   saveError.value = ''
   saveMessage.value = ''
+  hydratingSheet.value = true
   try {
     const res = await api.put<{
       data: { id: string; newcomers?: LoadedSheet['newcomers'] }
@@ -1524,6 +1617,14 @@ async function saveSheet(): Promise<void> {
               ]),
             ),
             total_cost: costBreakdownTotal.value,
+            primary_person: specialPrimaryPerson.value || null,
+            secondary_person: specialSecondaryPerson.value || null,
+            primary_name: specialPrimaryName.value.trim() || null,
+            secondary_name: specialSecondaryName.value.trim() || null,
+            mark_married: specialIsWedding.value && specialMarkMarried.value,
+            create_household: specialIsWedding.value && specialCreateHousehold.value,
+            household_name: specialHouseholdName.value.trim() || null,
+            mark_deceased: specialIsFuneral.value && specialMarkDeceased.value,
           }
         : {}),
       ...(kind.value === 'sunday' ? { child_dedications: childDedicationPayload() } : {}),
@@ -1594,6 +1695,7 @@ async function saveSheet(): Promise<void> {
     })
     loadedSheetId.value = res.data.id
     loadedSheetDate.value = serviceDate.value
+    clearDraft()
     if (res.data.newcomers) {
       newcomers.value = res.data.newcomers.map((row) => ({
         id: String(row.id),
@@ -1619,6 +1721,8 @@ async function saveSheet(): Promise<void> {
   } catch (error) {
     saveError.value = (error as Error).message
   } finally {
+    await nextTick()
+    hydratingSheet.value = false
     saving.value = false
   }
 }
@@ -1643,6 +1747,171 @@ const blessingsTotal = computed(
     (numOrNull(blessings.value.healing) ?? 0) +
     (numOrNull(blessings.value.reanointing) ?? 0) +
     (numOrNull(blessings.value.other_count) ?? 0),
+)
+
+/* ---- Offline-friendly auto-saved draft (localStorage) ---- */
+const DRAFT_PREFIX = 'afc-attendance-draft:v2:'
+const draftSavedAt = ref<string | null>(null)
+const draftRestoredAt = ref<string | null>(null)
+const hydratingSheet = ref(false)
+let draftTimer: ReturnType<typeof setTimeout> | undefined
+
+function draftStorageKey(): string {
+  const program = kind.value === 'special' ? specialProgram.value : ''
+  return `${DRAFT_PREFIX}${branchId.value}:${kind.value}:${serviceDate.value}:${program}`
+}
+function canUseDraftStorage(): boolean {
+  return typeof window !== 'undefined' && typeof window.localStorage !== 'undefined'
+}
+function draftPayload(): Record<string, unknown> {
+  return {
+    services: services.value,
+    newcomers: newcomers.value,
+    childDedications: childDedications.value,
+    costBreakdown: costBreakdown.value,
+    specialNote: specialNote.value,
+    specialProgram: specialProgram.value,
+    specialPrimaryPerson: specialPrimaryPerson.value,
+    specialSecondaryPerson: specialSecondaryPerson.value,
+    specialPrimaryName: specialPrimaryName.value,
+    specialSecondaryName: specialSecondaryName.value,
+    specialHouseholdName: specialHouseholdName.value,
+    specialCreateHousehold: specialCreateHousehold.value,
+    specialMarkMarried: specialMarkMarried.value,
+    specialMarkDeceased: specialMarkDeceased.value,
+    blessings: blessings.value,
+    bibleSections: bibleSections.value,
+    savedAt: new Date().toISOString(),
+  }
+}
+function scheduleDraftSave(): void {
+  if (!canUseDraftStorage() || hydratingSheet.value || !branchId.value) return
+  clearTimeout(draftTimer)
+  draftTimer = setTimeout(() => {
+    if (!canUseDraftStorage() || !branchId.value) return
+    try {
+      const payload = draftPayload()
+      window.localStorage.setItem(draftStorageKey(), JSON.stringify(payload))
+      draftSavedAt.value = String(payload.savedAt)
+    } catch {
+      // Storage can be full or disabled (private mode); the form still works.
+    }
+  }, 600)
+}
+function restoreDraft(): boolean {
+  if (!canUseDraftStorage() || !branchId.value) return false
+  try {
+    const raw = window.localStorage.getItem(draftStorageKey())
+    if (!raw) return false
+    const draft = JSON.parse(raw) as Record<string, unknown>
+    if (!draft || typeof draft !== 'object') return false
+    if (Array.isArray(draft.services)) {
+      services.value = draft.services as ServiceState[]
+    }
+    if (Array.isArray(draft.newcomers)) {
+      newcomers.value = draft.newcomers as NewcomerEntry[]
+    }
+    if (Array.isArray(draft.childDedications)) {
+      childDedications.value = draft.childDedications as ChildDedicationEntry[]
+    }
+    if (draft.costBreakdown && typeof draft.costBreakdown === 'object') {
+      costBreakdown.value = Object.fromEntries(
+        ATTENDANCE_COST_BREAKDOWN_KEYS.map((key) => [
+          key,
+          String((draft.costBreakdown as Record<string, unknown>)[key] ?? ''),
+        ]),
+      )
+    }
+    if (typeof draft.specialNote === 'string') specialNote.value = draft.specialNote
+    if (typeof draft.specialProgram === 'string' && kind.value === 'special') {
+      specialProgram.value = draft.specialProgram
+    }
+    if (typeof draft.specialPrimaryPerson === 'string') {
+      specialPrimaryPerson.value = draft.specialPrimaryPerson
+    }
+    if (typeof draft.specialSecondaryPerson === 'string') {
+      specialSecondaryPerson.value = draft.specialSecondaryPerson
+    }
+    if (typeof draft.specialPrimaryName === 'string') {
+      specialPrimaryName.value = draft.specialPrimaryName
+    }
+    if (typeof draft.specialSecondaryName === 'string') {
+      specialSecondaryName.value = draft.specialSecondaryName
+    }
+    if (typeof draft.specialHouseholdName === 'string') {
+      specialHouseholdName.value = draft.specialHouseholdName
+    }
+    if (typeof draft.specialCreateHousehold === 'boolean') {
+      specialCreateHousehold.value = draft.specialCreateHousehold
+    }
+    if (typeof draft.specialMarkMarried === 'boolean') {
+      specialMarkMarried.value = draft.specialMarkMarried
+    }
+    if (typeof draft.specialMarkDeceased === 'boolean') {
+      specialMarkDeceased.value = draft.specialMarkDeceased
+    }
+    if (draft.blessings && typeof draft.blessings === 'object') {
+      blessings.value = {
+        salvation: String((draft.blessings as Record<string, unknown>).salvation ?? ''),
+        sanctification: String(
+          (draft.blessings as Record<string, unknown>).sanctification ?? '',
+        ),
+        baptism_holy_ghost: String(
+          (draft.blessings as Record<string, unknown>).baptism_holy_ghost ?? '',
+        ),
+        healing: String((draft.blessings as Record<string, unknown>).healing ?? ''),
+        reanointing: String(
+          (draft.blessings as Record<string, unknown>).reanointing ?? '',
+        ),
+        other_count: String(
+          (draft.blessings as Record<string, unknown>).other_count ?? '',
+        ),
+      }
+    }
+    if (Array.isArray(draft.bibleSections)) {
+      bibleSections.value = draft.bibleSections as BibleSection[]
+    }
+    if (typeof draft.savedAt === 'string') {
+      draftRestoredAt.value = draft.savedAt
+      draftSavedAt.value = draft.savedAt
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+function clearDraft(): void {
+  if (!canUseDraftStorage()) return
+  clearTimeout(draftTimer)
+  try {
+    window.localStorage.removeItem(draftStorageKey())
+  } catch {
+    // ignore storage failures
+  }
+  draftSavedAt.value = null
+  draftRestoredAt.value = null
+}
+watch(
+  [
+    services,
+    newcomers,
+    childDedications,
+    costBreakdown,
+    specialNote,
+    specialProgram,
+    specialPrimaryPerson,
+    specialSecondaryPerson,
+    specialPrimaryName,
+    specialSecondaryName,
+    specialHouseholdName,
+    specialCreateHousehold,
+    specialMarkMarried,
+    specialMarkDeceased,
+    blessings,
+    bibleSections,
+  ],
+  () => scheduleDraftSave(),
+  { deep: true },
 )
 
 // PIN gate (no staff session): branch picker + standing PIN.
@@ -1770,6 +2039,47 @@ watch(kind, async (next: SheetKind) => {
         />
       </template>
     </PageHeader>
+
+    <div v-if="!embedded" class="mb-4 space-y-3">
+      <div class="flex gap-1" role="tablist" aria-label="Report or Record">
+        <UButton
+          to="/attendance?view=report"
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          icon="i-lucide-chart-column"
+          label="Report"
+        />
+        <UButton
+          to="/attendance/weekly?kind=sunday&capture=1&locked=1"
+          size="sm"
+          color="primary"
+          variant="solid"
+          icon="i-lucide-clipboard-plus"
+          label="Record"
+        />
+      </div>
+      <nav aria-label="Record sections">
+        <div
+          class="flex gap-1 overflow-x-auto rounded-xl border border-gray-200 bg-white p-1 dark:border-gray-800 dark:bg-gray-900"
+        >
+          <NuxtLink
+            v-for="entry in recordNavItems"
+            :key="entry.id"
+            :to="entry.to"
+            :aria-current="activeRecordTab === entry.id ? 'page' : undefined"
+            :class="[
+              'flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-sm',
+              activeRecordTab === entry.id
+                ? 'bg-primary-950 font-medium text-white'
+                : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800',
+            ]"
+          >
+            <UIcon :name="entry.icon" class="size-4" />{{ entry.label }}
+          </NuxtLink>
+        </div>
+      </nav>
+    </div>
 
     <UAlert
       v-if="latestAttendanceAnomaly && showHistory"
@@ -1980,6 +2290,74 @@ watch(kind, async (next: SheetKind) => {
             </UFormField>
           </div>
         </div>
+        <div
+          v-if="kind === 'special' && !pastOnly"
+          class="mt-4 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+        >
+          <h3 class="text-sm font-semibold">People / topic details</h3>
+          <p class="mb-3 text-xs text-gray-500">
+            Link people where available or type names manually. Weddings can create a
+            household; funerals can mark the deceased person.
+          </p>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <UFormField :label="specialPrimaryLabel">
+              <USelect
+                v-model="specialPrimaryPerson"
+                :items="memberOptions"
+                placeholder="Link a person (optional)"
+                class="w-full"
+              />
+              <UInput
+                v-model="specialPrimaryName"
+                class="mt-2 w-full"
+                placeholder="Or type the name manually"
+              />
+            </UFormField>
+            <UFormField :label="specialSecondaryLabel">
+              <USelect
+                v-model="specialSecondaryPerson"
+                :items="memberOptions"
+                placeholder="Link a second person (optional)"
+                class="w-full"
+              />
+              <UInput
+                v-model="specialSecondaryName"
+                class="mt-2 w-full"
+                placeholder="Or type the name manually"
+              />
+            </UFormField>
+          </div>
+          <div
+            v-if="specialIsWedding"
+            class="mt-3 space-y-2 rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800"
+          >
+            <label class="flex items-center gap-2">
+              <UCheckbox v-model="specialMarkMarried" />
+              Mark linked people as married
+            </label>
+            <label class="flex items-center gap-2">
+              <UCheckbox v-model="specialCreateHousehold" />
+              Create / update household for the married couple
+            </label>
+            <UFormField v-if="specialCreateHousehold" label="Household name (optional)">
+              <UInput
+                v-model="specialHouseholdName"
+                class="w-full"
+                placeholder="Defaults to the couple’s names"
+              />
+            </UFormField>
+          </div>
+          <div
+            v-if="specialIsFuneral"
+            class="mt-3 rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800"
+          >
+            <label class="flex items-center gap-2">
+              <UCheckbox v-model="specialMarkDeceased" />
+              Mark linked deceased person as deceased
+            </label>
+          </div>
+        </div>
+
         <div
           v-if="kind === 'conference_centre'"
           class="mt-3 rounded-lg bg-gray-50 p-3 text-xs text-gray-600 dark:bg-gray-900 dark:text-gray-300"
@@ -2413,177 +2791,6 @@ watch(kind, async (next: SheetKind) => {
             </template>
           </UCard>
 
-          <UCard v-if="kind === 'sunday'" data-testid="child-dedications">
-            <template #header>
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 class="font-semibold">Child dedications — Devotional Service</h2>
-                  <p class="text-xs text-gray-500">
-                    Record the child or children (twins/triplets), date of birth, gender
-                    and parents. Select parents from People or tick “Not a member” to type
-                    a name. Shown as an addition in Reports, never in headcounts.
-                  </p>
-                </div>
-                <UButton
-                  size="xs"
-                  color="neutral"
-                  variant="outline"
-                  icon="i-lucide-plus"
-                  label="Add dedication"
-                  @click="addChildDedicationEntry"
-                />
-              </div>
-            </template>
-            <p v-if="childDedications.length === 0" class="text-sm text-gray-500">
-              No child dedications recorded for this Sunday.
-            </p>
-            <div v-else class="space-y-4">
-              <div
-                v-for="(entry, dedIndex) in childDedications"
-                :key="entry.id ?? `ded-${dedIndex}`"
-                class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
-              >
-                <div class="grid gap-3 sm:grid-cols-3">
-                  <UFormField label="Date of birth" required>
-                    <UInput
-                      v-model="entry.date_of_birth"
-                      type="date"
-                      class="w-full"
-                      :aria-label="`Dedication ${dedIndex + 1} date of birth`"
-                    />
-                  </UFormField>
-                  <div>
-                    <div class="mb-1 flex items-center justify-between gap-2">
-                      <span class="text-xs font-medium">Father</span>
-                      <label class="flex items-center gap-1 text-xs">
-                        <UCheckbox
-                          :model-value="entry.father_not_member"
-                          @update:model-value="
-                            (v: boolean | 'indeterminate') => {
-                              entry.father_not_member = v === true
-                              entry.father_person = ''
-                            }
-                          "
-                        />
-                        Not a member
-                      </label>
-                    </div>
-                    <USelect
-                      v-if="!entry.father_not_member"
-                      :model-value="entry.father_person"
-                      :items="memberOptions"
-                      placeholder="Select father from People"
-                      class="w-full"
-                      :aria-label="`Dedication ${dedIndex + 1} father`"
-                      @update:model-value="
-                        (v: string) =>
-                          setDedicationParent(entry, 'father', String(v || ''))
-                      "
-                    />
-                    <UInput
-                      v-else
-                      v-model="entry.father_name"
-                      placeholder="Father’s full name"
-                      class="w-full"
-                      :aria-label="`Dedication ${dedIndex + 1} father name`"
-                    />
-                  </div>
-                  <div>
-                    <div class="mb-1 flex items-center justify-between gap-2">
-                      <span class="text-xs font-medium">Mother</span>
-                      <label class="flex items-center gap-1 text-xs">
-                        <UCheckbox
-                          :model-value="entry.mother_not_member"
-                          @update:model-value="
-                            (v: boolean | 'indeterminate') => {
-                              entry.mother_not_member = v === true
-                              entry.mother_person = ''
-                            }
-                          "
-                        />
-                        Not a member
-                      </label>
-                    </div>
-                    <USelect
-                      v-if="!entry.mother_not_member"
-                      :model-value="entry.mother_person"
-                      :items="memberOptions"
-                      placeholder="Select mother from People"
-                      class="w-full"
-                      :aria-label="`Dedication ${dedIndex + 1} mother`"
-                      @update:model-value="
-                        (v: string) =>
-                          setDedicationParent(entry, 'mother', String(v || ''))
-                      "
-                    />
-                    <UInput
-                      v-else
-                      v-model="entry.mother_name"
-                      placeholder="Mother’s full name"
-                      class="w-full"
-                      :aria-label="`Dedication ${dedIndex + 1} mother name`"
-                    />
-                  </div>
-                </div>
-                <div class="mt-3 space-y-2">
-                  <div
-                    v-for="(child, childIndex) in entry.children"
-                    :key="childIndex"
-                    class="grid gap-2 sm:grid-cols-[1fr_10rem_auto] sm:items-end"
-                  >
-                    <UFormField
-                      :label="`Child ${childIndex + 1} name${entry.children.length > 1 ? ' (multiple birth)' : ''}`"
-                      required
-                    >
-                      <UInput
-                        v-model="child.name"
-                        class="w-full"
-                        :aria-label="`Dedication ${dedIndex + 1} child ${childIndex + 1} name`"
-                      />
-                    </UFormField>
-                    <UFormField label="Gender" required>
-                      <USelect
-                        v-model="child.gender"
-                        :items="[
-                          { label: 'Male', value: 'male' },
-                          { label: 'Female', value: 'female' },
-                        ]"
-                        class="w-full"
-                        :aria-label="`Dedication ${dedIndex + 1} child ${childIndex + 1} gender`"
-                      />
-                    </UFormField>
-                    <UButton
-                      v-if="entry.children.length > 1"
-                      size="xs"
-                      color="error"
-                      variant="ghost"
-                      icon="i-lucide-trash-2"
-                      :aria-label="`Remove child ${childIndex + 1}`"
-                      @click="removeDedicationChild(entry, childIndex)"
-                    />
-                  </div>
-                  <UButton
-                    size="xs"
-                    color="neutral"
-                    variant="outline"
-                    icon="i-lucide-plus"
-                    label="Add twin / triplet"
-                    @click="addDedicationChild(entry)"
-                  />
-                </div>
-                <div class="mt-3 flex justify-end">
-                  <UButton
-                    size="xs"
-                    color="error"
-                    variant="ghost"
-                    label="Remove dedication"
-                    @click="removeChildDedicationEntry(dedIndex)"
-                  />
-                </div>
-              </div>
-            </div>
-          </UCard>
-
           <UCard v-for="service in services" :key="service.service_key">
             <template #header>
               <div class="flex flex-wrap items-center gap-3">
@@ -2659,9 +2866,9 @@ watch(kind, async (next: SheetKind) => {
                     <UInput
                       v-if="service.is_special"
                       v-model="service.special_note"
-                      placeholder="What makes it special?"
+                      placeholder="Topic / theme / names"
                       class="w-56"
-                      :aria-label="`Special note for ${service.label}`"
+                      :aria-label="`Topic, theme or names for ${service.label}`"
                     />
                   </template>
                   <span class="tabular-nums font-semibold">
@@ -2848,6 +3055,343 @@ watch(kind, async (next: SheetKind) => {
                 Teachers.
               </p>
             </div>
+          </UCard>
+
+          <UCard v-if="showBlessings">
+            <template #header>
+              <h2 class="font-semibold">Blessings</h2>
+              <p class="text-xs text-gray-500">
+                Record salvations, sanctification, Holy Ghost baptism, healing and
+                re-anointing alongside this attendance.
+              </p>
+            </template>
+            <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
+              <UFormField label="Salvation">
+                <UInput
+                  v-model="blessings.salvation"
+                  type="number"
+                  min="0"
+                  class="w-full"
+                  aria-label="Salvation count"
+                />
+              </UFormField>
+              <UFormField label="Sanctification">
+                <UInput
+                  v-model="blessings.sanctification"
+                  type="number"
+                  min="0"
+                  class="w-full"
+                  aria-label="Sanctification count"
+                />
+              </UFormField>
+              <UFormField label="Baptism Holy Ghost">
+                <UInput
+                  v-model="blessings.baptism_holy_ghost"
+                  type="number"
+                  min="0"
+                  class="w-full"
+                  aria-label="Baptism of the Holy Ghost count"
+                />
+              </UFormField>
+              <UFormField label="Healing">
+                <UInput
+                  v-model="blessings.healing"
+                  type="number"
+                  min="0"
+                  class="w-full"
+                  aria-label="Healing count"
+                />
+              </UFormField>
+              <UFormField label="Re-anointing">
+                <UInput
+                  v-model="blessings.reanointing"
+                  type="number"
+                  min="0"
+                  class="w-full"
+                  aria-label="Re-anointing count"
+                />
+              </UFormField>
+              <UFormField label="Others">
+                <UInput
+                  v-model="blessings.other_count"
+                  type="number"
+                  min="0"
+                  class="w-full"
+                  aria-label="Other blessings count"
+                />
+              </UFormField>
+              <UFormField label="Total">
+                <p class="py-2 text-lg font-bold tabular-nums">{{ blessingsTotal }}</p>
+              </UFormField>
+            </div>
+          </UCard>
+
+          <UCard v-if="kind === 'sunday'" data-testid="child-dedications">
+            <template #header>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="font-semibold">Child dedications — Devotional Service</h2>
+                  <p class="text-xs text-gray-500">
+                    Record the child or children (twins/triplets), date of birth, gender
+                    and parents. Select parents from People or tick “Not a member” to type
+                    a name. Shown as an addition in Reports, never in headcounts.
+                  </p>
+                </div>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-plus"
+                  label="Add dedication"
+                  @click="addChildDedicationEntry"
+                />
+              </div>
+            </template>
+            <p v-if="childDedications.length === 0" class="text-sm text-gray-500">
+              No child dedications recorded for this Sunday.
+            </p>
+            <div v-else class="space-y-4">
+              <div
+                v-for="(entry, dedIndex) in childDedications"
+                :key="entry.id ?? `ded-${dedIndex}`"
+                class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+              >
+                <div class="grid gap-3 sm:grid-cols-3">
+                  <UFormField label="Date of birth" required>
+                    <UInput
+                      v-model="entry.date_of_birth"
+                      type="date"
+                      class="w-full"
+                      :aria-label="`Dedication ${dedIndex + 1} date of birth`"
+                    />
+                  </UFormField>
+                  <div>
+                    <div class="mb-1 flex items-center justify-between gap-2">
+                      <span class="text-xs font-medium">Father</span>
+                      <label class="flex items-center gap-1 text-xs">
+                        <UCheckbox
+                          :model-value="entry.father_not_member"
+                          @update:model-value="
+                            (v: boolean | 'indeterminate') => {
+                              entry.father_not_member = v === true
+                              entry.father_person = ''
+                            }
+                          "
+                        />
+                        Not a member
+                      </label>
+                    </div>
+                    <USelect
+                      v-if="!entry.father_not_member"
+                      :model-value="entry.father_person"
+                      :items="memberOptions"
+                      placeholder="Select father from People"
+                      class="w-full"
+                      :aria-label="`Dedication ${dedIndex + 1} father`"
+                      @update:model-value="
+                        (v: string) =>
+                          setDedicationParent(entry, 'father', String(v || ''))
+                      "
+                    />
+                    <UInput
+                      v-else
+                      v-model="entry.father_name"
+                      placeholder="Father’s full name"
+                      class="w-full"
+                      :aria-label="`Dedication ${dedIndex + 1} father name`"
+                    />
+                  </div>
+                  <div>
+                    <div class="mb-1 flex items-center justify-between gap-2">
+                      <span class="text-xs font-medium">Mother</span>
+                      <label class="flex items-center gap-1 text-xs">
+                        <UCheckbox
+                          :model-value="entry.mother_not_member"
+                          @update:model-value="
+                            (v: boolean | 'indeterminate') => {
+                              entry.mother_not_member = v === true
+                              entry.mother_person = ''
+                            }
+                          "
+                        />
+                        Not a member
+                      </label>
+                    </div>
+                    <USelect
+                      v-if="!entry.mother_not_member"
+                      :model-value="entry.mother_person"
+                      :items="memberOptions"
+                      placeholder="Select mother from People"
+                      class="w-full"
+                      :aria-label="`Dedication ${dedIndex + 1} mother`"
+                      @update:model-value="
+                        (v: string) =>
+                          setDedicationParent(entry, 'mother', String(v || ''))
+                      "
+                    />
+                    <UInput
+                      v-else
+                      v-model="entry.mother_name"
+                      placeholder="Mother’s full name"
+                      class="w-full"
+                      :aria-label="`Dedication ${dedIndex + 1} mother name`"
+                    />
+                  </div>
+                </div>
+                <div class="mt-3 space-y-2">
+                  <div
+                    v-for="(child, childIndex) in entry.children"
+                    :key="childIndex"
+                    class="grid gap-2 sm:grid-cols-[1fr_10rem_auto] sm:items-end"
+                  >
+                    <UFormField
+                      :label="`Child ${childIndex + 1} name${entry.children.length > 1 ? ' (multiple birth)' : ''}`"
+                      required
+                    >
+                      <UInput
+                        v-model="child.name"
+                        class="w-full"
+                        :aria-label="`Dedication ${dedIndex + 1} child ${childIndex + 1} name`"
+                      />
+                    </UFormField>
+                    <UFormField label="Gender" required>
+                      <USelect
+                        v-model="child.gender"
+                        :items="[
+                          { label: 'Male', value: 'male' },
+                          { label: 'Female', value: 'female' },
+                        ]"
+                        class="w-full"
+                        :aria-label="`Dedication ${dedIndex + 1} child ${childIndex + 1} gender`"
+                      />
+                    </UFormField>
+                    <UButton
+                      v-if="entry.children.length > 1"
+                      size="xs"
+                      color="error"
+                      variant="ghost"
+                      icon="i-lucide-trash-2"
+                      :aria-label="`Remove child ${childIndex + 1}`"
+                      @click="removeDedicationChild(entry, childIndex)"
+                    />
+                  </div>
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-plus"
+                    label="Add twin / triplet"
+                    @click="addDedicationChild(entry)"
+                  />
+                </div>
+                <div class="mt-3 flex justify-end">
+                  <UButton
+                    size="xs"
+                    color="error"
+                    variant="ghost"
+                    label="Remove dedication"
+                    @click="removeChildDedicationEntry(dedIndex)"
+                  />
+                </div>
+              </div>
+            </div>
+          </UCard>
+
+          <UCard v-if="kind !== 'bible_study'" data-testid="newcomers-bio">
+            <template #header>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="font-semibold">Newcomers — bio details</h2>
+                  <p class="text-xs text-gray-500">
+                    Capture each newcomer’s details for follow-up (saved to the visitors
+                    register — not a manual count).
+                  </p>
+                </div>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-user-plus"
+                  label="Add newcomer"
+                  @click="addNewcomerEntry"
+                />
+              </div>
+            </template>
+            <p v-if="newcomers.length === 0" class="text-sm text-gray-500">
+              No newcomers recorded for this date yet.
+            </p>
+            <div v-else class="space-y-3">
+              <div
+                v-for="(entry, index) in newcomers"
+                :key="entry.id ?? `new-${index}`"
+                class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+              >
+                <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                  <UFormField label="First name" required>
+                    <UInput
+                      v-model="entry.visitor_first_name"
+                      class="w-full"
+                      :aria-label="`Newcomer ${index + 1} first name`"
+                    />
+                  </UFormField>
+                  <UFormField label="Last name" required>
+                    <UInput
+                      v-model="entry.visitor_last_name"
+                      class="w-full"
+                      :aria-label="`Newcomer ${index + 1} last name`"
+                    />
+                  </UFormField>
+                  <UFormField label="Phone">
+                    <UInput
+                      v-model="entry.phone"
+                      class="w-full"
+                      :aria-label="`Newcomer ${index + 1} phone`"
+                    />
+                  </UFormField>
+                  <UFormField label="Email">
+                    <UInput
+                      v-model="entry.email"
+                      class="w-full"
+                      :aria-label="`Newcomer ${index + 1} email`"
+                    />
+                  </UFormField>
+                  <UFormField label="Age group">
+                    <USelect
+                      v-model="entry.age_group"
+                      :items="newcomerAgeOptions"
+                      class="w-full"
+                      :aria-label="`Newcomer ${index + 1} age group`"
+                    />
+                  </UFormField>
+                  <UFormField label="Address" class="sm:col-span-2 lg:col-span-2">
+                    <UInput
+                      v-model="entry.address"
+                      class="w-full"
+                      :aria-label="`Newcomer ${index + 1} address`"
+                    />
+                  </UFormField>
+                  <UFormField label="Notes" class="sm:col-span-2 lg:col-span-4">
+                    <UInput
+                      v-model="entry.notes"
+                      class="w-full"
+                      :aria-label="`Newcomer ${index + 1} notes`"
+                    />
+                  </UFormField>
+                </div>
+                <div v-if="!entry.id" class="mt-2 flex justify-end">
+                  <UButton
+                    size="xs"
+                    color="error"
+                    variant="ghost"
+                    label="Remove"
+                    @click="removeNewcomerEntry(index)"
+                  />
+                </div>
+              </div>
+            </div>
+            <p class="mt-2 text-xs text-gray-500">
+              Total newcomers this date: <strong>{{ totalNewcomers }}</strong>
+            </p>
           </UCard>
 
           <!-- Bible Study sections (previous Wednesday on Sunday sheets) -->
@@ -3058,176 +3602,18 @@ watch(kind, async (next: SheetKind) => {
             </div>
           </UCard>
 
-          <UCard v-if="kind !== 'bible_study'" data-testid="newcomers-bio">
-            <template #header>
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 class="font-semibold">Newcomers — bio details</h2>
-                  <p class="text-xs text-gray-500">
-                    Capture each newcomer’s details for follow-up (saved to the visitors
-                    register — not a manual count).
-                  </p>
-                </div>
-                <UButton
-                  size="xs"
-                  color="neutral"
-                  variant="outline"
-                  icon="i-lucide-user-plus"
-                  label="Add newcomer"
-                  @click="addNewcomerEntry"
-                />
-              </div>
-            </template>
-            <p v-if="newcomers.length === 0" class="text-sm text-gray-500">
-              No newcomers recorded for this date yet.
-            </p>
-            <div v-else class="space-y-3">
-              <div
-                v-for="(entry, index) in newcomers"
-                :key="entry.id ?? `new-${index}`"
-                class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
-              >
-                <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                  <UFormField label="First name" required>
-                    <UInput
-                      v-model="entry.visitor_first_name"
-                      class="w-full"
-                      :aria-label="`Newcomer ${index + 1} first name`"
-                    />
-                  </UFormField>
-                  <UFormField label="Last name" required>
-                    <UInput
-                      v-model="entry.visitor_last_name"
-                      class="w-full"
-                      :aria-label="`Newcomer ${index + 1} last name`"
-                    />
-                  </UFormField>
-                  <UFormField label="Phone">
-                    <UInput
-                      v-model="entry.phone"
-                      class="w-full"
-                      :aria-label="`Newcomer ${index + 1} phone`"
-                    />
-                  </UFormField>
-                  <UFormField label="Email">
-                    <UInput
-                      v-model="entry.email"
-                      class="w-full"
-                      :aria-label="`Newcomer ${index + 1} email`"
-                    />
-                  </UFormField>
-                  <UFormField label="Age group">
-                    <USelect
-                      v-model="entry.age_group"
-                      :items="newcomerAgeOptions"
-                      class="w-full"
-                      :aria-label="`Newcomer ${index + 1} age group`"
-                    />
-                  </UFormField>
-                  <UFormField label="Address" class="sm:col-span-2 lg:col-span-2">
-                    <UInput
-                      v-model="entry.address"
-                      class="w-full"
-                      :aria-label="`Newcomer ${index + 1} address`"
-                    />
-                  </UFormField>
-                  <UFormField label="Notes" class="sm:col-span-2 lg:col-span-4">
-                    <UInput
-                      v-model="entry.notes"
-                      class="w-full"
-                      :aria-label="`Newcomer ${index + 1} notes`"
-                    />
-                  </UFormField>
-                </div>
-                <div v-if="!entry.id" class="mt-2 flex justify-end">
-                  <UButton
-                    size="xs"
-                    color="error"
-                    variant="ghost"
-                    label="Remove"
-                    @click="removeNewcomerEntry(index)"
-                  />
-                </div>
-              </div>
-            </div>
-            <p class="mt-2 text-xs text-gray-500">
-              Total newcomers this date: <strong>{{ totalNewcomers }}</strong>
-            </p>
-          </UCard>
-
-          <UCard
-            v-if="
-              showBlessings &&
-              (kind === 'sunday' || kind === 'special' || kind === 'conference_centre')
-            "
+          <div
+            v-if="draftRestoredAt"
+            class="rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-800"
           >
-            <template #header>
-              <h2 class="font-semibold">Edit blessings (previous edit)</h2>
-              <p class="text-xs text-gray-500">
-                Blessings are added or corrected from a saved sheet, not on the attendance
-                capture form.
-              </p>
-            </template>
-            <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
-              <UFormField label="Salvation">
-                <UInput
-                  v-model="blessings.salvation"
-                  type="number"
-                  min="0"
-                  class="w-full"
-                  aria-label="Salvation count"
-                />
-              </UFormField>
-              <UFormField label="Sanctification">
-                <UInput
-                  v-model="blessings.sanctification"
-                  type="number"
-                  min="0"
-                  class="w-full"
-                  aria-label="Sanctification count"
-                />
-              </UFormField>
-              <UFormField label="Baptism Holy Ghost">
-                <UInput
-                  v-model="blessings.baptism_holy_ghost"
-                  type="number"
-                  min="0"
-                  class="w-full"
-                  aria-label="Baptism of the Holy Ghost count"
-                />
-              </UFormField>
-              <UFormField label="Healing">
-                <UInput
-                  v-model="blessings.healing"
-                  type="number"
-                  min="0"
-                  class="w-full"
-                  aria-label="Healing count"
-                />
-              </UFormField>
-              <UFormField label="Re-anointing">
-                <UInput
-                  v-model="blessings.reanointing"
-                  type="number"
-                  min="0"
-                  class="w-full"
-                  aria-label="Re-anointing count"
-                />
-              </UFormField>
-              <UFormField label="Others">
-                <UInput
-                  v-model="blessings.other_count"
-                  type="number"
-                  min="0"
-                  class="w-full"
-                  aria-label="Other blessings count"
-                />
-              </UFormField>
-              <UFormField label="Total">
-                <p class="py-2 text-lg font-bold tabular-nums">{{ blessingsTotal }}</p>
-              </UFormField>
-            </div>
-          </UCard>
+            <strong>Unsaved draft restored.</strong>
+            Your draft from {{ new Date(draftRestoredAt).toLocaleString() }} was restored
+            — continue where you left off.
+          </div>
+          <p v-if="draftSavedAt" class="text-xs text-gray-500" aria-live="polite">
+            Draft auto-saved locally at {{ new Date(draftSavedAt).toLocaleTimeString() }}.
+            If the connection drops, this form will restore your entries.
+          </p>
 
           <div class="flex flex-wrap items-center gap-2">
             <UButton

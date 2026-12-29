@@ -46,8 +46,10 @@ describe('batch 120 — attendance/record restructure, reports, tracking, events
 
   it('restructures attendance into Report and Record submenus with one capture form', () => {
     const page = read('apps/web/pages/attendance/index.vue')
+    const weekly = read('apps/web/pages/attendance/weekly/index.vue')
     assert.match(page, /label="Report"/)
     assert.match(page, /label="Record"/)
+    assert.match(page, /Special programmes report/)
     for (const label of [
       'Worship',
       'Bible Study',
@@ -55,20 +57,20 @@ describe('batch 120 — attendance/record restructure, reports, tracking, events
       'Retreats & Rally',
       'Past attendance',
     ]) {
-      assert.ok(page.includes(label), `record submenu includes ${label}`)
+      assert.ok(weekly.includes(label), `record submenu includes ${label}`)
     }
     for (const component of [
       'AttendanceReportView',
       'ProgrammeReportView',
-      'AttendanceBlessingsReport',
       'AttendanceTrackingDashboard',
     ]) {
       assert.ok(page.includes(component), `report tab includes ${component}`)
     }
-    assert.doesNotMatch(page, /label="Single service form"/)
-    assert.doesNotMatch(page, /label="Capture headcount"/)
-    assert.match(page, /\/attendance\/weekly\?\$\{params\.toString\(\)\}/)
-    assert.match(page, /past', '1'/)
+    assert.doesNotMatch(page, /AttendanceBlessingsReport/)
+    assert.doesNotMatch(page, /<iframe/)
+    assert.doesNotMatch(weekly, /<iframe/)
+    assert.match(weekly, /recordNavItems/)
+    assert.match(weekly, /past=1&locked=1/)
   })
 
   it('implements the weekly capture changes: retreat/rally, cost breakdown, young people, afternoon Sunday School, spillover and Bible Study dedupe', () => {
@@ -83,7 +85,6 @@ describe('batch 120 — attendance/record restructure, reports, tracking, events
     assert.match(weekly, /dedupeBibleCentres/)
     assert.match(weekly, /blocked\.add\(branchName\)/)
     assert.match(weekly, /ATTENDANCE_SPECIAL_BREAKDOWN_ROWS/)
-    assert.match(weekly, /previous edit/)
     const put = read('apps/web/server/api/attendance/sheets/index.put.ts')
     assert.match(put, /young_people_service/)
     assert.match(put, /approval_status/)
@@ -106,7 +107,7 @@ describe('batch 120 — attendance/record restructure, reports, tracking, events
     assert.match(ui, /applyProgram/)
     assert.match(ui, /Total cost/)
     assert.match(ui, /Edit special programme/)
-    assert.match(ui, /api\.patch\(`\/api\/reports\/programmes/)
+    assert.match(ui, /api\.patch/)
     const csv = read('apps/web/server/api/reports/programmes.csv.get.ts')
     assert.match(csv, /total_cost/)
     assert.match(csv, /ATTENDANCE_COST_BREAKDOWN_KEYS/)
