@@ -78,7 +78,7 @@ describe('batch 121 — attendance follow-ups', () => {
   it('renames special programme topic/theme/names and supports person linking, married/deceased, household and date editing', () => {
     const weekly = read('apps/web/pages/attendance/weekly/index.vue')
     assert.match(weekly, /Topic \/ theme \/ names/)
-    assert.match(weekly, /People \/ topic details/)
+    assert.match(weekly, /People details/)
     assert.match(weekly, /specialPrimaryPerson/)
     assert.match(weekly, /specialMarkMarried/)
     assert.match(weekly, /specialCreateHousehold/)

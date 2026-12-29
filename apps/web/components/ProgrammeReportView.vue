@@ -188,6 +188,8 @@ const editForm = ref({
   secondary_person: '',
   primary_name: '',
   secondary_name: '',
+  primary_not_member: false,
+  secondary_not_member: false,
   mark_married: true,
   create_household: true,
   household_name: '',
@@ -248,6 +250,8 @@ function openEdit(row: ProgrammeReportRow): void {
     secondary_person: row.secondary_person ?? '',
     primary_name: row.primary_name ?? '',
     secondary_name: row.secondary_name ?? '',
+    primary_not_member: !row.primary_person && Boolean(row.primary_name),
+    secondary_not_member: !row.secondary_person && Boolean(row.secondary_name),
     mark_married: true,
     create_household: true,
     household_name: '',
@@ -268,20 +272,10 @@ async function saveEdit(): Promise<void> {
   editError.value = ''
   editNotice.value = ''
   try {
-    const response = await api.patch<{
-      meta?: { household_action?: string | null; household_id?: string | null }
-    }>(`/api/reports/programmes/${editRow.value.id}`, {
+    const payload: Record<string, unknown> = {
       service_date: editForm.value.service_date,
       special_program: editForm.value.special_program,
       special_note: editForm.value.special_note.trim() || null,
-      primary_person: editForm.value.primary_person || null,
-      secondary_person: editForm.value.secondary_person || null,
-      primary_name: editForm.value.primary_name.trim() || null,
-      secondary_name: editForm.value.secondary_name.trim() || null,
-      mark_married: editIsWedding.value && editForm.value.mark_married,
-      create_household: editIsWedding.value && editForm.value.create_household,
-      household_name: editForm.value.household_name.trim() || null,
-      mark_deceased: editIsFuneral.value && editForm.value.mark_deceased,
       cost_breakdown: Object.fromEntries(
         ATTENDANCE_COST_BREAKDOWN_KEYS.map((key) => [
           key,
@@ -289,7 +283,30 @@ async function saveEdit(): Promise<void> {
         ]),
       ),
       total_cost: Number(editForm.value.total_cost) || editCostTotal.value,
-    })
+    }
+    if (editIsWedding.value || editIsFuneral.value) {
+      Object.assign(payload, {
+        primary_person: editForm.value.primary_not_member
+          ? null
+          : editForm.value.primary_person || null,
+        secondary_person: editForm.value.secondary_not_member
+          ? null
+          : editForm.value.secondary_person || null,
+        primary_name: editForm.value.primary_not_member
+          ? editForm.value.primary_name.trim() || null
+          : null,
+        secondary_name: editForm.value.secondary_not_member
+          ? editForm.value.secondary_name.trim() || null
+          : null,
+        mark_married: editIsWedding.value && editForm.value.mark_married,
+        create_household: editIsWedding.value && editForm.value.create_household,
+        household_name: editForm.value.household_name.trim() || null,
+        mark_deceased: editIsFuneral.value && editForm.value.mark_deceased,
+      })
+    }
+    const response = await api.patch<{
+      meta?: { household_action?: string | null; household_id?: string | null }
+    }>(`/api/reports/programmes/${editRow.value.id}`, payload)
     const meta = response?.meta
     const householdText = meta?.household_id
       ? ` Household ${meta.household_action ?? 'saved'}.`
@@ -653,37 +670,71 @@ async function saveEdit(): Promise<void> {
               placeholder="e.g. Christmas Service 2026 / Ade & Bisi / Late Chief John"
             />
           </UFormField>
-          <div class="grid gap-3 sm:grid-cols-2">
-            <UFormField :label="editPrimaryLabel">
+          <div v-if="editIsWedding || editIsFuneral" class="grid gap-3 sm:grid-cols-2">
+            <div>
+              <div class="mb-1 flex items-center justify-between gap-2">
+                <span class="text-xs font-medium">{{ editPrimaryLabel }}</span>
+                <label class="flex items-center gap-1 text-xs">
+                  <UCheckbox
+                    v-model="editForm.primary_not_member"
+                    @update:model-value="
+                      (v: boolean | 'indeterminate') => {
+                        editForm.primary_not_member = v === true
+                        editForm.primary_person = ''
+                      }
+                    "
+                  />
+                  Not a member
+                </label>
+              </div>
               <EntitySelect
+                v-if="!editForm.primary_not_member"
                 v-model="editForm.primary_person"
                 :items="editPersonOptions"
-                placeholder="Link a person (optional)"
+                placeholder="Select from People"
                 class="w-full"
                 @update:search-term="onPersonSearch"
               />
               <UInput
+                v-else
                 v-model="editForm.primary_name"
-                class="mt-2 w-full"
-                placeholder="Or type the name manually"
-                aria-label="Primary person manual name"
+                class="w-full"
+                placeholder="Type the full name"
+                aria-label="Primary person name"
               />
-            </UFormField>
-            <UFormField :label="editSecondaryLabel">
+            </div>
+            <div>
+              <div class="mb-1 flex items-center justify-between gap-2">
+                <span class="text-xs font-medium">{{ editSecondaryLabel }}</span>
+                <label class="flex items-center gap-1 text-xs">
+                  <UCheckbox
+                    v-model="editForm.secondary_not_member"
+                    @update:model-value="
+                      (v: boolean | 'indeterminate') => {
+                        editForm.secondary_not_member = v === true
+                        editForm.secondary_person = ''
+                      }
+                    "
+                  />
+                  Not a member
+                </label>
+              </div>
               <EntitySelect
+                v-if="!editForm.secondary_not_member"
                 v-model="editForm.secondary_person"
                 :items="editPersonOptions"
-                placeholder="Link a second person (optional)"
+                placeholder="Select from People"
                 class="w-full"
                 @update:search-term="onPersonSearch"
               />
               <UInput
+                v-else
                 v-model="editForm.secondary_name"
-                class="mt-2 w-full"
-                placeholder="Or type the name manually"
-                aria-label="Secondary person manual name"
+                class="w-full"
+                placeholder="Type the full name"
+                aria-label="Secondary person name"
               />
-            </UFormField>
+            </div>
           </div>
           <div
             v-if="editIsWedding"

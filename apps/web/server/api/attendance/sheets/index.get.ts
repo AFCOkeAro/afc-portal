@@ -19,6 +19,8 @@ interface SessionRow {
   is_special: boolean | null
   special_note: string | null
   young_people_service?: boolean | null
+  preacher_name?: string | null
+  sermon_topic?: string | null
 }
 
 interface CountRow {
@@ -39,6 +41,8 @@ const SESSION_FIELDS = [
   'is_special',
   'special_note',
   'young_people_service',
+  'preacher_name',
+  'sermon_topic',
   'headcount_total',
   'headcount_men',
   'headcount_women',
@@ -426,6 +430,8 @@ export async function assembleWeeklySheet(
       held: session.held !== false,
       is_special: session.is_special === true,
       young_people_service: session.young_people_service === true,
+      preacher_name: session.preacher_name ?? null,
+      sermon_topic: session.sermon_topic ?? null,
       special_note: session.special_note,
       rows: visibleRows,
     }

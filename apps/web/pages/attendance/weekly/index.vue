@@ -30,13 +30,23 @@ const lockedKind = computed(() => route.query.locked === '1')
 const showHistory = computed(() => pastOnly.value)
 const editingHistory = ref(false)
 const showBlessings = computed(() => kind.value === 'sunday' || kind.value === 'special')
+const RETREAT_RALLY_KEYS = [
+  'retreat',
+  'rally',
+  ...ATTENDANCE_RETREAT_RALLY_PROGRAMS,
+] as readonly string[]
+function isRetreatRallyProgramme(value: string): boolean {
+  return RETREAT_RALLY_KEYS.includes(value)
+}
 const activeRecordTab = computed(() =>
   pastOnly.value
     ? 'past'
     : kind.value === 'bible_study'
       ? 'bible_study'
       : kind.value === 'special'
-        ? 'retreats_rally'
+        ? isRetreatRallyProgramme(specialProgram.value)
+          ? 'retreats_rally'
+          : 'special_programs'
         : kind.value === 'conference_centre'
           ? 'teachers_conference'
           : 'worship',
@@ -66,7 +76,13 @@ const recordNavItems = computed(() => {
       id: 'retreats_rally',
       label: 'Retreats & Rally',
       icon: 'i-lucide-tent',
-      to: `/attendance/weekly?kind=special&capture=1&locked=1${branchParam}`,
+      to: `/attendance/weekly?kind=special&special_program=easter_retreat&capture=1&locked=1${branchParam}`,
+    },
+    {
+      id: 'special_programs',
+      label: 'Special Programs',
+      icon: 'i-lucide-calendar-heart',
+      to: `/attendance/weekly?kind=special&special_program=wedding&capture=1&locked=1${branchParam}`,
     },
     {
       id: 'past',
@@ -76,6 +92,16 @@ const recordNavItems = computed(() => {
     },
   ]
 })
+const expandedServices = ref<Record<string, boolean>>({})
+function isServiceExpanded(serviceKey: string): boolean {
+  return expandedServices.value[serviceKey] === true
+}
+function toggleService(serviceKey: string): void {
+  expandedServices.value = {
+    ...expandedServices.value,
+    [serviceKey]: !isServiceExpanded(serviceKey),
+  }
+}
 const embeddedBodyClass = 'attendance-weekly-embedded'
 watch(
   embedded,
@@ -138,6 +164,8 @@ interface ServiceState {
   is_special: boolean
   special_note: string
   young_people_service?: boolean
+  preacher_name?: string
+  sermon_topic?: string
   centre_id?: string | null
   centre_label?: string | null
   extended?: boolean
@@ -219,6 +247,8 @@ interface LoadedSheet {
     held: boolean
     is_special: boolean
     young_people_service?: boolean
+    preacher_name?: string | null
+    sermon_topic?: string | null
     special_note: string | null
     rows: Array<{
       category: string
@@ -304,16 +334,19 @@ const canEditSheet = computed(
 )
 const todayIsoDate = new Date().toISOString().slice(0, 10)
 const serviceDate = ref(defaultDateFor(kind.value))
-const specialProgram = ref('easter_retreat')
+function initialSpecialProgram(): string {
+  const raw =
+    typeof route.query.special_program === 'string' ? route.query.special_program : ''
+  if ((ATTENDANCE_SPECIAL_PROGRAMS as readonly string[]).includes(raw)) return raw
+  if (route.query.mode === 'special') return 'wedding'
+  return 'easter_retreat'
+}
+const specialProgram = ref(initialSpecialProgram())
 const specialProgramOptions = computed(() => {
-  const ordered = [
-    ...ATTENDANCE_RETREAT_RALLY_PROGRAMS,
-    ...ATTENDANCE_SPECIAL_PROGRAMS.filter(
-      (value) =>
-        !(ATTENDANCE_RETREAT_RALLY_PROGRAMS as readonly string[]).includes(value),
-    ),
-  ].filter((value, index, arr) => arr.indexOf(value) === index)
-  return ordered.map((value) => ({
+  const ordered = isRetreatRallyProgramme(specialProgram.value)
+    ? RETREAT_RALLY_KEYS
+    : ATTENDANCE_SPECIAL_PROGRAMS.filter((value) => !RETREAT_RALLY_KEYS.includes(value))
+  return [...new Set(ordered)].map((value) => ({
     value,
     label: ATTENDANCE_SPECIAL_PROGRAM_LABELS[value] ?? value,
   }))
@@ -332,6 +365,8 @@ const specialPrimaryPerson = ref('')
 const specialSecondaryPerson = ref('')
 const specialPrimaryName = ref('')
 const specialSecondaryName = ref('')
+const specialPrimaryNotMember = ref(false)
+const specialSecondaryNotMember = ref(false)
 const specialHouseholdName = ref('')
 const specialCreateHousehold = ref(true)
 const specialMarkMarried = ref(true)
@@ -494,6 +529,14 @@ const newcomerAgeOptions = [
   { label: 'Child', value: 'child' },
   { label: 'Unknown', value: 'unknown' },
 ]
+
+function normalizeServiceState(service: ServiceState): ServiceState {
+  return {
+    ...service,
+    preacher_name: service.preacher_name ?? '',
+    sermon_topic: service.sermon_topic ?? '',
+  }
+}
 
 function defaultServices(k: string): ServiceState[] {
   if (k === 'bible_study') {
@@ -1317,7 +1360,8 @@ async function loadSheet(): Promise<void> {
   hydratingSheet.value = true
   draftSavedAt.value = null
   draftRestoredAt.value = null
-  services.value = defaultServices(kind.value)
+  expandedServices.value = {}
+  services.value = defaultServices(kind.value).map(normalizeServiceState)
   newcomers.value = []
   childDedications.value = []
   bibleStudySubmitted.value = false
@@ -1345,6 +1389,8 @@ async function loadSheet(): Promise<void> {
   specialSecondaryPerson.value = ''
   specialPrimaryName.value = ''
   specialSecondaryName.value = ''
+  specialPrimaryNotMember.value = false
+  specialSecondaryNotMember.value = false
   specialHouseholdName.value = ''
   specialCreateHousehold.value = true
   specialMarkMarried.value = true
@@ -1394,7 +1440,7 @@ async function loadSheet(): Promise<void> {
         )
       }
       // Rebuild defaults with the catalogues, then merge saved values.
-      services.value = defaultServices(kind.value)
+      services.value = defaultServices(kind.value).map(normalizeServiceState)
       bibleStudySubmitted.value = sheet.bible_study_submitted === true
       teachersConferenceSubmitted.value = sheet.teachers_conference_submitted === true
       teachersConferenceManualSubmitted.value =
@@ -1414,6 +1460,9 @@ async function loadSheet(): Promise<void> {
       specialSecondaryPerson.value = sheet.secondary_person ?? ''
       specialPrimaryName.value = sheet.primary_name ?? ''
       specialSecondaryName.value = sheet.secondary_name ?? ''
+      specialPrimaryNotMember.value = !sheet.primary_person && Boolean(sheet.primary_name)
+      specialSecondaryNotMember.value =
+        !sheet.secondary_person && Boolean(sheet.secondary_name)
       specialCreateHousehold.value = true
       childDedications.value = (sheet.child_dedications ?? []).map((row) => ({
         id: row.id,
@@ -1462,6 +1511,8 @@ async function loadSheet(): Promise<void> {
         target.held = saved.held !== false
         target.is_special = saved.is_special === true
         target.young_people_service = saved.young_people_service === true
+        target.preacher_name = saved.preacher_name ?? ''
+        target.sermon_topic = saved.sermon_topic ?? ''
         target.special_note = saved.special_note ?? ''
         if (saved.extended_sunday_school) {
           target.extended = true
@@ -1617,14 +1668,27 @@ async function saveSheet(): Promise<void> {
               ]),
             ),
             total_cost: costBreakdownTotal.value,
-            primary_person: specialPrimaryPerson.value || null,
-            secondary_person: specialSecondaryPerson.value || null,
-            primary_name: specialPrimaryName.value.trim() || null,
-            secondary_name: specialSecondaryName.value.trim() || null,
-            mark_married: specialIsWedding.value && specialMarkMarried.value,
-            create_household: specialIsWedding.value && specialCreateHousehold.value,
-            household_name: specialHouseholdName.value.trim() || null,
-            mark_deceased: specialIsFuneral.value && specialMarkDeceased.value,
+            ...(specialIsWedding.value || specialIsFuneral.value
+              ? {
+                  primary_person: specialPrimaryNotMember.value
+                    ? null
+                    : specialPrimaryPerson.value || null,
+                  secondary_person: specialSecondaryNotMember.value
+                    ? null
+                    : specialSecondaryPerson.value || null,
+                  primary_name: specialPrimaryNotMember.value
+                    ? specialPrimaryName.value.trim() || null
+                    : null,
+                  secondary_name: specialSecondaryNotMember.value
+                    ? specialSecondaryName.value.trim() || null
+                    : null,
+                  mark_married: specialIsWedding.value && specialMarkMarried.value,
+                  create_household:
+                    specialIsWedding.value && specialCreateHousehold.value,
+                  household_name: specialHouseholdName.value.trim() || null,
+                  mark_deceased: specialIsFuneral.value && specialMarkDeceased.value,
+                }
+              : {}),
           }
         : {}),
       ...(kind.value === 'sunday' ? { child_dedications: childDedicationPayload() } : {}),
@@ -1650,6 +1714,8 @@ async function saveSheet(): Promise<void> {
         is_special: s.extended ? true : s.is_special,
         young_people_service:
           s.service_key === 'revival' && s.young_people_service === true,
+        preacher_name: s.preacher_name?.trim() || null,
+        sermon_topic: s.sermon_topic?.trim() || null,
         extended_sunday_school: s.extended === true,
         central_class: s.service_key === 'sunday_school' && s.central_class === true,
         combined_class: s.service_key === 'elementary' && s.combined_class === true,
@@ -1775,6 +1841,8 @@ function draftPayload(): Record<string, unknown> {
     specialSecondaryPerson: specialSecondaryPerson.value,
     specialPrimaryName: specialPrimaryName.value,
     specialSecondaryName: specialSecondaryName.value,
+    specialPrimaryNotMember: specialPrimaryNotMember.value,
+    specialSecondaryNotMember: specialSecondaryNotMember.value,
     specialHouseholdName: specialHouseholdName.value,
     specialCreateHousehold: specialCreateHousehold.value,
     specialMarkMarried: specialMarkMarried.value,
@@ -1837,6 +1905,12 @@ function restoreDraft(): boolean {
     }
     if (typeof draft.specialSecondaryName === 'string') {
       specialSecondaryName.value = draft.specialSecondaryName
+    }
+    if (typeof draft.specialPrimaryNotMember === 'boolean') {
+      specialPrimaryNotMember.value = draft.specialPrimaryNotMember
+    }
+    if (typeof draft.specialSecondaryNotMember === 'boolean') {
+      specialSecondaryNotMember.value = draft.specialSecondaryNotMember
     }
     if (typeof draft.specialHouseholdName === 'string') {
       specialHouseholdName.value = draft.specialHouseholdName
@@ -1903,6 +1977,8 @@ watch(
     specialSecondaryPerson,
     specialPrimaryName,
     specialSecondaryName,
+    specialPrimaryNotMember,
+    specialSecondaryNotMember,
     specialHouseholdName,
     specialCreateHousehold,
     specialMarkMarried,
@@ -2019,6 +2095,29 @@ watch(kind, async (next: SheetKind) => {
           : lastSundayIso()
   if (accessVia.value) await loadSheet()
 })
+
+watch(
+  () => [route.query.kind, route.query.special_program] as const,
+  ([nextKind, nextProgram]: readonly [unknown, unknown]) => {
+    if (skipKindReset.value) return
+    if (
+      typeof nextKind === 'string' &&
+      ['sunday', 'bible_study', 'special', 'conference_centre'].includes(nextKind) &&
+      nextKind !== kind.value
+    ) {
+      kind.value = nextKind as SheetKind
+      return
+    }
+    if (
+      kind.value === 'special' &&
+      typeof nextProgram === 'string' &&
+      (ATTENDANCE_SPECIAL_PROGRAMS as readonly string[]).includes(nextProgram) &&
+      nextProgram !== specialProgram.value
+    ) {
+      specialProgram.value = nextProgram
+    }
+  },
+)
 </script>
 
 <template>
@@ -2291,41 +2390,78 @@ watch(kind, async (next: SheetKind) => {
           </div>
         </div>
         <div
-          v-if="kind === 'special' && !pastOnly"
+          v-if="kind === 'special' && !pastOnly && (specialIsWedding || specialIsFuneral)"
           class="mt-4 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
         >
-          <h3 class="text-sm font-semibold">People / topic details</h3>
+          <h3 class="text-sm font-semibold">People details</h3>
           <p class="mb-3 text-xs text-gray-500">
-            Link people where available or type names manually. Weddings can create a
-            household; funerals can mark the deceased person.
+            Select from People or tick “Not a member” to type the name manually.
           </p>
           <div class="grid gap-3 sm:grid-cols-2">
-            <UFormField :label="specialPrimaryLabel">
+            <div>
+              <div class="mb-1 flex items-center justify-between gap-2">
+                <span class="text-xs font-medium">{{ specialPrimaryLabel }}</span>
+                <label class="flex items-center gap-1 text-xs">
+                  <UCheckbox
+                    v-model="specialPrimaryNotMember"
+                    @update:model-value="
+                      (v: boolean | 'indeterminate') => {
+                        specialPrimaryNotMember = v === true
+                        specialPrimaryPerson = ''
+                      }
+                    "
+                  />
+                  Not a member
+                </label>
+              </div>
               <USelect
+                v-if="!specialPrimaryNotMember"
                 v-model="specialPrimaryPerson"
                 :items="memberOptions"
-                placeholder="Link a person (optional)"
+                placeholder="Select from People"
                 class="w-full"
+                aria-label="Primary person"
               />
               <UInput
+                v-else
                 v-model="specialPrimaryName"
-                class="mt-2 w-full"
-                placeholder="Or type the name manually"
+                class="w-full"
+                placeholder="Type the full name"
+                aria-label="Primary person name"
               />
-            </UFormField>
-            <UFormField :label="specialSecondaryLabel">
+            </div>
+            <div>
+              <div class="mb-1 flex items-center justify-between gap-2">
+                <span class="text-xs font-medium">{{ specialSecondaryLabel }}</span>
+                <label class="flex items-center gap-1 text-xs">
+                  <UCheckbox
+                    v-model="specialSecondaryNotMember"
+                    @update:model-value="
+                      (v: boolean | 'indeterminate') => {
+                        specialSecondaryNotMember = v === true
+                        specialSecondaryPerson = ''
+                      }
+                    "
+                  />
+                  Not a member
+                </label>
+              </div>
               <USelect
+                v-if="!specialSecondaryNotMember"
                 v-model="specialSecondaryPerson"
                 :items="memberOptions"
-                placeholder="Link a second person (optional)"
+                placeholder="Select from People"
                 class="w-full"
+                aria-label="Secondary person"
               />
               <UInput
+                v-else
                 v-model="specialSecondaryName"
-                class="mt-2 w-full"
-                placeholder="Or type the name manually"
+                class="w-full"
+                placeholder="Type the full name"
+                aria-label="Secondary person name"
               />
-            </UFormField>
+            </div>
           </div>
           <div
             v-if="specialIsWedding"
@@ -2794,6 +2930,19 @@ watch(kind, async (next: SheetKind) => {
           <UCard v-for="service in services" :key="service.service_key">
             <template #header>
               <div class="flex flex-wrap items-center gap-3">
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  :icon="
+                    isServiceExpanded(service.service_key)
+                      ? 'i-lucide-chevron-down'
+                      : 'i-lucide-chevron-right'
+                  "
+                  :aria-expanded="isServiceExpanded(service.service_key)"
+                  :aria-label="`${isServiceExpanded(service.service_key) ? 'Collapse' : 'Expand'} ${service.label} attendance`"
+                  @click="toggleService(service.service_key)"
+                />
                 <h2 class="font-semibold">{{ service.label }}</h2>
                 <span class="ms-auto flex flex-wrap items-center gap-4 text-sm">
                   <label
@@ -2878,183 +3027,215 @@ watch(kind, async (next: SheetKind) => {
               </div>
             </template>
 
-            <p v-if="service.extended" class="text-sm text-gray-500">
-              Extended Sunday School — this service shares the Sunday School attendance
-              above; no separate Devotional counts.
-            </p>
-            <p v-else-if="!service.held" class="text-sm text-gray-500">
-              Marked as not held this week — no counts needed.
-            </p>
-            <div v-else class="overflow-x-auto">
-              <table class="min-w-full text-sm">
-                <thead>
-                  <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
-                    <th class="px-2 py-1.5 font-medium">
-                      {{
-                        service.service_key === 'prayer_room'
-                          ? 'Time'
-                          : service.service_key === 'bible_study'
-                            ? 'Centre'
-                            : service.service_key === 'sunday_school'
-                              ? service.central_class
-                                ? 'Group'
-                                : 'Class'
-                              : service.service_key === 'elementary'
-                                ? service.combined_class
+            <template v-if="isServiceExpanded(service.service_key)">
+              <div
+                v-if="
+                  !service.extended &&
+                  ['devotional_children', 'devotional_adults', 'revival'].includes(
+                    service.service_key,
+                  )
+                "
+                class="mb-3 grid gap-3 sm:grid-cols-2"
+              >
+                <UFormField label="Preacher's name">
+                  <UInput
+                    v-model="service.preacher_name"
+                    class="w-full"
+                    placeholder="Who preached?"
+                    :aria-label="`${service.label} preacher name`"
+                  />
+                </UFormField>
+                <UFormField label="Topic">
+                  <UInput
+                    v-model="service.sermon_topic"
+                    class="w-full"
+                    placeholder="Topic / theme"
+                    :aria-label="`${service.label} topic`"
+                  />
+                </UFormField>
+              </div>
+
+              <p v-if="service.extended" class="text-sm text-gray-500">
+                Extended Sunday School — this service shares the Sunday School attendance
+                above; no separate Devotional counts.
+              </p>
+              <p v-else-if="!service.held" class="text-sm text-gray-500">
+                Marked as not held this week — no counts needed.
+              </p>
+              <div v-else class="overflow-x-auto">
+                <table class="min-w-full text-sm">
+                  <thead>
+                    <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
+                      <th class="px-2 py-1.5 font-medium">
+                        {{
+                          service.service_key === 'prayer_room'
+                            ? 'Time'
+                            : service.service_key === 'bible_study'
+                              ? 'Centre'
+                              : service.service_key === 'sunday_school'
+                                ? service.central_class
                                   ? 'Group'
                                   : 'Class'
-                                : kind === 'conference_centre'
-                                  ? 'Event'
-                                  : 'Group'
-                      }}
-                    </th>
-                    <th class="px-2 py-1.5 font-medium">Male</th>
-                    <th class="px-2 py-1.5 font-medium">Female</th>
-                    <th class="px-2 py-1.5 font-medium">Total</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr
-                    v-for="row in service.rows"
-                    :key="`${service.service_key}:${row.category}`"
-                    class="border-t border-gray-100 dark:border-gray-800"
-                  >
-                    <td class="px-2 py-1.5 font-medium">{{ row.label }}</td>
-                    <td class="px-2 py-1.5">
-                      <UInput
-                        :model-value="row.male"
-                        type="number"
-                        min="0"
-                        class="w-24"
-                        :disabled="row.total !== ''"
-                        :aria-label="`${service.label} ${row.label} male`"
-                        @update:model-value="
-                          (v: string | number) => {
-                            row.male = String(v ?? '')
-                            if (row.male !== '') row.total = ''
-                          }
-                        "
-                      />
-                    </td>
-                    <td class="px-2 py-1.5">
-                      <UInput
-                        :model-value="row.female"
-                        type="number"
-                        min="0"
-                        class="w-24"
-                        :disabled="row.total !== ''"
-                        :aria-label="`${service.label} ${row.label} female`"
-                        @update:model-value="
-                          (v: string | number) => {
-                            row.female = String(v ?? '')
-                            if (row.female !== '') row.total = ''
-                          }
-                        "
-                      />
-                    </td>
-                    <td class="px-2 py-1.5">
-                      <UInput
-                        :model-value="
-                          row.male !== '' || row.female !== ''
-                            ? String(rowTotal(row))
-                            : row.total
-                        "
-                        type="number"
-                        min="0"
-                        class="w-24"
-                        :readonly="row.male !== '' || row.female !== ''"
-                        :aria-label="`${service.label} ${row.label} total`"
-                        @update:model-value="
-                          (v: string | number) => {
-                            if (row.male === '' && row.female === '')
-                              row.total = String(v ?? '')
-                          }
-                        "
-                      />
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+                                : service.service_key === 'elementary'
+                                  ? service.combined_class
+                                    ? 'Group'
+                                    : 'Class'
+                                  : kind === 'conference_centre'
+                                    ? 'Event'
+                                    : 'Group'
+                        }}
+                      </th>
+                      <th class="px-2 py-1.5 font-medium">Male</th>
+                      <th class="px-2 py-1.5 font-medium">Female</th>
+                      <th class="px-2 py-1.5 font-medium">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      v-for="row in service.rows"
+                      :key="`${service.service_key}:${row.category}`"
+                      class="border-t border-gray-100 dark:border-gray-800"
+                    >
+                      <td class="px-2 py-1.5 font-medium">{{ row.label }}</td>
+                      <td class="px-2 py-1.5">
+                        <UInput
+                          :model-value="row.male"
+                          type="number"
+                          min="0"
+                          class="w-24"
+                          :disabled="row.total !== ''"
+                          :aria-label="`${service.label} ${row.label} male`"
+                          @update:model-value="
+                            (v: string | number) => {
+                              row.male = String(v ?? '')
+                              if (row.male !== '') row.total = ''
+                            }
+                          "
+                        />
+                      </td>
+                      <td class="px-2 py-1.5">
+                        <UInput
+                          :model-value="row.female"
+                          type="number"
+                          min="0"
+                          class="w-24"
+                          :disabled="row.total !== ''"
+                          :aria-label="`${service.label} ${row.label} female`"
+                          @update:model-value="
+                            (v: string | number) => {
+                              row.female = String(v ?? '')
+                              if (row.female !== '') row.total = ''
+                            }
+                          "
+                        />
+                      </td>
+                      <td class="px-2 py-1.5">
+                        <UInput
+                          :model-value="
+                            row.male !== '' || row.female !== ''
+                              ? String(rowTotal(row))
+                              : row.total
+                          "
+                          type="number"
+                          min="0"
+                          class="w-24"
+                          :readonly="row.male !== '' || row.female !== ''"
+                          :aria-label="`${service.label} ${row.label} total`"
+                          @update:model-value="
+                            (v: string | number) => {
+                              if (row.male === '' && row.female === '')
+                                row.total = String(v ?? '')
+                            }
+                          "
+                        />
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
 
-            <!-- Custom Sunday School class rows -->
-            <div
-              v-if="
-                service.service_key === 'sunday_school' &&
-                service.held &&
-                !service.central_class
-              "
-              class="mt-3 border-t border-gray-100 pt-3 dark:border-gray-800"
-            >
-              <p class="mb-2 text-xs font-bold uppercase tracking-wide text-gray-500">
-                Custom class rows
-              </p>
+              <!-- Custom Sunday School class rows -->
               <div
-                v-for="custom in customSsRows"
-                :key="custom.uid"
-                class="mb-2 flex flex-wrap items-end gap-2"
+                v-if="
+                  service.service_key === 'sunday_school' &&
+                  service.held &&
+                  !service.central_class
+                "
+                class="mt-3 border-t border-gray-100 pt-3 dark:border-gray-800"
               >
-                <UFormField label="Level">
-                  <USelect
-                    v-model="custom.level"
-                    :items="SS_LEVEL_OPTIONS"
-                    class="w-32"
-                    :aria-label="`Custom class level ${custom.uid}`"
-                    @update:model-value="syncCustomSsRows"
+                <p class="mb-2 text-xs font-bold uppercase tracking-wide text-gray-500">
+                  Custom class rows
+                </p>
+                <div
+                  v-for="custom in customSsRows"
+                  :key="custom.uid"
+                  class="mb-2 flex flex-wrap items-end gap-2"
+                >
+                  <UFormField label="Level">
+                    <USelect
+                      v-model="custom.level"
+                      :items="SS_LEVEL_OPTIONS"
+                      class="w-32"
+                      :aria-label="`Custom class level ${custom.uid}`"
+                      @update:model-value="syncCustomSsRows"
+                    />
+                  </UFormField>
+                  <UFormField label="Age group">
+                    <UInput
+                      v-model="custom.ageGroup"
+                      placeholder="e.g. 2–4"
+                      class="w-28"
+                      :aria-label="`Custom class age group ${custom.uid}`"
+                      @update:model-value="syncCustomSsRows"
+                    />
+                  </UFormField>
+                  <UFormField label="Gender">
+                    <USelect
+                      v-model="custom.gender"
+                      :items="SS_GENDER_OPTIONS"
+                      class="w-40"
+                      :aria-label="`Custom class gender ${custom.uid}`"
+                      @update:model-value="syncCustomSsRows"
+                    />
+                  </UFormField>
+                  <UFormField label="Language">
+                    <USelect
+                      v-model="custom.language"
+                      :items="SS_LANGUAGE_OPTIONS"
+                      class="w-36"
+                      :aria-label="`Custom class language ${custom.uid}`"
+                      @update:model-value="syncCustomSsRows"
+                    />
+                  </UFormField>
+                  <span class="pb-2 text-xs text-gray-500">{{
+                    customSsLabel(custom)
+                  }}</span>
+                  <UButton
+                    size="xs"
+                    color="error"
+                    variant="ghost"
+                    icon="i-lucide-trash-2"
+                    :aria-label="`Remove custom class row ${customSsLabel(custom)}`"
+                    @click="removeCustomSsRow(custom.uid)"
                   />
-                </UFormField>
-                <UFormField label="Age group">
-                  <UInput
-                    v-model="custom.ageGroup"
-                    placeholder="e.g. 2–4"
-                    class="w-28"
-                    :aria-label="`Custom class age group ${custom.uid}`"
-                    @update:model-value="syncCustomSsRows"
-                  />
-                </UFormField>
-                <UFormField label="Gender">
-                  <USelect
-                    v-model="custom.gender"
-                    :items="SS_GENDER_OPTIONS"
-                    class="w-40"
-                    :aria-label="`Custom class gender ${custom.uid}`"
-                    @update:model-value="syncCustomSsRows"
-                  />
-                </UFormField>
-                <UFormField label="Language">
-                  <USelect
-                    v-model="custom.language"
-                    :items="SS_LANGUAGE_OPTIONS"
-                    class="w-36"
-                    :aria-label="`Custom class language ${custom.uid}`"
-                    @update:model-value="syncCustomSsRows"
-                  />
-                </UFormField>
-                <span class="pb-2 text-xs text-gray-500">{{
-                  customSsLabel(custom)
-                }}</span>
+                </div>
                 <UButton
                   size="xs"
-                  color="error"
-                  variant="ghost"
-                  icon="i-lucide-trash-2"
-                  :aria-label="`Remove custom class row ${customSsLabel(custom)}`"
-                  @click="removeCustomSsRow(custom.uid)"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-plus"
+                  label="Add class row"
+                  @click="addCustomSsRow"
                 />
+                <p class="mt-1 text-xs text-gray-500">
+                  Sunday School still needs at least one class row with figures, besides
+                  Teachers.
+                </p>
               </div>
-              <UButton
-                size="xs"
-                color="neutral"
-                variant="outline"
-                icon="i-lucide-plus"
-                label="Add class row"
-                @click="addCustomSsRow"
-              />
-              <p class="mt-1 text-xs text-gray-500">
-                Sunday School still needs at least one class row with figures, besides
-                Teachers.
-              </p>
-            </div>
+            </template>
+            <p v-else class="text-xs text-gray-500">
+              Click the arrow to open {{ service.label }} attendance details.
+            </p>
           </UCard>
 
           <UCard v-if="showBlessings">

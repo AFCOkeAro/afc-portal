@@ -15,6 +15,8 @@ export interface AttendanceSummaryService {
   label: string
   sessionName: string | null
   held: boolean
+  preacherName: string | null
+  sermonTopic: string | null
   rows: AttendanceSummaryRow[]
   total: number
 }
@@ -132,6 +134,8 @@ interface RawSession {
   held?: boolean | null
   is_special?: boolean | null
   special_note?: string | null
+  preacher_name?: string | null
+  sermon_topic?: string | null
   bsc?: string | null
   headcount_total?: number | null
 }
@@ -352,7 +356,7 @@ export async function loadAttendanceSummaryReport(
               ],
             },
             fields:
-              'id,branch,session_date,sheet_service_key,session_type,session_name,held,is_special,special_note,bsc,headcount_total',
+              'id,branch,session_date,sheet_service_key,session_type,session_name,held,is_special,special_note,preacher_name,sermon_topic,bsc,headcount_total',
             limit: -1,
           },
         }).catch(() => ({ data: [] as RawSession[] })),
@@ -392,7 +396,7 @@ export async function loadAttendanceSummaryReport(
           query: {
             filter: { sheet_id: { _in: allSheetIds } },
             fields:
-              'id,sheet_id,branch,session_date,sheet_service_key,session_type,session_name,held,is_special,special_note,bsc,headcount_total',
+              'id,sheet_id,branch,session_date,sheet_service_key,session_type,session_name,held,is_special,special_note,preacher_name,sermon_topic,bsc,headcount_total',
             limit: -1,
           },
         },
@@ -462,7 +466,16 @@ export async function loadAttendanceSummaryReport(
     prayerTimes: [string, string],
   ): AttendanceSummaryService => {
     if (!session) {
-      return { key, label, sessionName: null, held: false, rows: [], total: 0 }
+      return {
+        key,
+        label,
+        sessionName: null,
+        held: false,
+        preacherName: null,
+        sermonTopic: null,
+        rows: [],
+        total: 0,
+      }
     }
     const rowsMap = new Map<string, AttendanceSummaryRow>()
     for (const count of countsBySession.get(String(session.id)) ?? []) {
@@ -492,6 +505,8 @@ export async function loadAttendanceSummaryReport(
       label,
       sessionName: session.session_name ?? label,
       held,
+      preacherName: session.preacher_name ?? null,
+      sermonTopic: session.sermon_topic ?? null,
       rows,
       total,
     }

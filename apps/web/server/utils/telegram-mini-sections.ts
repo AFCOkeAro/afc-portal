@@ -603,6 +603,14 @@ function organiserEventSections(access: TelegramMiniAccess): MiniSection[] {
         to: `/organiser/events/${event.id}?tab=${entry.tab}`,
       }
     })
+    tiles.push({
+      key: `organiser:${event.id}:feedback`,
+      label: 'Feedback',
+      description: 'View and manage event feedback',
+      icon: 'i-lucide-message-square-heart',
+      tab: 'overview',
+      to: `/organiser/events/${event.id}?tab=feedback`,
+    })
     if (access.organiserRegistrationEventIds.includes(event.id)) {
       tiles.push({
         key: `organiser:${event.id}:scanner`,

@@ -113,6 +113,18 @@ function branchSvg(
       `<text x="${width / 2}" y="${y + 20}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#111">${esc(service.label.toUpperCase())}</text>`,
     )
     y += 28
+    if (service.preacherName || service.sermonTopic) {
+      const details = [
+        service.preacherName ? `Preacher: ${service.preacherName}` : '',
+        service.sermonTopic ? `Topic: ${service.sermonTopic}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      parts.push(
+        `<text x="10" y="${y + 17}" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#333">${esc(details)}</text>`,
+      )
+      y += 24
+    }
     if (!service.held) {
       parts.push(
         `<text x="10" y="${y + 18}" font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#555">Not held this Sunday.</text>`,

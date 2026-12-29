@@ -563,6 +563,8 @@ export default defineEventHandler(async (event) => {
         is_special: extendedSS ? true : service.is_special,
         young_people_service:
           service.service_key === 'revival' && service.young_people_service === true,
+        preacher_name: service.preacher_name ?? null,
+        sermon_topic: service.sermon_topic ?? null,
         special_note: specialNote,
         public_visible: false,
         requires_checkout: false,
@@ -895,6 +897,24 @@ export default defineEventHandler(async (event) => {
           : form.kind === 'conference_centre'
             ? 'Conference centre'
             : 'Sunday'
+    const sermonLines = form.services
+      .filter(
+        (service) =>
+          service.held !== false &&
+          ['devotional_children', 'devotional_adults', 'revival'].includes(
+            service.service_key,
+          ) &&
+          (service.preacher_name || service.sermon_topic),
+      )
+      .map((service) => {
+        const label =
+          service.service_key === 'revival'
+            ? 'Revival'
+            : service.service_key === 'devotional_children'
+              ? 'Elementary Service'
+              : 'Devotional'
+        return `${label}: Preacher: ${service.preacher_name || '—'} · Topic: ${service.sermon_topic || '—'}`
+      })
     await notifyBranchSubmission(event, {
       branchId: form.branch,
       title: `${kindLabel} attendance submitted`,
@@ -903,6 +923,7 @@ export default defineEventHandler(async (event) => {
         `Total attendance: ${totalAttendance}`,
         `Blessings: ${blessingsTotal}`,
         `Newcomers: ${newcomersTotal}`,
+        ...sermonLines,
       ],
       path: `/attendance/weekly?branch=${form.branch}&date=${form.service_date}&kind=${form.kind}`,
     }).catch(() => 0)

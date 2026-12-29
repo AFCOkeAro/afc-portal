@@ -28,6 +28,8 @@ interface PrintService {
   held: boolean
   is_special: boolean
   special_note: string | null
+  preacher_name?: string | null
+  sermon_topic?: string | null
   rows: PrintRow[]
 }
 interface PrintSheet {
@@ -578,6 +580,22 @@ function childDedicationsCount(sheet: PrintSheet): number {
         >
           <template v-if="serviceByKey(sheet, key)">
             <h3>{{ serviceByKey(sheet, key)!.session_name?.toUpperCase() }}</h3>
+            <p
+              v-if="
+                ['devotional_children', 'devotional_adults', 'revival'].includes(key) &&
+                serviceByKey(sheet, key)!.preacher_name
+              "
+            >
+              Preacher: {{ serviceByKey(sheet, key)!.preacher_name }}
+            </p>
+            <p
+              v-if="
+                ['devotional_children', 'devotional_adults', 'revival'].includes(key) &&
+                serviceByKey(sheet, key)!.sermon_topic
+              "
+            >
+              Topic: {{ serviceByKey(sheet, key)!.sermon_topic }}
+            </p>
             <p v-if="serviceByKey(sheet, key)!.special_note === 'Extended Sunday School'">
               Extended Sunday School — shares the Sunday School attendance above.
             </p>

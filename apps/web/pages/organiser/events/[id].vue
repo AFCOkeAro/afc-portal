@@ -165,6 +165,7 @@ const areas = computed<string[]>(() => payload.value?.areas ?? [])
 const readOnlyAreas = computed<string[]>(() => payload.value?.read_only_areas ?? [])
 
 const AREA_LABELS: Record<string, string> = {
+  feedback: 'Feedback',
   details: 'Programme details',
   schedule: 'Schedule & sessions',
   speakers: 'Speakers',
@@ -189,6 +190,7 @@ interface TrackerTab {
 }
 const tabs = computed<TrackerTab[]>(() => [
   { id: 'overview', label: 'Overview' },
+  { id: 'feedback', label: 'Feedback' },
   ...TAB_DEFS.filter((t: (typeof TAB_DEFS)[number]) => areas.value.includes(t.area)).map(
     (t: (typeof TAB_DEFS)[number]) => ({
       id: t.id as string,
@@ -1144,6 +1146,11 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
           title="Read-only overview"
           description="Programme details editing is not part of your organiser areas. Ask the programme editor to tick Programme details if you need it."
         />
+      </template>
+
+      <!-- FEEDBACK -->
+      <template v-else-if="activeTab === 'feedback'">
+        <FeedbackList :event-id="id" organiser :can-manage="true" />
       </template>
 
       <!-- SCHEDULE -->
