@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import {
-  ATTENDANCE_SPECIAL_PROGRAMS,
+  ATTENDANCE_COST_BREAKDOWN_KEYS,
+  ATTENDANCE_COST_BREAKDOWN_LABELS,
+  ATTENDANCE_RETREAT_RALLY_PROGRAMS,
+  ATTENDANCE_SPECIAL_BREAKDOWN_ROWS,
   ATTENDANCE_SPECIAL_PROGRAM_LABELS,
   ATTENDANCE_SERVICE_ROW_DEFS,
   CONFERENCE_ATTENDANCE_STATUSES,
@@ -21,6 +24,14 @@ const api = useApi()
 const route = useRoute()
 const auth = useAuth()
 const embedded = computed(() => route.query.embedded === '1')
+const pastOnly = computed(() => route.query.past === '1')
+const captureOnly = computed(() => route.query.capture === '1')
+const lockedKind = computed(() => route.query.locked === '1')
+const showHistory = computed(() => pastOnly.value)
+const editingHistory = ref(false)
+const showBlessings = computed(
+  () => !captureOnly.value && (pastOnly.value || editingHistory.value),
+)
 const embeddedBodyClass = 'attendance-weekly-embedded'
 watch(
   embedded,
@@ -40,6 +51,14 @@ const canDeleteAttendance = computed(() => {
   if (!user) return false
   const roles = [user.staffRole, ...(user.staffRoles ?? [])].map(String)
   return roles.includes('super_admin')
+})
+const canApproveAttendance = computed(() => {
+  const user = auth.user.value
+  if (!user) return false
+  const roles = [user.staffRole, ...(user.staffRoles ?? [])].map(String)
+  return roles.some((role: string) =>
+    ['super_admin', 'area_admin', 'branch_admin', 'zone_admin'].includes(role),
+  )
 })
 const showDeleteSheet = ref(false)
 const deleteSheetTarget = ref<HistoryRow | null>(null)
@@ -74,6 +93,7 @@ interface ServiceState {
   held: boolean
   is_special: boolean
   special_note: string
+  young_people_service?: boolean
   centre_id?: string | null
   centre_label?: string | null
   extended?: boolean
@@ -98,6 +118,10 @@ interface LoadedSheet {
   service_date: string
   special_program: string | null
   special_note: string | null
+  cost_breakdown?: Record<string, number> | null
+  total_cost?: number | null
+  approval_status?: string | null
+  approval_note?: string | null
   child_dedication_count?: number | null
   child_dedications?: Array<{
     id?: string
@@ -145,6 +169,7 @@ interface LoadedSheet {
     combined_class?: boolean
     held: boolean
     is_special: boolean
+    young_people_service?: boolean
     special_note: string | null
     rows: Array<{
       category: string
@@ -230,12 +255,34 @@ const canEditSheet = computed(
 )
 const todayIsoDate = new Date().toISOString().slice(0, 10)
 const serviceDate = ref(defaultDateFor(kind.value))
-const specialProgram = ref('wedding')
-const specialProgramOptions = ATTENDANCE_SPECIAL_PROGRAMS.map((value) => ({
-  value,
-  label: ATTENDANCE_SPECIAL_PROGRAM_LABELS[value] ?? value,
-}))
+const specialProgram = ref('easter_retreat')
+const specialProgramOptions = computed(() => {
+  const base = ATTENDANCE_RETREAT_RALLY_PROGRAMS.map((value) => ({
+    value,
+    label: ATTENDANCE_SPECIAL_PROGRAM_LABELS[value] ?? value,
+  })) as Array<{ value: string; label: string }>
+  if (
+    specialProgram.value &&
+    !base.some((option) => option.value === specialProgram.value)
+  ) {
+    base.push({
+      value: specialProgram.value,
+      label:
+        ATTENDANCE_SPECIAL_PROGRAM_LABELS[specialProgram.value] ?? specialProgram.value,
+    })
+  }
+  return base
+})
 const specialNote = ref('')
+const costBreakdown = ref<Record<string, string>>(
+  Object.fromEntries(ATTENDANCE_COST_BREAKDOWN_KEYS.map((key) => [key, ''])),
+)
+const costBreakdownTotal = computed(() =>
+  ATTENDANCE_COST_BREAKDOWN_KEYS.reduce(
+    (sum, key) => sum + (numOrNull(costBreakdown.value[key]) ?? 0),
+    0,
+  ),
+)
 interface ChildDedicationEntry {
   id?: string
   date_of_birth: string
@@ -409,7 +456,9 @@ function defaultServices(k: string): ServiceState[] {
         held: true,
         is_special: true,
         special_note: '',
-        rows: [emptyRow('adults', 'Adult'), emptyRow('children', 'Children')],
+        rows: ATTENDANCE_SPECIAL_BREAKDOWN_ROWS.map((row) =>
+          emptyRow(row.category, row.label),
+        ),
       },
     ]
   }
@@ -461,6 +510,7 @@ function defaultServices(k: string): ServiceState[] {
           .map((c: { id: string; class_name: string }) =>
             emptyRow(`class:${c.id}`, c.class_name),
           ),
+        emptyRow('spillover', 'Spillover'),
       ],
     },
     {
@@ -490,6 +540,19 @@ function defaultServices(k: string): ServiceState[] {
       emptyRow('adults', 'Adult'),
       emptyRow('children', 'Children'),
     ]),
+    {
+      service_key: 'afternoon_sunday_school',
+      label: 'Afternoon Sunday School',
+      held: false,
+      is_special: false,
+      special_note: '',
+      rows: (
+        ATTENDANCE_SERVICE_ROW_DEFS.afternoon_sunday_school ?? [
+          { category: 'adults', label: 'Adult' },
+          { category: 'children', label: 'Children' },
+        ]
+      ).map((row) => emptyRow(row.category, row.label)),
+    },
     youthService,
     capability('revival', 'Evening Revival and Evangelistic Service', [
       emptyRow('adults', 'Adult'),
@@ -581,6 +644,7 @@ function setCentralSundaySchool(
       ...ssClasses.value.map((c: { id: string; class_name: string }) =>
         emptyRow(`class:${c.id}`, c.class_name),
       ),
+      emptyRow('spillover', 'Spillover'),
     ]
   }
 }
@@ -679,6 +743,27 @@ function bibleDateForKind(): string {
 function bibleSectionRows(): SheetRow[] {
   return [emptyRow('adults', 'Adult'), emptyRow('children', 'Children')]
 }
+function dedupeBibleCentres(
+  centres: Array<{ id: string; name: string }>,
+): Array<{ id: string; name: string }> {
+  const branch = accessBranches.value.find(
+    (row: AccessBranch) => row.id === branchId.value,
+  )
+  const blocked = new Set(['church'])
+  const branchName = String(branch?.name ?? '')
+    .trim()
+    .toLowerCase()
+  if (branchName) blocked.add(branchName)
+  const seen = new Set<string>()
+  return centres.filter((centre) => {
+    const key = String(centre.name ?? '')
+      .trim()
+      .toLowerCase()
+    if (!key || blocked.has(key) || seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
 function defaultBibleSections(): BibleSection[] {
   return [
     { centre_id: null, label: 'Church', held: true, rows: bibleSectionRows() },
@@ -734,7 +819,9 @@ async function loadBibleSections(): Promise<void> {
     })
     const sheet = res.data
     if (sheet) {
-      bibleStudyCentres.value = sheet.bibleStudyCentres ?? bibleStudyCentres.value
+      bibleStudyCentres.value = dedupeBibleCentres(
+        sheet.bibleStudyCentres ?? bibleStudyCentres.value,
+      )
       ssClasses.value = sheet.ssClasses ?? ssClasses.value
       // Rebuild defaults with fresh catalogues, then overlay saved values.
       bibleSections.value = defaultBibleSections()
@@ -794,6 +881,8 @@ const saveError = ref('')
 const saveMessage = ref('')
 const loadedSheetId = ref<string | null>(null)
 const loadedSheetDate = ref<string | null>(null)
+const loadedApprovalStatus = ref<string>('approved')
+const loadedApprovalNote = ref<string | null>(null)
 const skipKindReset = ref(false)
 const pendingDateMove = computed(
   () =>
@@ -827,6 +916,8 @@ interface HistoryRow {
   anomaly_percent?: number | null
   anomaly_average?: number | null
   updated_at: string | null
+  approval_status?: string
+  approval_note?: string | null
 }
 const historyRows = ref<HistoryRow[]>([])
 const historyLoading = ref(false)
@@ -1096,6 +1187,7 @@ async function loadHistory(): Promise<void> {
 let specialReloadLock = false
 function openHistoryRow(row: HistoryRow): void {
   void (async () => {
+    editingHistory.value = true
     skipKindReset.value = true
     specialReloadLock = true
     kind.value = row.kind
@@ -1136,6 +1228,21 @@ async function confirmDeleteHistoryRow(): Promise<void> {
   }
 }
 
+async function approveHistoryRow(row: HistoryRow): Promise<void> {
+  historyError.value = ''
+  try {
+    await api.post(`/api/attendance/sheets/${row.id}/approve`, {})
+    await loadHistory()
+    if (loadedSheetId.value === row.id) {
+      loadedApprovalStatus.value = 'approved'
+      loadedApprovalNote.value = null
+    }
+  } catch (cause) {
+    historyError.value =
+      cause instanceof Error ? cause.message : 'Could not approve attendance sheet.'
+  }
+}
+
 async function loadSheet(): Promise<void> {
   services.value = defaultServices(kind.value)
   newcomers.value = []
@@ -1156,6 +1263,11 @@ async function loadSheet(): Promise<void> {
   }
   loadedSheetId.value = null
   loadedSheetDate.value = null
+  loadedApprovalStatus.value = 'approved'
+  loadedApprovalNote.value = null
+  costBreakdown.value = Object.fromEntries(
+    ATTENDANCE_COST_BREAKDOWN_KEYS.map((key) => [key, '']),
+  )
   if (!branchId.value) return
   loadingSheet.value = true
   try {
@@ -1186,8 +1298,11 @@ async function loadSheet(): Promise<void> {
     if (sheet) {
       loadedSheetId.value = sheet.id || null
       loadedSheetDate.value = sheet.service_date ?? serviceDate.value
+      loadedApprovalStatus.value = sheet.approval_status ?? 'approved'
+      loadedApprovalNote.value = sheet.approval_note ?? null
       if (sheet.ssClasses) ssClasses.value = sheet.ssClasses
-      if (sheet.bibleStudyCentres) bibleStudyCentres.value = sheet.bibleStudyCentres
+      if (sheet.bibleStudyCentres)
+        bibleStudyCentres.value = dedupeBibleCentres(sheet.bibleStudyCentres)
       if (Array.isArray(sheet.prayerRoomTimes) && sheet.prayerRoomTimes.length >= 2) {
         branchPrayerTimes.value = resolvePrayerRoomTimes(
           sheet.prayerRoomTimes[0],
@@ -1205,6 +1320,12 @@ async function loadSheet(): Promise<void> {
       teachersConferenceId.value = sheet.teachers_conference_id ?? null
       specialProgram.value = sheet.special_program ?? specialProgram.value
       specialNote.value = sheet.special_note ?? ''
+      costBreakdown.value = Object.fromEntries(
+        ATTENDANCE_COST_BREAKDOWN_KEYS.map((key) => [
+          key,
+          sheet.cost_breakdown?.[key] != null ? String(sheet.cost_breakdown[key]) : '',
+        ]),
+      )
       childDedications.value = (sheet.child_dedications ?? []).map((row) => ({
         id: row.id,
         date_of_birth: String(row.date_of_birth ?? '').slice(0, 10),
@@ -1251,6 +1372,7 @@ async function loadSheet(): Promise<void> {
         if (!target) continue
         target.held = saved.held !== false
         target.is_special = saved.is_special === true
+        target.young_people_service = saved.young_people_service === true
         target.special_note = saved.special_note ?? ''
         if (saved.extended_sunday_school) {
           target.extended = true
@@ -1345,7 +1467,7 @@ async function refreshCataloguesAndLoad(): Promise<void> {
       query: { branch: branchId.value },
     })
     ssClasses.value = cat.data?.ssClasses ?? []
-    bibleStudyCentres.value = cat.data?.bibleStudyCentres ?? []
+    bibleStudyCentres.value = dedupeBibleCentres(cat.data?.bibleStudyCentres ?? [])
     branchMembers.value = cat.data?.members ?? []
     if (
       Array.isArray(cat.data?.prayerRoomTimes) &&
@@ -1393,23 +1515,40 @@ async function saveSheet(): Promise<void> {
       kind: kind.value,
       special_program: kind.value === 'special' ? specialProgram.value : null,
       special_note: kind.value === 'special' ? specialNote.value || null : null,
+      ...(kind.value === 'special'
+        ? {
+            cost_breakdown: Object.fromEntries(
+              ATTENDANCE_COST_BREAKDOWN_KEYS.map((key) => [
+                key,
+                numOrNull(costBreakdown.value[key]) ?? 0,
+              ]),
+            ),
+            total_cost: costBreakdownTotal.value,
+          }
+        : {}),
       ...(kind.value === 'sunday' ? { child_dedications: childDedicationPayload() } : {}),
       bible_study_submitted: bibleComplete.value,
       teachers_conference_submitted: selectedIsConferenceBranch.value
         ? teachersConferenceManualSubmitted.value
         : false,
-      blessings: {
-        salvation: numOrNull(blessings.value.salvation),
-        sanctification: numOrNull(blessings.value.sanctification),
-        baptism_holy_ghost: numOrNull(blessings.value.baptism_holy_ghost),
-        healing: numOrNull(blessings.value.healing),
-        reanointing: numOrNull(blessings.value.reanointing),
-        other_count: numOrNull(blessings.value.other_count),
-      },
+      ...(showBlessings.value
+        ? {
+            blessings: {
+              salvation: numOrNull(blessings.value.salvation),
+              sanctification: numOrNull(blessings.value.sanctification),
+              baptism_holy_ghost: numOrNull(blessings.value.baptism_holy_ghost),
+              healing: numOrNull(blessings.value.healing),
+              reanointing: numOrNull(blessings.value.reanointing),
+              other_count: numOrNull(blessings.value.other_count),
+            },
+          }
+        : {}),
       services: services.value.map((s: ServiceState) => ({
         service_key: s.service_key,
         held: s.extended ? false : s.held,
         is_special: s.extended ? true : s.is_special,
+        young_people_service:
+          s.service_key === 'revival' && s.young_people_service === true,
         extended_sunday_school: s.extended === true,
         central_class: s.service_key === 'sunday_school' && s.central_class === true,
         combined_class: s.service_key === 'elementary' && s.combined_class === true,
@@ -1633,7 +1772,7 @@ watch(kind, async (next: SheetKind) => {
     </PageHeader>
 
     <UAlert
-      v-if="latestAttendanceAnomaly"
+      v-if="latestAttendanceAnomaly && showHistory"
       class="mb-4"
       :color="
         latestAttendanceAnomaly.anomaly_direction === 'increase' ? 'warning' : 'error'
@@ -1759,7 +1898,7 @@ watch(kind, async (next: SheetKind) => {
               @update:model-value="refreshCataloguesAndLoad"
             />
           </UFormField>
-          <UFormField label="Sheet">
+          <UFormField v-if="!lockedKind && !pastOnly" label="Sheet">
             <USelect
               v-model="kind"
               :items="sheetKindOptions"
@@ -1768,6 +1907,7 @@ watch(kind, async (next: SheetKind) => {
             />
           </UFormField>
           <UFormField
+            v-if="!pastOnly"
             :label="
               kind === 'bible_study'
                 ? 'Wednesday'
@@ -1786,23 +1926,60 @@ watch(kind, async (next: SheetKind) => {
               @change="handleServiceDateChange"
             />
           </UFormField>
-          <UFormField v-if="kind === 'special'" label="Program">
+          <UFormField v-if="kind === 'special' && !pastOnly" label="Program">
             <USelect
               v-model="specialProgram"
               :items="specialProgramOptions"
-              class="w-48"
+              class="w-52"
               aria-label="Special program type"
             />
           </UFormField>
         </div>
-        <UFormField v-if="kind === 'special'" label="Program note" class="mt-3">
+        <UFormField
+          v-if="kind === 'special' && !pastOnly"
+          label="Program note"
+          class="mt-3"
+        >
           <UInput
             v-model="specialNote"
-            placeholder="e.g. Apostle’s wedding reception"
+            placeholder="e.g. Easter Retreat — Ikeja"
             class="w-full"
             aria-label="Special program note"
           />
         </UFormField>
+        <div
+          v-if="kind === 'special' && !pastOnly"
+          class="mt-4 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+        >
+          <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-semibold">Financial cost breakdown</h3>
+              <p class="text-xs text-gray-500">
+                Enter each cost submitted with attendance. Total is calculated and shown
+                in programme reports; it can also be edited later.
+              </p>
+            </div>
+            <span class="text-sm font-semibold tabular-nums">
+              Total cost: {{ costBreakdownTotal.toFixed(2) }}
+            </span>
+          </div>
+          <div class="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+            <UFormField
+              v-for="key in ATTENDANCE_COST_BREAKDOWN_KEYS"
+              :key="key"
+              :label="ATTENDANCE_COST_BREAKDOWN_LABELS[key] ?? key"
+            >
+              <UInput
+                v-model="costBreakdown[key]"
+                type="number"
+                min="0"
+                step="0.01"
+                class="w-full"
+                :aria-label="`${ATTENDANCE_COST_BREAKDOWN_LABELS[key] ?? key} cost`"
+              />
+            </UFormField>
+          </div>
+        </div>
         <div
           v-if="kind === 'conference_centre'"
           class="mt-3 rounded-lg bg-gray-50 p-3 text-xs text-gray-600 dark:bg-gray-900 dark:text-gray-300"
@@ -1836,8 +2013,19 @@ watch(kind, async (next: SheetKind) => {
         variant="subtle"
         :title="saveMessage"
       />
+      <UAlert
+        v-if="loadedApprovalStatus === 'pending'"
+        class="mb-4"
+        color="warning"
+        variant="subtle"
+        title="Pending admin approval"
+        :description="
+          loadedApprovalNote ||
+          'This sheet is older than one week and is missing attendance or blessings, so an admin must approve it.'
+        "
+      />
 
-      <UCard v-if="lastAttendance" class="mb-4">
+      <UCard v-if="showHistory && lastAttendance" class="mb-4">
         <template #header>
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -1886,7 +2074,7 @@ watch(kind, async (next: SheetKind) => {
         </dl>
       </UCard>
 
-      <UCard class="mb-4">
+      <UCard v-if="showHistory" class="mb-4">
         <template #header>
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -1931,6 +2119,15 @@ watch(kind, async (next: SheetKind) => {
               <tr v-for="row in historyRows" :key="row.id">
                 <td class="px-2 py-2 font-medium tabular-nums">
                   {{ formatSheetDate(row.service_date) }}
+                  <UBadge
+                    v-if="row.approval_status === 'pending'"
+                    color="warning"
+                    variant="subtle"
+                    size="xs"
+                    class="ml-1"
+                  >
+                    Pending approval
+                  </UBadge>
                 </td>
                 <td class="px-2 py-2">{{ kindLabel(row.kind) }}</td>
                 <td class="px-2 py-2 tabular-nums">
@@ -1962,6 +2159,15 @@ watch(kind, async (next: SheetKind) => {
                       @click="openHistoryRow(row)"
                     />
                     <UButton
+                      v-if="canApproveAttendance && row.approval_status === 'pending'"
+                      size="xs"
+                      color="primary"
+                      variant="outline"
+                      label="Approve"
+                      :aria-label="`Approve ${kindLabel(row.kind)} for ${formatSheetDate(row.service_date)}`"
+                      @click="approveHistoryRow(row)"
+                    />
+                    <UButton
                       v-if="canDeleteAttendance"
                       size="xs"
                       color="error"
@@ -1979,1028 +2185,1069 @@ watch(kind, async (next: SheetKind) => {
         </div>
       </UCard>
 
-      <div v-if="loadingSheet" class="flex justify-center py-8">
-        <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
-      </div>
-
-      <div v-else class="space-y-4">
-        <UCard v-if="kind === 'conference_centre' && selectedIsConferenceBranch">
-          <template #header>
-            <div class="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <h2 class="font-semibold">
-                  Conference attendance list
-                  <span v-if="conferenceRoster?.centre_name">
-                    — {{ conferenceRoster.centre_name }} centre</span
-                  >
-                </h2>
-                <p v-if="conferenceRoster" class="text-xs text-gray-500">
-                  Teachers, ministers, pastors and AVS workers from connected branches:
-                  <strong>{{ rosterConnectedNames() }}</strong
-                  >. Add a worker from another centre below if they are joining this
-                  conference.
-                </p>
-                <p class="mt-1 text-xs text-gray-600 dark:text-gray-300">
-                  Manual usher: Teachers M/F
-                  {{ conferenceCrosscheck.manual.teachersMale }}/{{
-                    conferenceCrosscheck.manual.teachersFemale
-                  }}
-                  · AVS M/F {{ conferenceCrosscheck.manual.avsMale }}/{{
-                    conferenceCrosscheck.manual.avsFemale
-                  }}
-                  — Roster present: Teachers M/F
-                  {{ conferenceCrosscheck.roster.teachersMale }}/{{
-                    conferenceCrosscheck.roster.teachersFemale
-                  }}
-                  · AVS M/F {{ conferenceCrosscheck.roster.avsMale }}/{{
-                    conferenceCrosscheck.roster.avsFemale
-                  }}
-                </p>
-              </div>
-              <UBadge color="info" variant="subtle">Person-level roster</UBadge>
-            </div>
-          </template>
-          <p v-if="rosterLoading" class="text-sm text-gray-500">Loading roster…</p>
-          <UAlert
-            v-else-if="rosterError"
-            color="error"
-            variant="subtle"
-            title="Could not load roster"
-            :description="rosterError"
+      <template v-if="!pastOnly || editingHistory">
+        <div v-if="loadingSheet" class="flex justify-center py-8">
+          <UIcon
+            name="i-lucide-loader-circle"
+            class="size-6 animate-spin text-gray-400"
           />
-          <template v-else>
-            <div class="mb-3 flex flex-wrap items-end gap-2">
-              <UFormField label="Add worker from another centre" class="min-w-56 flex-1">
-                <UInput
-                  v-model="guestSearch"
-                  placeholder="Search name…"
-                  class="w-full"
-                  aria-label="Search worker from another centre"
-                  @keyup.enter="searchGuests"
-                />
-              </UFormField>
-              <UButton
-                icon="i-lucide-search"
-                label="Search"
-                :loading="guestSearching"
-                @click="searchGuests"
-              />
-            </div>
-            <p v-if="guestMessage" class="mb-2 text-xs text-gray-500">
-              {{ guestMessage }}
-            </p>
-            <div
-              v-if="guestResults.length > 0"
-              class="mb-3 rounded-lg border border-gray-200 p-2 text-sm dark:border-gray-800"
-            >
-              <p class="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">
-                Search results — add as guest
-              </p>
-              <div
-                v-for="person in guestResults"
-                :key="person.person"
-                class="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 py-1.5 first:border-t-0 dark:border-gray-800"
-              >
-                <span>
-                  <strong>{{ person.name }}</strong>
-                  <span class="text-xs text-gray-500">
-                    · {{ person.branch_name ?? '—' }}
-                    <span v-if="person.guest_centre">
-                      · {{ person.guest_centre }} centre</span
-                    >
-                    · {{ rosterRoles(person) }}
-                  </span>
-                </span>
-                <UButton
-                  size="xs"
-                  icon="i-lucide-user-plus"
-                  label="Add guest"
-                  @click="addGuest(person)"
-                />
-              </div>
-            </div>
-            <p v-if="rosterRows.length === 0" class="text-sm text-gray-500">
-              No teachers, ministers, pastors or AVS workers found for the connected
-              branches. Use the search above to add a guest from another centre.
-            </p>
-            <div v-else class="overflow-x-auto">
-              <table class="min-w-full text-left text-sm">
-                <thead>
-                  <tr
-                    class="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
-                  >
-                    <th class="px-2 py-1.5 font-medium">Person</th>
-                    <th class="px-2 py-1.5 font-medium">Home branch</th>
-                    <th class="px-2 py-1.5 font-medium">Present</th>
-                    <th class="px-2 py-1.5 font-medium">Absence reason</th>
-                    <th class="px-2 py-1.5 font-medium">Note</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                  <tr v-for="row in sortedRosterRows" :key="row.person">
-                    <td class="px-2 py-2">
-                      <span class="font-medium">{{ row.name }}</span>
-                      <UBadge
-                        v-if="row.is_guest"
-                        color="info"
-                        variant="subtle"
-                        size="xs"
-                        class="ml-1"
-                      >
-                        Guest{{ row.guest_centre ? ` from ${row.guest_centre}` : '' }}
-                      </UBadge>
-                      <UBadge
-                        v-if="rosterUnavailableReason(row) === 'disciplined'"
-                        color="error"
-                        variant="subtle"
-                        size="xs"
-                        class="ml-1"
-                      >
-                        On discipline
-                      </UBadge>
-                      <UBadge
-                        v-else-if="rosterUnavailableReason(row) === 'transferred'"
-                        color="warning"
-                        variant="subtle"
-                        size="xs"
-                        class="ml-1"
-                      >
-                        Transferred out
-                      </UBadge>
-                      <p class="text-xs text-gray-500">{{ rosterRoles(row) }}</p>
-                    </td>
-                    <td class="px-2 py-2 text-xs text-gray-600 dark:text-gray-300">
-                      {{ row.branch_name ?? '—' }}
-                    </td>
-                    <td class="px-2 py-2">
-                      <input
-                        type="checkbox"
-                        class="size-5 accent-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
-                        :checked="row.mark_status === 'present'"
-                        :disabled="isRosterUnavailable(row)"
-                        :aria-label="`${row.name} present`"
-                        :title="
-                          rosterUnavailableReason(row) === 'disciplined'
-                            ? 'On discipline — check-in is disabled'
-                            : rosterUnavailableReason(row) === 'transferred'
-                              ? 'Transferred out — check-in is disabled'
-                              : 'Mark present'
-                        "
-                        @change="setPresentFromEvent(row, $event)"
-                      />
-                    </td>
-                    <td class="px-2 py-2">
-                      <USelect
-                        v-if="!isRosterUnavailable(row) && row.mark_status !== 'present'"
-                        :model-value="row.mark_status"
-                        :items="rosterStatusOptions"
-                        size="xs"
-                        class="w-40"
-                        :aria-label="`${row.name} absence reason`"
-                        @update:model-value="
-                          (value: string | number) => setRosterStatus(row, String(value))
-                        "
-                      />
-                      <span
-                        v-else-if="row.mark_status === 'present'"
-                        class="text-xs text-green-700 dark:text-green-300"
-                      >
-                        Checked in
-                      </span>
-                      <span v-else class="text-xs text-amber-700 dark:text-amber-300">
-                        {{
-                          rosterUnavailableReason(row) === 'disciplined'
-                            ? 'On discipline — no attendance'
-                            : 'Transferred out — no attendance'
-                        }}
-                      </span>
-                    </td>
-                    <td class="px-2 py-2">
-                      <UInput
-                        v-if="!isRosterUnavailable(row)"
-                        v-model="row.mark_note"
-                        size="xs"
-                        placeholder="Optional note"
-                        class="w-44"
-                        :aria-label="`${row.name} note`"
-                      />
-                      <span v-else class="text-xs text-gray-500">
-                        {{ row.mark_note || '—' }}
-                      </span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </template>
-        </UCard>
+        </div>
 
-        <UCard v-if="kind === 'sunday'" data-testid="child-dedications">
-          <template #header>
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 class="font-semibold">Child dedications — Devotional Service</h2>
-                <p class="text-xs text-gray-500">
-                  Record the child or children (twins/triplets), date of birth, gender and
-                  parents. Select parents from People or tick “Not a member” to type a
-                  name. Shown as an addition in Reports, never in headcounts.
-                </p>
+        <div v-else class="space-y-4">
+          <UCard v-if="kind === 'conference_centre' && selectedIsConferenceBranch">
+            <template #header>
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h2 class="font-semibold">
+                    Conference attendance list
+                    <span v-if="conferenceRoster?.centre_name">
+                      — {{ conferenceRoster.centre_name }} centre</span
+                    >
+                  </h2>
+                  <p v-if="conferenceRoster" class="text-xs text-gray-500">
+                    Teachers, ministers, pastors and AVS workers from connected branches:
+                    <strong>{{ rosterConnectedNames() }}</strong
+                    >. Add a worker from another centre below if they are joining this
+                    conference.
+                  </p>
+                  <p class="mt-1 text-xs text-gray-600 dark:text-gray-300">
+                    Manual usher: Teachers M/F
+                    {{ conferenceCrosscheck.manual.teachersMale }}/{{
+                      conferenceCrosscheck.manual.teachersFemale
+                    }}
+                    · AVS M/F {{ conferenceCrosscheck.manual.avsMale }}/{{
+                      conferenceCrosscheck.manual.avsFemale
+                    }}
+                    — Roster present: Teachers M/F
+                    {{ conferenceCrosscheck.roster.teachersMale }}/{{
+                      conferenceCrosscheck.roster.teachersFemale
+                    }}
+                    · AVS M/F {{ conferenceCrosscheck.roster.avsMale }}/{{
+                      conferenceCrosscheck.roster.avsFemale
+                    }}
+                  </p>
+                </div>
+                <UBadge color="info" variant="subtle">Person-level roster</UBadge>
               </div>
-              <UButton
-                size="xs"
-                color="neutral"
-                variant="outline"
-                icon="i-lucide-plus"
-                label="Add dedication"
-                @click="addChildDedicationEntry"
-              />
-            </div>
-          </template>
-          <p v-if="childDedications.length === 0" class="text-sm text-gray-500">
-            No child dedications recorded for this Sunday.
-          </p>
-          <div v-else class="space-y-4">
-            <div
-              v-for="(entry, dedIndex) in childDedications"
-              :key="entry.id ?? `ded-${dedIndex}`"
-              class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
-            >
-              <div class="grid gap-3 sm:grid-cols-3">
-                <UFormField label="Date of birth" required>
+            </template>
+            <p v-if="rosterLoading" class="text-sm text-gray-500">Loading roster…</p>
+            <UAlert
+              v-else-if="rosterError"
+              color="error"
+              variant="subtle"
+              title="Could not load roster"
+              :description="rosterError"
+            />
+            <template v-else>
+              <div class="mb-3 flex flex-wrap items-end gap-2">
+                <UFormField
+                  label="Add worker from another centre"
+                  class="min-w-56 flex-1"
+                >
                   <UInput
-                    v-model="entry.date_of_birth"
-                    type="date"
+                    v-model="guestSearch"
+                    placeholder="Search name…"
                     class="w-full"
-                    :aria-label="`Dedication ${dedIndex + 1} date of birth`"
+                    aria-label="Search worker from another centre"
+                    @keyup.enter="searchGuests"
                   />
                 </UFormField>
-                <div>
-                  <div class="mb-1 flex items-center justify-between gap-2">
-                    <span class="text-xs font-medium">Father</span>
-                    <label class="flex items-center gap-1 text-xs">
-                      <UCheckbox
-                        :model-value="entry.father_not_member"
-                        @update:model-value="
-                          (v: boolean | 'indeterminate') => {
-                            entry.father_not_member = v === true
-                            entry.father_person = ''
-                          }
-                        "
-                      />
-                      Not a member
-                    </label>
-                  </div>
-                  <USelect
-                    v-if="!entry.father_not_member"
-                    :model-value="entry.father_person"
-                    :items="memberOptions"
-                    placeholder="Select father from People"
-                    class="w-full"
-                    :aria-label="`Dedication ${dedIndex + 1} father`"
-                    @update:model-value="
-                      (v: string) => setDedicationParent(entry, 'father', String(v || ''))
-                    "
-                  />
-                  <UInput
-                    v-else
-                    v-model="entry.father_name"
-                    placeholder="Father’s full name"
-                    class="w-full"
-                    :aria-label="`Dedication ${dedIndex + 1} father name`"
-                  />
-                </div>
-                <div>
-                  <div class="mb-1 flex items-center justify-between gap-2">
-                    <span class="text-xs font-medium">Mother</span>
-                    <label class="flex items-center gap-1 text-xs">
-                      <UCheckbox
-                        :model-value="entry.mother_not_member"
-                        @update:model-value="
-                          (v: boolean | 'indeterminate') => {
-                            entry.mother_not_member = v === true
-                            entry.mother_person = ''
-                          }
-                        "
-                      />
-                      Not a member
-                    </label>
-                  </div>
-                  <USelect
-                    v-if="!entry.mother_not_member"
-                    :model-value="entry.mother_person"
-                    :items="memberOptions"
-                    placeholder="Select mother from People"
-                    class="w-full"
-                    :aria-label="`Dedication ${dedIndex + 1} mother`"
-                    @update:model-value="
-                      (v: string) => setDedicationParent(entry, 'mother', String(v || ''))
-                    "
-                  />
-                  <UInput
-                    v-else
-                    v-model="entry.mother_name"
-                    placeholder="Mother’s full name"
-                    class="w-full"
-                    :aria-label="`Dedication ${dedIndex + 1} mother name`"
+                <UButton
+                  icon="i-lucide-search"
+                  label="Search"
+                  :loading="guestSearching"
+                  @click="searchGuests"
+                />
+              </div>
+              <p v-if="guestMessage" class="mb-2 text-xs text-gray-500">
+                {{ guestMessage }}
+              </p>
+              <div
+                v-if="guestResults.length > 0"
+                class="mb-3 rounded-lg border border-gray-200 p-2 text-sm dark:border-gray-800"
+              >
+                <p
+                  class="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500"
+                >
+                  Search results — add as guest
+                </p>
+                <div
+                  v-for="person in guestResults"
+                  :key="person.person"
+                  class="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 py-1.5 first:border-t-0 dark:border-gray-800"
+                >
+                  <span>
+                    <strong>{{ person.name }}</strong>
+                    <span class="text-xs text-gray-500">
+                      · {{ person.branch_name ?? '—' }}
+                      <span v-if="person.guest_centre">
+                        · {{ person.guest_centre }} centre</span
+                      >
+                      · {{ rosterRoles(person) }}
+                    </span>
+                  </span>
+                  <UButton
+                    size="xs"
+                    icon="i-lucide-user-plus"
+                    label="Add guest"
+                    @click="addGuest(person)"
                   />
                 </div>
               </div>
-              <div class="mt-3 space-y-2">
-                <div
-                  v-for="(child, childIndex) in entry.children"
-                  :key="childIndex"
-                  class="grid gap-2 sm:grid-cols-[1fr_10rem_auto] sm:items-end"
-                >
-                  <UFormField
-                    :label="`Child ${childIndex + 1} name${entry.children.length > 1 ? ' (multiple birth)' : ''}`"
-                    required
-                  >
-                    <UInput
-                      v-model="child.name"
-                      class="w-full"
-                      :aria-label="`Dedication ${dedIndex + 1} child ${childIndex + 1} name`"
-                    />
-                  </UFormField>
-                  <UFormField label="Gender" required>
-                    <USelect
-                      v-model="child.gender"
-                      :items="[
-                        { label: 'Male', value: 'male' },
-                        { label: 'Female', value: 'female' },
-                      ]"
-                      class="w-full"
-                      :aria-label="`Dedication ${dedIndex + 1} child ${childIndex + 1} gender`"
-                    />
-                  </UFormField>
-                  <UButton
-                    v-if="entry.children.length > 1"
-                    size="xs"
-                    color="error"
-                    variant="ghost"
-                    icon="i-lucide-trash-2"
-                    :aria-label="`Remove child ${childIndex + 1}`"
-                    @click="removeDedicationChild(entry, childIndex)"
-                  />
+              <p v-if="rosterRows.length === 0" class="text-sm text-gray-500">
+                No teachers, ministers, pastors or AVS workers found for the connected
+                branches. Use the search above to add a guest from another centre.
+              </p>
+              <div v-else class="overflow-x-auto">
+                <table class="min-w-full text-left text-sm">
+                  <thead>
+                    <tr
+                      class="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
+                    >
+                      <th class="px-2 py-1.5 font-medium">Person</th>
+                      <th class="px-2 py-1.5 font-medium">Home branch</th>
+                      <th class="px-2 py-1.5 font-medium">Present</th>
+                      <th class="px-2 py-1.5 font-medium">Absence reason</th>
+                      <th class="px-2 py-1.5 font-medium">Note</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                    <tr v-for="row in sortedRosterRows" :key="row.person">
+                      <td class="px-2 py-2">
+                        <span class="font-medium">{{ row.name }}</span>
+                        <UBadge
+                          v-if="row.is_guest"
+                          color="info"
+                          variant="subtle"
+                          size="xs"
+                          class="ml-1"
+                        >
+                          Guest{{ row.guest_centre ? ` from ${row.guest_centre}` : '' }}
+                        </UBadge>
+                        <UBadge
+                          v-if="rosterUnavailableReason(row) === 'disciplined'"
+                          color="error"
+                          variant="subtle"
+                          size="xs"
+                          class="ml-1"
+                        >
+                          On discipline
+                        </UBadge>
+                        <UBadge
+                          v-else-if="rosterUnavailableReason(row) === 'transferred'"
+                          color="warning"
+                          variant="subtle"
+                          size="xs"
+                          class="ml-1"
+                        >
+                          Transferred out
+                        </UBadge>
+                        <p class="text-xs text-gray-500">{{ rosterRoles(row) }}</p>
+                      </td>
+                      <td class="px-2 py-2 text-xs text-gray-600 dark:text-gray-300">
+                        {{ row.branch_name ?? '—' }}
+                      </td>
+                      <td class="px-2 py-2">
+                        <input
+                          type="checkbox"
+                          class="size-5 accent-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+                          :checked="row.mark_status === 'present'"
+                          :disabled="isRosterUnavailable(row)"
+                          :aria-label="`${row.name} present`"
+                          :title="
+                            rosterUnavailableReason(row) === 'disciplined'
+                              ? 'On discipline — check-in is disabled'
+                              : rosterUnavailableReason(row) === 'transferred'
+                                ? 'Transferred out — check-in is disabled'
+                                : 'Mark present'
+                          "
+                          @change="setPresentFromEvent(row, $event)"
+                        />
+                      </td>
+                      <td class="px-2 py-2">
+                        <USelect
+                          v-if="
+                            !isRosterUnavailable(row) && row.mark_status !== 'present'
+                          "
+                          :model-value="row.mark_status"
+                          :items="rosterStatusOptions"
+                          size="xs"
+                          class="w-40"
+                          :aria-label="`${row.name} absence reason`"
+                          @update:model-value="
+                            (value: string | number) =>
+                              setRosterStatus(row, String(value))
+                          "
+                        />
+                        <span
+                          v-else-if="row.mark_status === 'present'"
+                          class="text-xs text-green-700 dark:text-green-300"
+                        >
+                          Checked in
+                        </span>
+                        <span v-else class="text-xs text-amber-700 dark:text-amber-300">
+                          {{
+                            rosterUnavailableReason(row) === 'disciplined'
+                              ? 'On discipline — no attendance'
+                              : 'Transferred out — no attendance'
+                          }}
+                        </span>
+                      </td>
+                      <td class="px-2 py-2">
+                        <UInput
+                          v-if="!isRosterUnavailable(row)"
+                          v-model="row.mark_note"
+                          size="xs"
+                          placeholder="Optional note"
+                          class="w-44"
+                          :aria-label="`${row.name} note`"
+                        />
+                        <span v-else class="text-xs text-gray-500">
+                          {{ row.mark_note || '—' }}
+                        </span>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </template>
+          </UCard>
+
+          <UCard v-if="kind === 'sunday'" data-testid="child-dedications">
+            <template #header>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="font-semibold">Child dedications — Devotional Service</h2>
+                  <p class="text-xs text-gray-500">
+                    Record the child or children (twins/triplets), date of birth, gender
+                    and parents. Select parents from People or tick “Not a member” to type
+                    a name. Shown as an addition in Reports, never in headcounts.
+                  </p>
                 </div>
                 <UButton
                   size="xs"
                   color="neutral"
                   variant="outline"
                   icon="i-lucide-plus"
-                  label="Add twin / triplet"
-                  @click="addDedicationChild(entry)"
+                  label="Add dedication"
+                  @click="addChildDedicationEntry"
                 />
               </div>
-              <div class="mt-3 flex justify-end">
-                <UButton
-                  size="xs"
-                  color="error"
-                  variant="ghost"
-                  label="Remove dedication"
-                  @click="removeChildDedicationEntry(dedIndex)"
-                />
+            </template>
+            <p v-if="childDedications.length === 0" class="text-sm text-gray-500">
+              No child dedications recorded for this Sunday.
+            </p>
+            <div v-else class="space-y-4">
+              <div
+                v-for="(entry, dedIndex) in childDedications"
+                :key="entry.id ?? `ded-${dedIndex}`"
+                class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+              >
+                <div class="grid gap-3 sm:grid-cols-3">
+                  <UFormField label="Date of birth" required>
+                    <UInput
+                      v-model="entry.date_of_birth"
+                      type="date"
+                      class="w-full"
+                      :aria-label="`Dedication ${dedIndex + 1} date of birth`"
+                    />
+                  </UFormField>
+                  <div>
+                    <div class="mb-1 flex items-center justify-between gap-2">
+                      <span class="text-xs font-medium">Father</span>
+                      <label class="flex items-center gap-1 text-xs">
+                        <UCheckbox
+                          :model-value="entry.father_not_member"
+                          @update:model-value="
+                            (v: boolean | 'indeterminate') => {
+                              entry.father_not_member = v === true
+                              entry.father_person = ''
+                            }
+                          "
+                        />
+                        Not a member
+                      </label>
+                    </div>
+                    <USelect
+                      v-if="!entry.father_not_member"
+                      :model-value="entry.father_person"
+                      :items="memberOptions"
+                      placeholder="Select father from People"
+                      class="w-full"
+                      :aria-label="`Dedication ${dedIndex + 1} father`"
+                      @update:model-value="
+                        (v: string) =>
+                          setDedicationParent(entry, 'father', String(v || ''))
+                      "
+                    />
+                    <UInput
+                      v-else
+                      v-model="entry.father_name"
+                      placeholder="Father’s full name"
+                      class="w-full"
+                      :aria-label="`Dedication ${dedIndex + 1} father name`"
+                    />
+                  </div>
+                  <div>
+                    <div class="mb-1 flex items-center justify-between gap-2">
+                      <span class="text-xs font-medium">Mother</span>
+                      <label class="flex items-center gap-1 text-xs">
+                        <UCheckbox
+                          :model-value="entry.mother_not_member"
+                          @update:model-value="
+                            (v: boolean | 'indeterminate') => {
+                              entry.mother_not_member = v === true
+                              entry.mother_person = ''
+                            }
+                          "
+                        />
+                        Not a member
+                      </label>
+                    </div>
+                    <USelect
+                      v-if="!entry.mother_not_member"
+                      :model-value="entry.mother_person"
+                      :items="memberOptions"
+                      placeholder="Select mother from People"
+                      class="w-full"
+                      :aria-label="`Dedication ${dedIndex + 1} mother`"
+                      @update:model-value="
+                        (v: string) =>
+                          setDedicationParent(entry, 'mother', String(v || ''))
+                      "
+                    />
+                    <UInput
+                      v-else
+                      v-model="entry.mother_name"
+                      placeholder="Mother’s full name"
+                      class="w-full"
+                      :aria-label="`Dedication ${dedIndex + 1} mother name`"
+                    />
+                  </div>
+                </div>
+                <div class="mt-3 space-y-2">
+                  <div
+                    v-for="(child, childIndex) in entry.children"
+                    :key="childIndex"
+                    class="grid gap-2 sm:grid-cols-[1fr_10rem_auto] sm:items-end"
+                  >
+                    <UFormField
+                      :label="`Child ${childIndex + 1} name${entry.children.length > 1 ? ' (multiple birth)' : ''}`"
+                      required
+                    >
+                      <UInput
+                        v-model="child.name"
+                        class="w-full"
+                        :aria-label="`Dedication ${dedIndex + 1} child ${childIndex + 1} name`"
+                      />
+                    </UFormField>
+                    <UFormField label="Gender" required>
+                      <USelect
+                        v-model="child.gender"
+                        :items="[
+                          { label: 'Male', value: 'male' },
+                          { label: 'Female', value: 'female' },
+                        ]"
+                        class="w-full"
+                        :aria-label="`Dedication ${dedIndex + 1} child ${childIndex + 1} gender`"
+                      />
+                    </UFormField>
+                    <UButton
+                      v-if="entry.children.length > 1"
+                      size="xs"
+                      color="error"
+                      variant="ghost"
+                      icon="i-lucide-trash-2"
+                      :aria-label="`Remove child ${childIndex + 1}`"
+                      @click="removeDedicationChild(entry, childIndex)"
+                    />
+                  </div>
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-plus"
+                    label="Add twin / triplet"
+                    @click="addDedicationChild(entry)"
+                  />
+                </div>
+                <div class="mt-3 flex justify-end">
+                  <UButton
+                    size="xs"
+                    color="error"
+                    variant="ghost"
+                    label="Remove dedication"
+                    @click="removeChildDedicationEntry(dedIndex)"
+                  />
+                </div>
               </div>
             </div>
-          </div>
-        </UCard>
+          </UCard>
 
-        <UCard v-for="service in services" :key="service.service_key">
-          <template #header>
-            <div class="flex flex-wrap items-center gap-3">
-              <h2 class="font-semibold">{{ service.label }}</h2>
-              <span class="ms-auto flex flex-wrap items-center gap-4 text-sm">
-                <label
-                  v-if="service.service_key === 'devotional_adults'"
-                  class="flex items-center gap-1.5"
-                >
-                  <UCheckbox
-                    :model-value="service.extended === true"
-                    aria-label="Extended Sunday School"
-                    @update:model-value="
-                      (v: boolean | 'indeterminate') => setExtended(service, v === true)
-                    "
-                  />
-                  Extended Sunday School
-                </label>
-                <label
-                  v-if="service.service_key === 'sunday_school'"
-                  class="flex items-center gap-1.5"
-                >
-                  <UCheckbox
-                    :model-value="service.central_class === true"
-                    aria-label="Central Sunday School class"
-                    @update:model-value="
-                      (v: boolean | 'indeterminate') => setCentralSundaySchool(service, v)
-                    "
-                  />
-                  Central class (Adults &amp; Children)
-                </label>
-                <label
-                  v-if="service.service_key === 'elementary'"
-                  class="flex items-center gap-1.5"
-                >
-                  <UCheckbox
-                    :model-value="service.combined_class === true"
-                    aria-label="Combined Elementary class"
-                    @update:model-value="
-                      (v: boolean | 'indeterminate') => setCombinedElementary(service, v)
-                    "
-                  />
-                  Combined class
-                </label>
-                <label class="flex items-center gap-1.5">
-                  <UCheckbox
-                    v-model="service.held"
-                    :disabled="service.extended === true"
-                    aria-label="Service was held"
-                  />
-                  Held
-                </label>
-                <template v-if="kind !== 'conference_centre'">
+          <UCard v-for="service in services" :key="service.service_key">
+            <template #header>
+              <div class="flex flex-wrap items-center gap-3">
+                <h2 class="font-semibold">{{ service.label }}</h2>
+                <span class="ms-auto flex flex-wrap items-center gap-4 text-sm">
+                  <label
+                    v-if="service.service_key === 'devotional_adults'"
+                    class="flex items-center gap-1.5"
+                  >
+                    <UCheckbox
+                      :model-value="service.extended === true"
+                      aria-label="Extended Sunday School"
+                      @update:model-value="
+                        (v: boolean | 'indeterminate') => setExtended(service, v === true)
+                      "
+                    />
+                    Extended Sunday School
+                  </label>
+                  <label
+                    v-if="service.service_key === 'sunday_school'"
+                    class="flex items-center gap-1.5"
+                  >
+                    <UCheckbox
+                      :model-value="service.central_class === true"
+                      aria-label="Central Sunday School class"
+                      @update:model-value="
+                        (v: boolean | 'indeterminate') =>
+                          setCentralSundaySchool(service, v)
+                      "
+                    />
+                    Central class (Adults &amp; Children)
+                  </label>
+                  <label
+                    v-if="service.service_key === 'elementary'"
+                    class="flex items-center gap-1.5"
+                  >
+                    <UCheckbox
+                      :model-value="service.combined_class === true"
+                      aria-label="Combined Elementary class"
+                      @update:model-value="
+                        (v: boolean | 'indeterminate') =>
+                          setCombinedElementary(service, v)
+                      "
+                    />
+                    Combined class
+                  </label>
+                  <label
+                    v-if="service.service_key === 'revival'"
+                    class="flex items-center gap-1.5"
+                  >
+                    <UCheckbox
+                      v-model="service.young_people_service"
+                      aria-label="Young People Service"
+                    />
+                    Young People Service
+                  </label>
                   <label class="flex items-center gap-1.5">
                     <UCheckbox
-                      v-model="service.is_special"
-                      aria-label="Mark as special service"
+                      v-model="service.held"
+                      :disabled="service.extended === true"
+                      aria-label="Service was held"
                     />
-                    Special service
+                    Held
                   </label>
-                  <UInput
-                    v-if="service.is_special"
-                    v-model="service.special_note"
-                    placeholder="What makes it special?"
-                    class="w-56"
-                    :aria-label="`Special note for ${service.label}`"
-                  />
-                </template>
-                <span class="tabular-nums font-semibold">
-                  Total {{ service.held ? serviceTotal(service) : '—' }}
+                  <template v-if="kind !== 'conference_centre'">
+                    <label class="flex items-center gap-1.5">
+                      <UCheckbox
+                        v-model="service.is_special"
+                        aria-label="Mark as special service"
+                      />
+                      Special service
+                    </label>
+                    <UInput
+                      v-if="service.is_special"
+                      v-model="service.special_note"
+                      placeholder="What makes it special?"
+                      class="w-56"
+                      :aria-label="`Special note for ${service.label}`"
+                    />
+                  </template>
+                  <span class="tabular-nums font-semibold">
+                    Total {{ service.held ? serviceTotal(service) : '—' }}
+                  </span>
                 </span>
-              </span>
-            </div>
-          </template>
+              </div>
+            </template>
 
-          <p v-if="service.extended" class="text-sm text-gray-500">
-            Extended Sunday School — this service shares the Sunday School attendance
-            above; no separate Devotional counts.
-          </p>
-          <p v-else-if="!service.held" class="text-sm text-gray-500">
-            Marked as not held this week — no counts needed.
-          </p>
-          <div v-else class="overflow-x-auto">
-            <table class="min-w-full text-sm">
-              <thead>
-                <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
-                  <th class="px-2 py-1.5 font-medium">
-                    {{
-                      service.service_key === 'prayer_room'
-                        ? 'Time'
-                        : service.service_key === 'bible_study'
-                          ? 'Centre'
-                          : service.service_key === 'sunday_school'
-                            ? service.central_class
-                              ? 'Group'
-                              : 'Class'
-                            : service.service_key === 'elementary'
-                              ? service.combined_class
+            <p v-if="service.extended" class="text-sm text-gray-500">
+              Extended Sunday School — this service shares the Sunday School attendance
+              above; no separate Devotional counts.
+            </p>
+            <p v-else-if="!service.held" class="text-sm text-gray-500">
+              Marked as not held this week — no counts needed.
+            </p>
+            <div v-else class="overflow-x-auto">
+              <table class="min-w-full text-sm">
+                <thead>
+                  <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
+                    <th class="px-2 py-1.5 font-medium">
+                      {{
+                        service.service_key === 'prayer_room'
+                          ? 'Time'
+                          : service.service_key === 'bible_study'
+                            ? 'Centre'
+                            : service.service_key === 'sunday_school'
+                              ? service.central_class
                                 ? 'Group'
                                 : 'Class'
-                              : kind === 'conference_centre'
-                                ? 'Event'
-                                : 'Group'
-                    }}
-                  </th>
-                  <th class="px-2 py-1.5 font-medium">Male</th>
-                  <th class="px-2 py-1.5 font-medium">Female</th>
-                  <th class="px-2 py-1.5 font-medium">Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="row in service.rows"
-                  :key="`${service.service_key}:${row.category}`"
-                  class="border-t border-gray-100 dark:border-gray-800"
-                >
-                  <td class="px-2 py-1.5 font-medium">{{ row.label }}</td>
-                  <td class="px-2 py-1.5">
-                    <UInput
-                      :model-value="row.male"
-                      type="number"
-                      min="0"
-                      class="w-24"
-                      :disabled="row.total !== ''"
-                      :aria-label="`${service.label} ${row.label} male`"
-                      @update:model-value="
-                        (v: string | number) => {
-                          row.male = String(v ?? '')
-                          if (row.male !== '') row.total = ''
-                        }
-                      "
-                    />
-                  </td>
-                  <td class="px-2 py-1.5">
-                    <UInput
-                      :model-value="row.female"
-                      type="number"
-                      min="0"
-                      class="w-24"
-                      :disabled="row.total !== ''"
-                      :aria-label="`${service.label} ${row.label} female`"
-                      @update:model-value="
-                        (v: string | number) => {
-                          row.female = String(v ?? '')
-                          if (row.female !== '') row.total = ''
-                        }
-                      "
-                    />
-                  </td>
-                  <td class="px-2 py-1.5">
-                    <UInput
-                      :model-value="
-                        row.male !== '' || row.female !== ''
-                          ? String(rowTotal(row))
-                          : row.total
-                      "
-                      type="number"
-                      min="0"
-                      class="w-24"
-                      :readonly="row.male !== '' || row.female !== ''"
-                      :aria-label="`${service.label} ${row.label} total`"
-                      @update:model-value="
-                        (v: string | number) => {
-                          if (row.male === '' && row.female === '')
-                            row.total = String(v ?? '')
-                        }
-                      "
-                    />
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+                              : service.service_key === 'elementary'
+                                ? service.combined_class
+                                  ? 'Group'
+                                  : 'Class'
+                                : kind === 'conference_centre'
+                                  ? 'Event'
+                                  : 'Group'
+                      }}
+                    </th>
+                    <th class="px-2 py-1.5 font-medium">Male</th>
+                    <th class="px-2 py-1.5 font-medium">Female</th>
+                    <th class="px-2 py-1.5 font-medium">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="row in service.rows"
+                    :key="`${service.service_key}:${row.category}`"
+                    class="border-t border-gray-100 dark:border-gray-800"
+                  >
+                    <td class="px-2 py-1.5 font-medium">{{ row.label }}</td>
+                    <td class="px-2 py-1.5">
+                      <UInput
+                        :model-value="row.male"
+                        type="number"
+                        min="0"
+                        class="w-24"
+                        :disabled="row.total !== ''"
+                        :aria-label="`${service.label} ${row.label} male`"
+                        @update:model-value="
+                          (v: string | number) => {
+                            row.male = String(v ?? '')
+                            if (row.male !== '') row.total = ''
+                          }
+                        "
+                      />
+                    </td>
+                    <td class="px-2 py-1.5">
+                      <UInput
+                        :model-value="row.female"
+                        type="number"
+                        min="0"
+                        class="w-24"
+                        :disabled="row.total !== ''"
+                        :aria-label="`${service.label} ${row.label} female`"
+                        @update:model-value="
+                          (v: string | number) => {
+                            row.female = String(v ?? '')
+                            if (row.female !== '') row.total = ''
+                          }
+                        "
+                      />
+                    </td>
+                    <td class="px-2 py-1.5">
+                      <UInput
+                        :model-value="
+                          row.male !== '' || row.female !== ''
+                            ? String(rowTotal(row))
+                            : row.total
+                        "
+                        type="number"
+                        min="0"
+                        class="w-24"
+                        :readonly="row.male !== '' || row.female !== ''"
+                        :aria-label="`${service.label} ${row.label} total`"
+                        @update:model-value="
+                          (v: string | number) => {
+                            if (row.male === '' && row.female === '')
+                              row.total = String(v ?? '')
+                          }
+                        "
+                      />
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
 
-          <!-- Custom Sunday School class rows -->
-          <div
-            v-if="
-              service.service_key === 'sunday_school' &&
-              service.held &&
-              !service.central_class
-            "
-            class="mt-3 border-t border-gray-100 pt-3 dark:border-gray-800"
-          >
-            <p class="mb-2 text-xs font-bold uppercase tracking-wide text-gray-500">
-              Custom class rows
-            </p>
+            <!-- Custom Sunday School class rows -->
             <div
-              v-for="custom in customSsRows"
-              :key="custom.uid"
-              class="mb-2 flex flex-wrap items-end gap-2"
+              v-if="
+                service.service_key === 'sunday_school' &&
+                service.held &&
+                !service.central_class
+              "
+              class="mt-3 border-t border-gray-100 pt-3 dark:border-gray-800"
             >
-              <UFormField label="Level">
-                <USelect
-                  v-model="custom.level"
-                  :items="SS_LEVEL_OPTIONS"
-                  class="w-32"
-                  :aria-label="`Custom class level ${custom.uid}`"
-                  @update:model-value="syncCustomSsRows"
-                />
-              </UFormField>
-              <UFormField label="Age group">
-                <UInput
-                  v-model="custom.ageGroup"
-                  placeholder="e.g. 2–4"
-                  class="w-28"
-                  :aria-label="`Custom class age group ${custom.uid}`"
-                  @update:model-value="syncCustomSsRows"
-                />
-              </UFormField>
-              <UFormField label="Gender">
-                <USelect
-                  v-model="custom.gender"
-                  :items="SS_GENDER_OPTIONS"
-                  class="w-40"
-                  :aria-label="`Custom class gender ${custom.uid}`"
-                  @update:model-value="syncCustomSsRows"
-                />
-              </UFormField>
-              <UFormField label="Language">
-                <USelect
-                  v-model="custom.language"
-                  :items="SS_LANGUAGE_OPTIONS"
-                  class="w-36"
-                  :aria-label="`Custom class language ${custom.uid}`"
-                  @update:model-value="syncCustomSsRows"
-                />
-              </UFormField>
-              <span class="pb-2 text-xs text-gray-500">{{ customSsLabel(custom) }}</span>
-              <UButton
-                size="xs"
-                color="error"
-                variant="ghost"
-                icon="i-lucide-trash-2"
-                :aria-label="`Remove custom class row ${customSsLabel(custom)}`"
-                @click="removeCustomSsRow(custom.uid)"
-              />
-            </div>
-            <UButton
-              size="xs"
-              color="neutral"
-              variant="outline"
-              icon="i-lucide-plus"
-              label="Add class row"
-              @click="addCustomSsRow"
-            />
-            <p class="mt-1 text-xs text-gray-500">
-              Sunday School still needs at least one class row with figures, besides
-              Teachers.
-            </p>
-          </div>
-        </UCard>
-
-        <!-- Bible Study sections (previous Wednesday on Sunday sheets) -->
-        <UCard v-if="kind === 'sunday' || kind === 'bible_study'">
-          <template #header>
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <h2 class="font-semibold">
-                Bible Study —
-                {{
-                  kind === 'bible_study'
-                    ? formatSheetDate(serviceDate)
-                    : formatSheetDate(previousWednesdayIso(serviceDate))
-                }}
-              </h2>
-              <span class="text-sm font-medium">
-                {{ bibleCompletedCount }}/{{ bibleSections.length }} centres completed
-              </span>
-            </div>
-          </template>
-          <div class="mb-3 flex flex-wrap items-center gap-2">
-            <UButton
-              v-if="kind === 'sunday'"
-              size="xs"
-              color="neutral"
-              variant="outline"
-              icon="i-lucide-external-link"
-              label="Open Wednesday sheet"
-              @click="openBibleStudySheet"
-            />
-            <UButton
-              size="xs"
-              color="neutral"
-              variant="outline"
-              label="Mark whole day not held"
-              @click="markBibleWholeDayNotHeld"
-            />
-            <span
-              v-if="!bibleComplete"
-              class="text-sm text-amber-600 dark:text-amber-400"
-            >
-              Fill each centre (or mark it not held) to complete the week’s Bible Study.
-            </span>
-          </div>
-          <div
-            v-for="section in bibleSections"
-            :key="section.centre_id ?? 'church'"
-            class="mb-4"
-          >
-            <div class="mb-1 flex items-center gap-3">
-              <h3 class="text-sm font-bold">{{ section.label }}</h3>
-              <label class="flex items-center gap-1.5 text-sm">
-                <UCheckbox v-model="section.held" :aria-label="`${section.label} held`" />
-                Held
-              </label>
-              <span v-if="!section.held" class="text-xs text-gray-500"
-                >Not held — no counts needed.</span
-              >
-            </div>
-            <table v-if="section.held" class="min-w-full text-sm">
-              <thead>
-                <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
-                  <th class="px-2 py-1.5 font-medium">Group</th>
-                  <th class="px-2 py-1.5 font-medium">Male</th>
-                  <th class="px-2 py-1.5 font-medium">Female</th>
-                  <th class="px-2 py-1.5 font-medium">Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="row in section.rows"
-                  :key="`${section.centre_id ?? 'church'}:${row.category}`"
-                  class="border-t border-gray-100 dark:border-gray-800"
-                >
-                  <td class="px-2 py-1.5 font-medium">{{ row.label }}</td>
-                  <td class="px-2 py-1.5">
-                    <UInput
-                      :model-value="row.male"
-                      type="number"
-                      min="0"
-                      class="w-24"
-                      :disabled="row.total !== ''"
-                      :aria-label="`${section.label} ${row.label} male`"
-                      @update:model-value="
-                        (v: string | number) => {
-                          row.male = String(v ?? '')
-                          if (row.male !== '') row.total = ''
-                        }
-                      "
-                    />
-                  </td>
-                  <td class="px-2 py-1.5">
-                    <UInput
-                      :model-value="row.female"
-                      type="number"
-                      min="0"
-                      class="w-24"
-                      :disabled="row.total !== ''"
-                      :aria-label="`${section.label} ${row.label} female`"
-                      @update:model-value="
-                        (v: string | number) => {
-                          row.female = String(v ?? '')
-                          if (row.female !== '') row.total = ''
-                        }
-                      "
-                    />
-                  </td>
-                  <td class="px-2 py-1.5">
-                    <UInput
-                      :model-value="
-                        row.male !== '' || row.female !== ''
-                          ? String(rowTotal(row))
-                          : row.total
-                      "
-                      type="number"
-                      min="0"
-                      class="w-24"
-                      :readonly="row.male !== '' || row.female !== ''"
-                      :aria-label="`${section.label} ${row.label} total`"
-                      @update:model-value="
-                        (v: string | number) => {
-                          if (row.male === '' && row.female === '')
-                            row.total = String(v ?? '')
-                        }
-                      "
-                    />
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </UCard>
-
-        <UCard v-if="kind === 'sunday'">
-          <template #header>
-            <h2 class="font-semibold">Before you save — weekly checks</h2>
-          </template>
-          <div class="space-y-2 text-sm">
-            <p>
-              Previous Wednesday Bible Study:
-              <strong
-                >{{ bibleCompletedCount }}/{{ bibleSections.length }} centres
-                completed</strong
-              >
-              <span v-if="bibleComplete" class="text-green-700 dark:text-green-300"
-                >(submitted)</span
-              >
-              <span v-else class="text-amber-600 dark:text-amber-400"
-                >(not yet complete)</span
-              >
-            </p>
-            <p>
-              Total newcomers this Sunday:
-              <strong class="tabular-nums">{{ totalNewcomers }}</strong>
-            </p>
-            <div
-              v-if="selectedIsConferenceBranch"
-              class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
-            >
-              <p class="font-medium">Teacher’s Conference — official markers register</p>
-              <p class="text-xs text-gray-500">
-                Manual conference attendance is kept alongside the register for
-                crosscheck.
+              <p class="mb-2 text-xs font-bold uppercase tracking-wide text-gray-500">
+                Custom class rows
               </p>
-              <label class="mt-2 flex items-center gap-2 text-sm">
-                <UCheckbox
-                  v-model="teachersConferenceManualSubmitted"
-                  aria-label="Manual Teacher's Conference attendance submitted"
-                />
-                Manual conference attendance submitted (crosscheck)
-              </label>
-              <p
-                v-if="teachersConferenceSubmitted"
-                class="text-sm text-green-700 dark:text-green-300"
+              <div
+                v-for="custom in customSsRows"
+                :key="custom.uid"
+                class="mb-2 flex flex-wrap items-end gap-2"
               >
-                Register:
-                <strong>{{ teachersConferencePresent ?? 0 }}</strong> marked present
-                <span v-if="teachersConferenceDate">
-                  on {{ formatSheetDate(teachersConferenceDate) }}</span
-                >.
-              </p>
-              <p v-else class="text-sm text-amber-600 dark:text-amber-400">
-                Register: no Teacher’s Conference attendance marker found for this week.
-              </p>
-              <p class="mt-1 text-xs text-gray-500">
-                Manual attendance is kept alongside the register so both can be
-                crosschecked. Conference attendance is recorded as male/female for
-                Teachers and AVS members on the conference-centre sheet.
-              </p>
-              <UButton
-                size="xs"
-                class="mt-2"
-                color="neutral"
-                variant="outline"
-                icon="i-lucide-users"
-                label="Open Teacher’s Conference register"
-                :to="`/sunday-school/teachers-conference?branch=${branchId}`"
-              />
-            </div>
-            <p v-else class="text-xs text-gray-500">
-              Sunday School Teachers Conference applies only at conference-centre
-              branches, so it is not required here.
-            </p>
-          </div>
-        </UCard>
-
-        <UCard v-if="kind !== 'bible_study'" data-testid="newcomers-bio">
-          <template #header>
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 class="font-semibold">Newcomers — bio details</h2>
-                <p class="text-xs text-gray-500">
-                  Capture each newcomer’s details for follow-up (saved to the visitors
-                  register — not a manual count).
-                </p>
-              </div>
-              <UButton
-                size="xs"
-                color="neutral"
-                variant="outline"
-                icon="i-lucide-user-plus"
-                label="Add newcomer"
-                @click="addNewcomerEntry"
-              />
-            </div>
-          </template>
-          <p v-if="newcomers.length === 0" class="text-sm text-gray-500">
-            No newcomers recorded for this date yet.
-          </p>
-          <div v-else class="space-y-3">
-            <div
-              v-for="(entry, index) in newcomers"
-              :key="entry.id ?? `new-${index}`"
-              class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
-            >
-              <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                <UFormField label="First name" required>
-                  <UInput
-                    v-model="entry.visitor_first_name"
-                    class="w-full"
-                    :aria-label="`Newcomer ${index + 1} first name`"
-                  />
-                </UFormField>
-                <UFormField label="Last name" required>
-                  <UInput
-                    v-model="entry.visitor_last_name"
-                    class="w-full"
-                    :aria-label="`Newcomer ${index + 1} last name`"
-                  />
-                </UFormField>
-                <UFormField label="Phone">
-                  <UInput
-                    v-model="entry.phone"
-                    class="w-full"
-                    :aria-label="`Newcomer ${index + 1} phone`"
-                  />
-                </UFormField>
-                <UFormField label="Email">
-                  <UInput
-                    v-model="entry.email"
-                    class="w-full"
-                    :aria-label="`Newcomer ${index + 1} email`"
+                <UFormField label="Level">
+                  <USelect
+                    v-model="custom.level"
+                    :items="SS_LEVEL_OPTIONS"
+                    class="w-32"
+                    :aria-label="`Custom class level ${custom.uid}`"
+                    @update:model-value="syncCustomSsRows"
                   />
                 </UFormField>
                 <UFormField label="Age group">
+                  <UInput
+                    v-model="custom.ageGroup"
+                    placeholder="e.g. 2–4"
+                    class="w-28"
+                    :aria-label="`Custom class age group ${custom.uid}`"
+                    @update:model-value="syncCustomSsRows"
+                  />
+                </UFormField>
+                <UFormField label="Gender">
                   <USelect
-                    v-model="entry.age_group"
-                    :items="newcomerAgeOptions"
-                    class="w-full"
-                    :aria-label="`Newcomer ${index + 1} age group`"
+                    v-model="custom.gender"
+                    :items="SS_GENDER_OPTIONS"
+                    class="w-40"
+                    :aria-label="`Custom class gender ${custom.uid}`"
+                    @update:model-value="syncCustomSsRows"
                   />
                 </UFormField>
-                <UFormField label="Address" class="sm:col-span-2 lg:col-span-2">
-                  <UInput
-                    v-model="entry.address"
-                    class="w-full"
-                    :aria-label="`Newcomer ${index + 1} address`"
+                <UFormField label="Language">
+                  <USelect
+                    v-model="custom.language"
+                    :items="SS_LANGUAGE_OPTIONS"
+                    class="w-36"
+                    :aria-label="`Custom class language ${custom.uid}`"
+                    @update:model-value="syncCustomSsRows"
                   />
                 </UFormField>
-                <UFormField label="Notes" class="sm:col-span-2 lg:col-span-4">
-                  <UInput
-                    v-model="entry.notes"
-                    class="w-full"
-                    :aria-label="`Newcomer ${index + 1} notes`"
-                  />
-                </UFormField>
-              </div>
-              <div v-if="!entry.id" class="mt-2 flex justify-end">
+                <span class="pb-2 text-xs text-gray-500">{{
+                  customSsLabel(custom)
+                }}</span>
                 <UButton
                   size="xs"
                   color="error"
                   variant="ghost"
-                  label="Remove"
-                  @click="removeNewcomerEntry(index)"
+                  icon="i-lucide-trash-2"
+                  :aria-label="`Remove custom class row ${customSsLabel(custom)}`"
+                  @click="removeCustomSsRow(custom.uid)"
                 />
               </div>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-plus"
+                label="Add class row"
+                @click="addCustomSsRow"
+              />
+              <p class="mt-1 text-xs text-gray-500">
+                Sunday School still needs at least one class row with figures, besides
+                Teachers.
+              </p>
             </div>
-          </div>
-          <p class="mt-2 text-xs text-gray-500">
-            Total newcomers this date: <strong>{{ totalNewcomers }}</strong>
-          </p>
-        </UCard>
+          </UCard>
 
-        <UCard
-          v-if="kind === 'sunday' || kind === 'special' || kind === 'conference_centre'"
-        >
-          <template #header>
-            <h2 class="font-semibold">Record of blessings</h2>
-          </template>
-          <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
-            <UFormField label="Salvation">
-              <UInput
-                v-model="blessings.salvation"
-                type="number"
-                min="0"
-                class="w-full"
-                aria-label="Salvation count"
+          <!-- Bible Study sections (previous Wednesday on Sunday sheets) -->
+          <UCard v-if="kind === 'sunday' || kind === 'bible_study'">
+            <template #header>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="font-semibold">
+                  Bible Study —
+                  {{
+                    kind === 'bible_study'
+                      ? formatSheetDate(serviceDate)
+                      : formatSheetDate(previousWednesdayIso(serviceDate))
+                  }}
+                </h2>
+                <span class="text-sm font-medium">
+                  {{ bibleCompletedCount }}/{{ bibleSections.length }} centres completed
+                </span>
+              </div>
+            </template>
+            <div class="mb-3 flex flex-wrap items-center gap-2">
+              <UButton
+                v-if="kind === 'sunday'"
+                size="xs"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-external-link"
+                label="Open Wednesday sheet"
+                @click="openBibleStudySheet"
               />
-            </UFormField>
-            <UFormField label="Sanctification">
-              <UInput
-                v-model="blessings.sanctification"
-                type="number"
-                min="0"
-                class="w-full"
-                aria-label="Sanctification count"
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                label="Mark whole day not held"
+                @click="markBibleWholeDayNotHeld"
               />
-            </UFormField>
-            <UFormField label="Baptism Holy Ghost">
-              <UInput
-                v-model="blessings.baptism_holy_ghost"
-                type="number"
-                min="0"
-                class="w-full"
-                aria-label="Baptism of the Holy Ghost count"
-              />
-            </UFormField>
-            <UFormField label="Healing">
-              <UInput
-                v-model="blessings.healing"
-                type="number"
-                min="0"
-                class="w-full"
-                aria-label="Healing count"
-              />
-            </UFormField>
-            <UFormField label="Re-anointing">
-              <UInput
-                v-model="blessings.reanointing"
-                type="number"
-                min="0"
-                class="w-full"
-                aria-label="Re-anointing count"
-              />
-            </UFormField>
-            <UFormField label="Others">
-              <UInput
-                v-model="blessings.other_count"
-                type="number"
-                min="0"
-                class="w-full"
-                aria-label="Other blessings count"
-              />
-            </UFormField>
-            <UFormField label="Total">
-              <p class="py-2 text-lg font-bold tabular-nums">{{ blessingsTotal }}</p>
-            </UFormField>
-          </div>
-        </UCard>
+              <span
+                v-if="!bibleComplete"
+                class="text-sm text-amber-600 dark:text-amber-400"
+              >
+                Fill each centre (or mark it not held) to complete the week’s Bible Study.
+              </span>
+            </div>
+            <div
+              v-for="section in bibleSections"
+              :key="section.centre_id ?? 'church'"
+              class="mb-4"
+            >
+              <div class="mb-1 flex items-center gap-3">
+                <h3 class="text-sm font-bold">{{ section.label }}</h3>
+                <label class="flex items-center gap-1.5 text-sm">
+                  <UCheckbox
+                    v-model="section.held"
+                    :aria-label="`${section.label} held`"
+                  />
+                  Held
+                </label>
+                <span v-if="!section.held" class="text-xs text-gray-500"
+                  >Not held — no counts needed.</span
+                >
+              </div>
+              <table v-if="section.held" class="min-w-full text-sm">
+                <thead>
+                  <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
+                    <th class="px-2 py-1.5 font-medium">Group</th>
+                    <th class="px-2 py-1.5 font-medium">Male</th>
+                    <th class="px-2 py-1.5 font-medium">Female</th>
+                    <th class="px-2 py-1.5 font-medium">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="row in section.rows"
+                    :key="`${section.centre_id ?? 'church'}:${row.category}`"
+                    class="border-t border-gray-100 dark:border-gray-800"
+                  >
+                    <td class="px-2 py-1.5 font-medium">{{ row.label }}</td>
+                    <td class="px-2 py-1.5">
+                      <UInput
+                        :model-value="row.male"
+                        type="number"
+                        min="0"
+                        class="w-24"
+                        :disabled="row.total !== ''"
+                        :aria-label="`${section.label} ${row.label} male`"
+                        @update:model-value="
+                          (v: string | number) => {
+                            row.male = String(v ?? '')
+                            if (row.male !== '') row.total = ''
+                          }
+                        "
+                      />
+                    </td>
+                    <td class="px-2 py-1.5">
+                      <UInput
+                        :model-value="row.female"
+                        type="number"
+                        min="0"
+                        class="w-24"
+                        :disabled="row.total !== ''"
+                        :aria-label="`${section.label} ${row.label} female`"
+                        @update:model-value="
+                          (v: string | number) => {
+                            row.female = String(v ?? '')
+                            if (row.female !== '') row.total = ''
+                          }
+                        "
+                      />
+                    </td>
+                    <td class="px-2 py-1.5">
+                      <UInput
+                        :model-value="
+                          row.male !== '' || row.female !== ''
+                            ? String(rowTotal(row))
+                            : row.total
+                        "
+                        type="number"
+                        min="0"
+                        class="w-24"
+                        :readonly="row.male !== '' || row.female !== ''"
+                        :aria-label="`${section.label} ${row.label} total`"
+                        @update:model-value="
+                          (v: string | number) => {
+                            if (row.male === '' && row.female === '')
+                              row.total = String(v ?? '')
+                          }
+                        "
+                      />
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </UCard>
 
-        <div class="flex flex-wrap items-center gap-2">
-          <UButton
-            icon="i-lucide-save"
-            label="Save attendance"
-            size="lg"
-            :loading="saving"
-            :disabled="!canEditSheet"
-            @click="saveSheet"
-          />
-          <UButton
-            v-if="!embedded"
-            to="/attendance"
-            color="neutral"
-            variant="outline"
-            label="Back to attendance"
-          />
+          <UCard v-if="kind === 'sunday'">
+            <template #header>
+              <h2 class="font-semibold">Before you save — weekly checks</h2>
+            </template>
+            <div class="space-y-2 text-sm">
+              <p>
+                Previous Wednesday Bible Study:
+                <strong
+                  >{{ bibleCompletedCount }}/{{ bibleSections.length }} centres
+                  completed</strong
+                >
+                <span v-if="bibleComplete" class="text-green-700 dark:text-green-300"
+                  >(submitted)</span
+                >
+                <span v-else class="text-amber-600 dark:text-amber-400"
+                  >(not yet complete)</span
+                >
+              </p>
+              <p>
+                Total newcomers this Sunday:
+                <strong class="tabular-nums">{{ totalNewcomers }}</strong>
+              </p>
+              <div
+                v-if="selectedIsConferenceBranch"
+                class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+              >
+                <p class="font-medium">
+                  Teacher’s Conference — official markers register
+                </p>
+                <p class="text-xs text-gray-500">
+                  Manual conference attendance is kept alongside the register for
+                  crosscheck.
+                </p>
+                <label class="mt-2 flex items-center gap-2 text-sm">
+                  <UCheckbox
+                    v-model="teachersConferenceManualSubmitted"
+                    aria-label="Manual Teacher's Conference attendance submitted"
+                  />
+                  Manual conference attendance submitted (crosscheck)
+                </label>
+                <p
+                  v-if="teachersConferenceSubmitted"
+                  class="text-sm text-green-700 dark:text-green-300"
+                >
+                  Register:
+                  <strong>{{ teachersConferencePresent ?? 0 }}</strong> marked present
+                  <span v-if="teachersConferenceDate">
+                    on {{ formatSheetDate(teachersConferenceDate) }}</span
+                  >.
+                </p>
+                <p v-else class="text-sm text-amber-600 dark:text-amber-400">
+                  Register: no Teacher’s Conference attendance marker found for this week.
+                </p>
+                <p class="mt-1 text-xs text-gray-500">
+                  Manual attendance is kept alongside the register so both can be
+                  crosschecked. Conference attendance is recorded as male/female for
+                  Teachers and AVS members on the conference-centre sheet.
+                </p>
+                <UButton
+                  size="xs"
+                  class="mt-2"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-users"
+                  label="Open Teacher’s Conference register"
+                  :to="`/sunday-school/teachers-conference?branch=${branchId}`"
+                />
+              </div>
+              <p v-else class="text-xs text-gray-500">
+                Sunday School Teachers Conference applies only at conference-centre
+                branches, so it is not required here.
+              </p>
+            </div>
+          </UCard>
+
+          <UCard v-if="kind !== 'bible_study'" data-testid="newcomers-bio">
+            <template #header>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="font-semibold">Newcomers — bio details</h2>
+                  <p class="text-xs text-gray-500">
+                    Capture each newcomer’s details for follow-up (saved to the visitors
+                    register — not a manual count).
+                  </p>
+                </div>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-user-plus"
+                  label="Add newcomer"
+                  @click="addNewcomerEntry"
+                />
+              </div>
+            </template>
+            <p v-if="newcomers.length === 0" class="text-sm text-gray-500">
+              No newcomers recorded for this date yet.
+            </p>
+            <div v-else class="space-y-3">
+              <div
+                v-for="(entry, index) in newcomers"
+                :key="entry.id ?? `new-${index}`"
+                class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+              >
+                <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                  <UFormField label="First name" required>
+                    <UInput
+                      v-model="entry.visitor_first_name"
+                      class="w-full"
+                      :aria-label="`Newcomer ${index + 1} first name`"
+                    />
+                  </UFormField>
+                  <UFormField label="Last name" required>
+                    <UInput
+                      v-model="entry.visitor_last_name"
+                      class="w-full"
+                      :aria-label="`Newcomer ${index + 1} last name`"
+                    />
+                  </UFormField>
+                  <UFormField label="Phone">
+                    <UInput
+                      v-model="entry.phone"
+                      class="w-full"
+                      :aria-label="`Newcomer ${index + 1} phone`"
+                    />
+                  </UFormField>
+                  <UFormField label="Email">
+                    <UInput
+                      v-model="entry.email"
+                      class="w-full"
+                      :aria-label="`Newcomer ${index + 1} email`"
+                    />
+                  </UFormField>
+                  <UFormField label="Age group">
+                    <USelect
+                      v-model="entry.age_group"
+                      :items="newcomerAgeOptions"
+                      class="w-full"
+                      :aria-label="`Newcomer ${index + 1} age group`"
+                    />
+                  </UFormField>
+                  <UFormField label="Address" class="sm:col-span-2 lg:col-span-2">
+                    <UInput
+                      v-model="entry.address"
+                      class="w-full"
+                      :aria-label="`Newcomer ${index + 1} address`"
+                    />
+                  </UFormField>
+                  <UFormField label="Notes" class="sm:col-span-2 lg:col-span-4">
+                    <UInput
+                      v-model="entry.notes"
+                      class="w-full"
+                      :aria-label="`Newcomer ${index + 1} notes`"
+                    />
+                  </UFormField>
+                </div>
+                <div v-if="!entry.id" class="mt-2 flex justify-end">
+                  <UButton
+                    size="xs"
+                    color="error"
+                    variant="ghost"
+                    label="Remove"
+                    @click="removeNewcomerEntry(index)"
+                  />
+                </div>
+              </div>
+            </div>
+            <p class="mt-2 text-xs text-gray-500">
+              Total newcomers this date: <strong>{{ totalNewcomers }}</strong>
+            </p>
+          </UCard>
+
+          <UCard
+            v-if="
+              showBlessings &&
+              (kind === 'sunday' || kind === 'special' || kind === 'conference_centre')
+            "
+          >
+            <template #header>
+              <h2 class="font-semibold">Edit blessings (previous edit)</h2>
+              <p class="text-xs text-gray-500">
+                Blessings are added or corrected from a saved sheet, not on the attendance
+                capture form.
+              </p>
+            </template>
+            <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
+              <UFormField label="Salvation">
+                <UInput
+                  v-model="blessings.salvation"
+                  type="number"
+                  min="0"
+                  class="w-full"
+                  aria-label="Salvation count"
+                />
+              </UFormField>
+              <UFormField label="Sanctification">
+                <UInput
+                  v-model="blessings.sanctification"
+                  type="number"
+                  min="0"
+                  class="w-full"
+                  aria-label="Sanctification count"
+                />
+              </UFormField>
+              <UFormField label="Baptism Holy Ghost">
+                <UInput
+                  v-model="blessings.baptism_holy_ghost"
+                  type="number"
+                  min="0"
+                  class="w-full"
+                  aria-label="Baptism of the Holy Ghost count"
+                />
+              </UFormField>
+              <UFormField label="Healing">
+                <UInput
+                  v-model="blessings.healing"
+                  type="number"
+                  min="0"
+                  class="w-full"
+                  aria-label="Healing count"
+                />
+              </UFormField>
+              <UFormField label="Re-anointing">
+                <UInput
+                  v-model="blessings.reanointing"
+                  type="number"
+                  min="0"
+                  class="w-full"
+                  aria-label="Re-anointing count"
+                />
+              </UFormField>
+              <UFormField label="Others">
+                <UInput
+                  v-model="blessings.other_count"
+                  type="number"
+                  min="0"
+                  class="w-full"
+                  aria-label="Other blessings count"
+                />
+              </UFormField>
+              <UFormField label="Total">
+                <p class="py-2 text-lg font-bold tabular-nums">{{ blessingsTotal }}</p>
+              </UFormField>
+            </div>
+          </UCard>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <UButton
+              icon="i-lucide-save"
+              label="Save attendance"
+              size="lg"
+              :loading="saving"
+              :disabled="!canEditSheet"
+              @click="saveSheet"
+            />
+            <UButton
+              v-if="!embedded"
+              to="/attendance"
+              color="neutral"
+              variant="outline"
+              label="Back to attendance"
+            />
+          </div>
         </div>
-      </div>
+      </template>
     </template>
 
     <UModal v-model:open="showDeleteSheet" title="Delete attendance sheet">

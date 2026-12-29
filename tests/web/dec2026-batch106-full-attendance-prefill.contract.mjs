@@ -6,7 +6,7 @@ import path from 'node:path'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const read = (rel) => readFileSync(path.join(root, rel), 'utf8')
 
-describe('batch 106 — full attendance prefill from single-service captures and old form option', () => {
+describe('batch 106 — full attendance prefill and one unified capture form', () => {
   it('maps legacy single-service sessions into the weekly sheet and returns prefill when no sheet exists', () => {
     const get = read('apps/web/server/api/attendance/sheets/index.get.ts')
     assert.match(get, /LEGACY_SERVICE_KEY_BY_KIND/)
@@ -38,12 +38,14 @@ describe('batch 106 — full attendance prefill from single-service captures and
     assert.match(weekly, /else target\.rows\.push\(restored\)/)
   })
 
-  it('keeps the old single-service form available beside the full weekly popup', () => {
+  it('replaces the old single-service form with the Record → Retreats & Rally capture form', () => {
     const page = read('apps/web/pages/attendance/index.vue')
-    assert.match(page, /const showLegacyForm = ref\(false\)/)
-    assert.match(page, /label="Single service form"/)
-    assert.match(page, /@click="showLegacyForm = true"/)
-    assert.match(page, /<AttendanceWeeklyModal\s+v-model:open="showForm"/)
-    assert.match(page, /<AttendanceFormModal\s+v-model:open="showLegacyForm"/)
+    assert.doesNotMatch(page, /const showLegacyForm = ref\(false\)/)
+    assert.doesNotMatch(page, /label="Single service form"/)
+    assert.match(page, /recordTab === 'retreats_rally'/)
+    assert.match(page, /ATTENDANCE_RETREAT_RALLY_PROGRAMS|retreats_rally/)
+    const weekly = read('apps/web/pages/attendance/weekly/index.vue')
+    assert.match(weekly, /ATTENDANCE_RETREAT_RALLY_PROGRAMS/)
+    assert.match(weekly, /costBreakdown/)
   })
 })

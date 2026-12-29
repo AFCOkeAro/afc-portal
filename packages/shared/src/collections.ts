@@ -50,6 +50,8 @@ export const COLLECTIONS = {
   outreachLocations: 'outreach_locations',
   /** Secretary assignments to outreach locations (AFC-841 junction). */
   outreachLocationSecretaries: 'outreach_location_secretaries',
+  /** Weekly secretary reports on visitation (challenges, victories, visited-no-report). */
+  outreachWeeklyReports: 'outreach_weekly_reports',
   /**
    * Staff leave requests (AFC-1058 cutover 0067 over AFC-842, ADR-0012).
    * `leaveRequestEvents` is the explicit audit trail (created/updated/

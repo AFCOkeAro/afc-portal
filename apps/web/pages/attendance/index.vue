@@ -16,15 +16,37 @@ const route = useRoute()
  * Combined attendance register (AFC-831 + Dec 2026): the split-contract
  * report and the session list on one page; /attendance/report redirects in.
  */
-const view = ref<'report' | 'sessions' | 'newcomers'>(
-  route.query.view === 'report'
-    ? 'report'
-    : route.query.view === 'newcomers'
-      ? 'newcomers'
-      : 'sessions',
+type ReportTab =
+  'attendance' | 'programmes' | 'blessings' | 'tracking' | 'services' | 'newcomers'
+type RecordTab =
+  'worship' | 'bible_study' | 'teachers_conference' | 'retreats_rally' | 'past'
+const reportTabs: Array<{ id: ReportTab; label: string; icon: string }> = [
+  { id: 'attendance', label: 'Services report', icon: 'i-lucide-chart-column' },
+  { id: 'programmes', label: 'Special programmes', icon: 'i-lucide-calendar-heart' },
+  { id: 'blessings', label: 'Blessings', icon: 'i-lucide-sparkles' },
+  { id: 'tracking', label: 'Tracking dashboard', icon: 'i-lucide-activity' },
+  { id: 'services', label: 'Services list', icon: 'i-lucide-list' },
+  { id: 'newcomers', label: 'Newcomers', icon: 'i-lucide-user-plus' },
+]
+const recordTabs: Array<{ id: RecordTab; label: string; icon: string }> = [
+  { id: 'worship', label: 'Worship', icon: 'i-lucide-church' },
+  { id: 'bible_study', label: 'Bible Study', icon: 'i-lucide-book-open' },
+  {
+    id: 'teachers_conference',
+    label: 'Teachers Conference',
+    icon: 'i-lucide-graduation-cap',
+  },
+  { id: 'retreats_rally', label: 'Retreats & Rally', icon: 'i-lucide-tent' },
+  { id: 'past', label: 'Past attendance', icon: 'i-lucide-history' },
+]
+const view = ref<'report' | 'record'>(route.query.view === 'report' ? 'report' : 'record')
+const rawTab = typeof route.query.tab === 'string' ? route.query.tab : ''
+const reportTab = ref<ReportTab>(
+  reportTabs.some((entry) => entry.id === rawTab) ? (rawTab as ReportTab) : 'attendance',
 )
-const showForm = ref(false)
-const showLegacyForm = ref(false)
+const recordTab = ref<RecordTab>(
+  recordTabs.some((entry) => entry.id === rawTab) ? (rawTab as RecordTab) : 'worship',
+)
 const searchInput = ref('')
 const search = ref('')
 const type = ref('all')
@@ -101,7 +123,7 @@ const query = computed(() => ({
   ...(dateTo.value ? { date_to: dateTo.value } : {}),
 }))
 
-const { data, pending, error, refresh } = await useAsyncData(
+const { data, pending, error } = await useAsyncData(
   'attendance-list',
   () =>
     api.get<Paginated<AttendanceSessionRow>>('/api/attendance', { query: query.value }),
@@ -327,7 +349,8 @@ const aggregates = computed(
 )
 function servicesLink(params: Record<string, string>): string {
   const searchParams = new URLSearchParams({
-    view: 'sessions',
+    view: 'report',
+    tab: 'services',
     ...stripFilterParams(),
     ...params,
   })
@@ -368,57 +391,67 @@ function formatDate(value: string): string {
 function typeLabel(value: string): string {
   return value.replace(/_/g, ' ')
 }
+
+function openWorshipRecord(): void {
+  view.value = 'record'
+  recordTab.value = 'worship'
+}
+
+const recordIframeSrc = computed(() => {
+  const params = new URLSearchParams({ embedded: '1' })
+  if (branch.value !== 'all') params.set('branch', branch.value)
+  if (recordTab.value === 'past') {
+    params.set('past', '1')
+    params.set('locked', '1')
+  } else {
+    const kind =
+      recordTab.value === 'bible_study'
+        ? 'bible_study'
+        : recordTab.value === 'retreats_rally'
+          ? 'special'
+          : 'sunday'
+    params.set('kind', kind)
+    params.set('capture', '1')
+    params.set('locked', '1')
+  }
+  return `/attendance/weekly?${params.toString()}`
+})
+const teachersConferenceSrc = computed(() => {
+  const params = new URLSearchParams()
+  if (branch.value !== 'all') params.set('branch', branch.value)
+  const queryString = params.toString()
+  return `/sunday-school/teachers-conference${queryString ? `?${queryString}` : ''}`
+})
 </script>
 
 <template>
   <div>
     <PageHeader
       title="Attendance"
-      description="Sunday services, midweek, camps and department sessions."
+      description="Record worship, Bible Study, Teachers Conference and Retreats/Rally attendance, and view services, special programmes, blessings and submission tracking."
     >
       <template #actions>
         <UButton
-          to="/attendance/weekly"
-          icon="i-lucide-clipboard-list"
-          label="Weekly sheet"
-        />
-        <UButton
-          to="/attendance/weekly?kind=conference_centre"
+          to="/attendance/weekly/print"
           color="neutral"
           variant="outline"
-          icon="i-lucide-church"
-          label="Conference centre attendance"
+          icon="i-lucide-printer"
+          label="Print weekly Sunday sheet"
         />
         <UButton
           to="/attendance/report"
           color="neutral"
-          variant="outline"
+          variant="ghost"
           icon="i-lucide-chart-column"
           label="Reports"
         />
-        <PermissionGate :collection="COLLECTIONS.attendanceSessions" action="create">
-          <UButton
-            label="Capture headcount"
-            icon="i-lucide-plus"
-            @click="showForm = true"
-          />
-          <UButton
-            label="Single service form"
-            icon="i-lucide-list-plus"
-            color="neutral"
-            variant="outline"
-            @click="showLegacyForm = true"
-          />
-        </PermissionGate>
       </template>
     </PageHeader>
     <SectionHubTabs group="reports" active="/attendance" />
 
     <AttendanceAccessLinksPanel class="mt-4" />
 
-    <DashboardStrip v-if="view === 'sessions'" :items="stripItems" />
-
-    <div class="mb-3 flex gap-1" role="tablist" aria-label="Report or services list">
+    <div class="mb-3 flex gap-1" role="tablist" aria-label="Report or Record">
       <UButton
         size="sm"
         :color="view === 'report' ? 'primary' : 'neutral'"
@@ -431,333 +464,460 @@ function typeLabel(value: string): string {
       />
       <UButton
         size="sm"
-        :color="view === 'sessions' ? 'primary' : 'neutral'"
-        :variant="view === 'sessions' ? 'solid' : 'ghost'"
-        icon="i-lucide-list"
-        label="Services"
+        :color="view === 'record' ? 'primary' : 'neutral'"
+        :variant="view === 'record' ? 'solid' : 'ghost'"
+        icon="i-lucide-clipboard-plus"
+        label="Record"
         role="tab"
-        :aria-selected="view === 'sessions'"
-        @click="view = 'sessions'"
-      />
-      <UButton
-        size="sm"
-        :color="view === 'newcomers' ? 'primary' : 'neutral'"
-        :variant="view === 'newcomers' ? 'solid' : 'ghost'"
-        icon="i-lucide-user-plus"
-        label="Newcomers"
-        role="tab"
-        :aria-selected="view === 'newcomers'"
-        @click="view = 'newcomers'"
+        :aria-selected="view === 'record'"
+        @click="view = 'record'"
       />
     </div>
 
-    <AttendanceReportView v-if="view === 'report'" />
-    <VisitorsListView v-else-if="view === 'newcomers'" />
-
-    <UCard v-if="view === 'sessions'">
-      <div class="flex flex-wrap items-center gap-2">
-        <UInput
-          v-model="searchInput"
-          icon="i-lucide-search"
-          placeholder="Search services"
-          aria-label="Search services"
-          class="min-w-56 flex-1"
-        />
-        <UButton
-          color="neutral"
-          variant="outline"
-          icon="i-lucide-sliders-horizontal"
-          :label="
-            activeSessionFilterCount > 0
-              ? `Filters (${activeSessionFilterCount})`
-              : 'Filters'
-          "
-          :aria-expanded="showSessionFilters"
-          aria-label="Toggle filters"
-          @click="showSessionFilters = !showSessionFilters"
-        />
-        <ColumnVisibilityMenu v-model="sessionVisibleKeys" :columns="sessionColumns" />
-        <UButton
-          color="neutral"
-          variant="outline"
-          icon="i-lucide-download"
-          label="Export CSV"
-          :loading="exportingSessions"
-          aria-label="Export filtered attendance sessions as CSV"
-          @click="exportSessionsCsv"
-        />
-      </div>
-      <div v-if="showSessionFilters" class="mt-3 grid gap-3 sm:grid-cols-3">
-        <USelect v-model="type" :items="typeOptions" class="w-full" />
-        <USelect
-          v-model="specialProgram"
-          :items="[
-            { label: 'Any special program', value: 'all' },
-            ...ATTENDANCE_SPECIAL_PROGRAMS.map((value: string) => ({
-              label: ATTENDANCE_SPECIAL_PROGRAM_LABELS[value] ?? value,
-              value,
-            })),
-          ]"
-          class="w-full"
-          aria-label="Filter by special program"
-        />
-        <EntitySelect
-          v-model="branch"
-          :items="branchOptions"
-          placeholder="Select branch…"
-          class="w-full"
-        />
-        <EntitySelect
-          v-model="zoneId"
-          :items="zoneOptions"
-          placeholder="All zones"
-          class="w-full"
-          aria-label="Filter by zone"
-        />
-        <EntitySelect
-          v-model="areaId"
-          :items="areaOptions"
-          placeholder="All areas"
-          class="w-full"
-          aria-label="Filter by area"
-        />
-        <UFormField label="From">
-          <UInput
-            v-model="dateFrom"
-            type="date"
-            class="w-full"
-            aria-label="Sessions from date"
-          />
-        </UFormField>
-        <UFormField label="To">
-          <UInput
-            v-model="dateTo"
-            type="date"
-            class="w-full"
-            aria-label="Sessions to date"
-          />
-        </UFormField>
-      </div>
-
-      <UAlert
-        v-if="error"
-        class="mt-4"
-        color="error"
-        variant="subtle"
-        title="Could not load attendance"
-        :description="error.message"
-      />
-
-      <div v-if="pending" class="mt-8 flex justify-center py-10">
-        <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
-      </div>
-
-      <EmptyState
-        v-else-if="rows.length === 0"
-        title="No services match these filters"
-        description="Capture the first headcount for this branch."
-      >
-        <PermissionGate :collection="COLLECTIONS.attendanceSessions" action="create">
-          <UButton class="mt-4" label="Capture headcount" @click="showForm = true" />
-        </PermissionGate>
-      </EmptyState>
-
-      <div v-else class="relative mt-4 overflow-x-auto">
-        <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
-          <thead>
-            <tr
-              class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
-            >
-              <th v-if="sessionColumnVisible('session')" class="px-3 py-2 font-medium">
-                Service
-              </th>
-              <th v-if="sessionColumnVisible('date')" class="px-3 py-2 font-medium">
-                Date
-              </th>
-              <th v-if="sessionColumnVisible('branch')" class="px-3 py-2 font-medium">
-                Branch
-              </th>
-              <th v-if="sessionColumnVisible('men')" class="px-3 py-2 font-medium">
-                Men
-              </th>
-              <th v-if="sessionColumnVisible('women')" class="px-3 py-2 font-medium">
-                Women
-              </th>
-              <th v-if="sessionColumnVisible('children')" class="px-3 py-2 font-medium">
-                Children
-              </th>
-              <th v-if="sessionColumnVisible('total')" class="px-3 py-2 font-medium">
-                Total
-              </th>
-              <th v-if="sessionColumnVisible('checked_in')" class="px-3 py-2 font-medium">
-                Checked in
-              </th>
-              <th v-if="sessionColumnVisible('newcomers')" class="px-3 py-2 font-medium">
-                Newcomers
-              </th>
-              <th v-if="sessionColumnVisible('blessings')" class="px-3 py-2 font-medium">
-                Blessings
-              </th>
-              <th v-if="sessionColumnVisible('conference')" class="px-3 py-2 font-medium">
-                Conference Centre
-              </th>
-              <th v-if="sessionColumnVisible('bsc')" class="px-3 py-2 font-medium">
-                Bible Study Centre
-              </th>
-              <th class="px-3 py-2"><span class="sr-only">Open</span></th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-            <tr
-              v-for="session in rows"
-              :key="session.id"
-              class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
-            >
-              <td v-if="sessionColumnVisible('session')" class="px-3 py-3">
-                <NuxtLink
-                  :to="`/attendance/${session.id}`"
-                  class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
-                >
-                  {{ session.session_name }}
-                </NuxtLink>
-                <p class="text-xs capitalize text-gray-500 dark:text-gray-400">
-                  {{ typeLabel(session.session_type) }}
-                </p>
-              </td>
-              <td
-                v-if="sessionColumnVisible('date')"
-                class="px-3 py-3 text-gray-600 dark:text-gray-300"
-              >
-                {{ formatDate(session.session_date) }}
-              </td>
-              <td
-                v-if="sessionColumnVisible('branch')"
-                class="px-3 py-3 text-gray-600 dark:text-gray-300"
-              >
-                {{ session.branch_name || '—' }}
-              </td>
-              <td v-if="sessionColumnVisible('men')" class="px-3 py-3 tabular-nums">
-                {{ formatInt(session.headcount_men ?? 0) }}
-              </td>
-              <td v-if="sessionColumnVisible('women')" class="px-3 py-3 tabular-nums">
-                {{ formatInt(session.headcount_women ?? 0) }}
-              </td>
-              <td v-if="sessionColumnVisible('children')" class="px-3 py-3 tabular-nums">
-                {{ formatInt(session.headcount_children ?? 0) }}
-              </td>
-              <td
-                v-if="sessionColumnVisible('total')"
-                class="px-3 py-3 font-semibold tabular-nums"
-              >
-                {{ formatInt(session.headcount_total ?? 0) }}
-              </td>
-              <td
-                v-if="sessionColumnVisible('checked_in')"
-                class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300"
-              >
-                {{ formatInt(session.records_count ?? 0) }}
-              </td>
-              <td v-if="sessionColumnVisible('newcomers')" class="px-3 py-3 tabular-nums">
-                {{ formatInt(session.newcomers_count ?? 0) }}
-              </td>
-              <td v-if="sessionColumnVisible('blessings')" class="px-3 py-3 tabular-nums">
-                {{ formatInt(session.blessings_count ?? 0) }}
-              </td>
-              <td
-                v-if="sessionColumnVisible('conference')"
-                class="px-3 py-3 text-gray-600 dark:text-gray-300"
-              >
-                {{ (session.conference_centres ?? []).join(', ') || '—' }}
-              </td>
-              <td
-                v-if="sessionColumnVisible('bsc')"
-                class="px-3 py-3 text-gray-600 dark:text-gray-300"
-              >
-                {{ session.bsc_name || '—' }}
-              </td>
-              <td class="px-3 py-3 text-right">
-                <UButton
-                  :to="`/attendance/${session.id}`"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  icon="i-lucide-arrow-right"
-                  aria-label="Open service"
-                />
-              </td>
-            </tr>
-          </tbody>
-          <tfoot>
-            <tr class="border-t border-gray-200 font-semibold dark:border-gray-700">
-              <td v-if="sessionColumnVisible('session')" class="px-3 py-2">Page total</td>
-              <td v-if="sessionColumnVisible('date')" />
-              <td v-if="sessionColumnVisible('branch')" />
-              <td v-if="sessionColumnVisible('men')" class="px-3 py-2 tabular-nums">
-                {{ formatInt(pageSum('men')) }}
-              </td>
-              <td v-if="sessionColumnVisible('women')" class="px-3 py-2 tabular-nums">
-                {{ formatInt(pageSum('women')) }}
-              </td>
-              <td v-if="sessionColumnVisible('children')" class="px-3 py-2 tabular-nums">
-                {{ formatInt(pageSum('children')) }}
-              </td>
-              <td v-if="sessionColumnVisible('total')" class="px-3 py-2 tabular-nums">
-                {{ formatInt(pageSum('total')) }}
-              </td>
-              <td
-                v-if="sessionColumnVisible('checked_in')"
-                class="px-3 py-2 tabular-nums"
-              >
-                {{ formatInt(pageSum('checked_in')) }}
-              </td>
-              <td v-if="sessionColumnVisible('newcomers')" class="px-3 py-2 tabular-nums">
-                {{ formatInt(pageSum('newcomers')) }}
-              </td>
-              <td v-if="sessionColumnVisible('blessings')" class="px-3 py-2 tabular-nums">
-                {{ formatInt(pageSum('blessings')) }}
-              </td>
-              <td v-if="sessionColumnVisible('conference')" />
-              <td v-if="sessionColumnVisible('bsc')" />
-              <td />
-            </tr>
-          </tfoot>
-        </table>
-      </div>
-
-      <div v-if="total > limit" class="mt-4 flex items-center justify-between text-sm">
-        <p class="text-gray-500 dark:text-gray-400">
-          {{ total }} services · page {{ page }} of {{ pageCount }}
-        </p>
-        <div class="flex gap-2">
-          <UButton
-            color="neutral"
-            variant="outline"
-            size="sm"
-            label="Previous"
-            :disabled="page <= 1"
-            @click="page -= 1"
-          />
-          <UButton
-            color="neutral"
-            variant="outline"
-            size="sm"
-            label="Next"
-            :disabled="page >= pageCount"
-            @click="page += 1"
-          />
+    <template v-if="view === 'report'">
+      <nav aria-label="Report sections" class="mb-4">
+        <div
+          class="flex gap-1 overflow-x-auto rounded-xl border border-gray-200 bg-white p-1 dark:border-gray-800 dark:bg-gray-900"
+        >
+          <button
+            v-for="entry in reportTabs"
+            :key="entry.id"
+            type="button"
+            :aria-current="reportTab === entry.id ? 'page' : undefined"
+            :class="[
+              'flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-sm',
+              reportTab === entry.id
+                ? 'bg-primary-950 font-medium text-white'
+                : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800',
+            ]"
+            @click="reportTab = entry.id"
+          >
+            <UIcon :name="entry.icon" class="size-4" />{{ entry.label }}
+          </button>
         </div>
-      </div>
-    </UCard>
+      </nav>
 
-    <AttendanceWeeklyModal
-      v-model:open="showForm"
-      :branch="branch !== 'all' ? branch : ''"
-      @saved="refresh()"
-    />
-    <AttendanceFormModal
-      v-model:open="showLegacyForm"
-      :branches="branches.data.value ?? []"
-      @saved="refresh()"
-    />
+      <AttendanceReportView v-if="reportTab === 'attendance'" />
+      <ProgrammeReportView v-else-if="reportTab === 'programmes'" />
+      <AttendanceBlessingsReport v-else-if="reportTab === 'blessings'" />
+      <AttendanceTrackingDashboard v-else-if="reportTab === 'tracking'" />
+      <VisitorsListView v-else-if="reportTab === 'newcomers'" />
+      <template v-else-if="reportTab === 'services'">
+        <DashboardStrip :items="stripItems" />
+        <UCard>
+          <div class="flex flex-wrap items-center gap-2">
+            <UInput
+              v-model="searchInput"
+              icon="i-lucide-search"
+              placeholder="Search services"
+              aria-label="Search services"
+              class="min-w-56 flex-1"
+            />
+            <UButton
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-sliders-horizontal"
+              :label="
+                activeSessionFilterCount > 0
+                  ? `Filters (${activeSessionFilterCount})`
+                  : 'Filters'
+              "
+              :aria-expanded="showSessionFilters"
+              aria-label="Toggle filters"
+              @click="showSessionFilters = !showSessionFilters"
+            />
+            <ColumnVisibilityMenu
+              v-model="sessionVisibleKeys"
+              :columns="sessionColumns"
+            />
+            <UButton
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-download"
+              label="Export CSV"
+              :loading="exportingSessions"
+              aria-label="Export filtered attendance sessions as CSV"
+              @click="exportSessionsCsv"
+            />
+          </div>
+          <div v-if="showSessionFilters" class="mt-3 grid gap-3 sm:grid-cols-3">
+            <USelect v-model="type" :items="typeOptions" class="w-full" />
+            <USelect
+              v-model="specialProgram"
+              :items="[
+                { label: 'Any special program', value: 'all' },
+                ...ATTENDANCE_SPECIAL_PROGRAMS.map((value: string) => ({
+                  label: ATTENDANCE_SPECIAL_PROGRAM_LABELS[value] ?? value,
+                  value,
+                })),
+              ]"
+              class="w-full"
+              aria-label="Filter by special program"
+            />
+            <EntitySelect
+              v-model="branch"
+              :items="branchOptions"
+              placeholder="Select branch…"
+              class="w-full"
+            />
+            <EntitySelect
+              v-model="zoneId"
+              :items="zoneOptions"
+              placeholder="All zones"
+              class="w-full"
+              aria-label="Filter by zone"
+            />
+            <EntitySelect
+              v-model="areaId"
+              :items="areaOptions"
+              placeholder="All areas"
+              class="w-full"
+              aria-label="Filter by area"
+            />
+            <UFormField label="From">
+              <UInput
+                v-model="dateFrom"
+                type="date"
+                class="w-full"
+                aria-label="Sessions from date"
+              />
+            </UFormField>
+            <UFormField label="To">
+              <UInput
+                v-model="dateTo"
+                type="date"
+                class="w-full"
+                aria-label="Sessions to date"
+              />
+            </UFormField>
+          </div>
+
+          <UAlert
+            v-if="error"
+            class="mt-4"
+            color="error"
+            variant="subtle"
+            title="Could not load attendance"
+            :description="error.message"
+          />
+
+          <div v-if="pending" class="mt-8 flex justify-center py-10">
+            <UIcon
+              name="i-lucide-loader-circle"
+              class="size-6 animate-spin text-gray-400"
+            />
+          </div>
+
+          <EmptyState
+            v-else-if="rows.length === 0"
+            title="No services match these filters"
+            description="Capture the first headcount for this branch."
+          >
+            <PermissionGate :collection="COLLECTIONS.attendanceSessions" action="create">
+              <UButton
+                class="mt-4"
+                label="Record attendance"
+                @click="openWorshipRecord"
+              />
+            </PermissionGate>
+          </EmptyState>
+
+          <div v-else class="relative mt-4 overflow-x-auto">
+            <table
+              class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
+            >
+              <thead>
+                <tr
+                  class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
+                >
+                  <th
+                    v-if="sessionColumnVisible('session')"
+                    class="px-3 py-2 font-medium"
+                  >
+                    Service
+                  </th>
+                  <th v-if="sessionColumnVisible('date')" class="px-3 py-2 font-medium">
+                    Date
+                  </th>
+                  <th v-if="sessionColumnVisible('branch')" class="px-3 py-2 font-medium">
+                    Branch
+                  </th>
+                  <th v-if="sessionColumnVisible('men')" class="px-3 py-2 font-medium">
+                    Men
+                  </th>
+                  <th v-if="sessionColumnVisible('women')" class="px-3 py-2 font-medium">
+                    Women
+                  </th>
+                  <th
+                    v-if="sessionColumnVisible('children')"
+                    class="px-3 py-2 font-medium"
+                  >
+                    Children
+                  </th>
+                  <th v-if="sessionColumnVisible('total')" class="px-3 py-2 font-medium">
+                    Total
+                  </th>
+                  <th
+                    v-if="sessionColumnVisible('checked_in')"
+                    class="px-3 py-2 font-medium"
+                  >
+                    Checked in
+                  </th>
+                  <th
+                    v-if="sessionColumnVisible('newcomers')"
+                    class="px-3 py-2 font-medium"
+                  >
+                    Newcomers
+                  </th>
+                  <th
+                    v-if="sessionColumnVisible('blessings')"
+                    class="px-3 py-2 font-medium"
+                  >
+                    Blessings
+                  </th>
+                  <th
+                    v-if="sessionColumnVisible('conference')"
+                    class="px-3 py-2 font-medium"
+                  >
+                    Conference Centre
+                  </th>
+                  <th v-if="sessionColumnVisible('bsc')" class="px-3 py-2 font-medium">
+                    Bible Study Centre
+                  </th>
+                  <th class="px-3 py-2"><span class="sr-only">Open</span></th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                <tr
+                  v-for="session in rows"
+                  :key="session.id"
+                  class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
+                >
+                  <td v-if="sessionColumnVisible('session')" class="px-3 py-3">
+                    <NuxtLink
+                      :to="`/attendance/${session.id}`"
+                      class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
+                    >
+                      {{ session.session_name }}
+                    </NuxtLink>
+                    <p class="text-xs capitalize text-gray-500 dark:text-gray-400">
+                      {{ typeLabel(session.session_type) }}
+                    </p>
+                  </td>
+                  <td
+                    v-if="sessionColumnVisible('date')"
+                    class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                  >
+                    {{ formatDate(session.session_date) }}
+                  </td>
+                  <td
+                    v-if="sessionColumnVisible('branch')"
+                    class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                  >
+                    {{ session.branch_name || '—' }}
+                  </td>
+                  <td v-if="sessionColumnVisible('men')" class="px-3 py-3 tabular-nums">
+                    {{ formatInt(session.headcount_men ?? 0) }}
+                  </td>
+                  <td v-if="sessionColumnVisible('women')" class="px-3 py-3 tabular-nums">
+                    {{ formatInt(session.headcount_women ?? 0) }}
+                  </td>
+                  <td
+                    v-if="sessionColumnVisible('children')"
+                    class="px-3 py-3 tabular-nums"
+                  >
+                    {{ formatInt(session.headcount_children ?? 0) }}
+                  </td>
+                  <td
+                    v-if="sessionColumnVisible('total')"
+                    class="px-3 py-3 font-semibold tabular-nums"
+                  >
+                    {{ formatInt(session.headcount_total ?? 0) }}
+                  </td>
+                  <td
+                    v-if="sessionColumnVisible('checked_in')"
+                    class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300"
+                  >
+                    {{ formatInt(session.records_count ?? 0) }}
+                  </td>
+                  <td
+                    v-if="sessionColumnVisible('newcomers')"
+                    class="px-3 py-3 tabular-nums"
+                  >
+                    {{ formatInt(session.newcomers_count ?? 0) }}
+                  </td>
+                  <td
+                    v-if="sessionColumnVisible('blessings')"
+                    class="px-3 py-3 tabular-nums"
+                  >
+                    {{ formatInt(session.blessings_count ?? 0) }}
+                  </td>
+                  <td
+                    v-if="sessionColumnVisible('conference')"
+                    class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                  >
+                    {{ (session.conference_centres ?? []).join(', ') || '—' }}
+                  </td>
+                  <td
+                    v-if="sessionColumnVisible('bsc')"
+                    class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                  >
+                    {{ session.bsc_name || '—' }}
+                  </td>
+                  <td class="px-3 py-3 text-right">
+                    <UButton
+                      :to="`/attendance/${session.id}`"
+                      color="neutral"
+                      variant="ghost"
+                      size="xs"
+                      icon="i-lucide-arrow-right"
+                      aria-label="Open service"
+                    />
+                  </td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr class="border-t border-gray-200 font-semibold dark:border-gray-700">
+                  <td v-if="sessionColumnVisible('session')" class="px-3 py-2">
+                    Page total
+                  </td>
+                  <td v-if="sessionColumnVisible('date')" />
+                  <td v-if="sessionColumnVisible('branch')" />
+                  <td v-if="sessionColumnVisible('men')" class="px-3 py-2 tabular-nums">
+                    {{ formatInt(pageSum('men')) }}
+                  </td>
+                  <td v-if="sessionColumnVisible('women')" class="px-3 py-2 tabular-nums">
+                    {{ formatInt(pageSum('women')) }}
+                  </td>
+                  <td
+                    v-if="sessionColumnVisible('children')"
+                    class="px-3 py-2 tabular-nums"
+                  >
+                    {{ formatInt(pageSum('children')) }}
+                  </td>
+                  <td v-if="sessionColumnVisible('total')" class="px-3 py-2 tabular-nums">
+                    {{ formatInt(pageSum('total')) }}
+                  </td>
+                  <td
+                    v-if="sessionColumnVisible('checked_in')"
+                    class="px-3 py-2 tabular-nums"
+                  >
+                    {{ formatInt(pageSum('checked_in')) }}
+                  </td>
+                  <td
+                    v-if="sessionColumnVisible('newcomers')"
+                    class="px-3 py-2 tabular-nums"
+                  >
+                    {{ formatInt(pageSum('newcomers')) }}
+                  </td>
+                  <td
+                    v-if="sessionColumnVisible('blessings')"
+                    class="px-3 py-2 tabular-nums"
+                  >
+                    {{ formatInt(pageSum('blessings')) }}
+                  </td>
+                  <td v-if="sessionColumnVisible('conference')" />
+                  <td v-if="sessionColumnVisible('bsc')" />
+                  <td />
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          <div
+            v-if="total > limit"
+            class="mt-4 flex items-center justify-between text-sm"
+          >
+            <p class="text-gray-500 dark:text-gray-400">
+              {{ total }} services · page {{ page }} of {{ pageCount }}
+            </p>
+            <div class="flex gap-2">
+              <UButton
+                color="neutral"
+                variant="outline"
+                size="sm"
+                label="Previous"
+                :disabled="page <= 1"
+                @click="page -= 1"
+              />
+              <UButton
+                color="neutral"
+                variant="outline"
+                size="sm"
+                label="Next"
+                :disabled="page >= pageCount"
+                @click="page += 1"
+              />
+            </div>
+          </div>
+        </UCard>
+      </template>
+    </template>
+
+    <template v-else>
+      <nav aria-label="Record sections" class="mb-4">
+        <div
+          class="flex gap-1 overflow-x-auto rounded-xl border border-gray-200 bg-white p-1 dark:border-gray-800 dark:bg-gray-900"
+        >
+          <button
+            v-for="entry in recordTabs"
+            :key="entry.id"
+            type="button"
+            :aria-current="recordTab === entry.id ? 'page' : undefined"
+            :class="[
+              'flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-sm',
+              recordTab === entry.id
+                ? 'bg-primary-950 font-medium text-white'
+                : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800',
+            ]"
+            @click="recordTab = entry.id"
+          >
+            <UIcon :name="entry.icon" class="size-4" />{{ entry.label }}
+          </button>
+        </div>
+      </nav>
+      <UAlert
+        class="mb-3"
+        color="info"
+        variant="subtle"
+        :title="
+          recordTab === 'past'
+            ? 'Past attendance — open or delete saved sheets, and add blessings as a previous edit'
+            : recordTab === 'teachers_conference'
+              ? 'Teachers Conference — linked to Worship'
+              : recordTab === 'retreats_rally'
+                ? 'Retreats & Rally — Easter Retreat, December Retreat and October Rally only'
+                : 'One capture form for attendance only — last/past attendance is in its own submenu'
+        "
+      />
+      <div
+        v-if="recordTab === 'teachers_conference'"
+        class="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-800"
+      >
+        <iframe
+          :src="teachersConferenceSrc"
+          title="Teachers Conference attendance"
+          class="h-[80vh] min-h-[620px] w-full border-0 bg-white"
+        />
+      </div>
+      <div
+        v-else
+        class="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-800"
+      >
+        <iframe
+          :src="recordIframeSrc"
+          :title="
+            recordTab === 'bible_study'
+              ? 'Bible Study attendance'
+              : recordTab === 'retreats_rally'
+                ? 'Retreats and Rally attendance'
+                : recordTab === 'past'
+                  ? 'Past attendance'
+                  : 'Worship attendance'
+          "
+          class="h-[80vh] min-h-[620px] w-full border-0 bg-white"
+        />
+      </div>
+    </template>
   </div>
 </template>

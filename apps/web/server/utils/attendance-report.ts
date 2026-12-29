@@ -154,6 +154,8 @@ export interface SplitAggregateOptions {
 export interface SplitAggregate {
   rows: AttendanceSplitRow[]
   sessions: number
+  /** Distinct dates recorded per branch/zone group (for per-branch averages). */
+  sessionsByGroup: Record<string, number>
 }
 
 /**
@@ -207,6 +209,7 @@ export async function collectSplitAggregate(
   // Frequency counts unique Sundays, not branch rows (board Dec 2026): one
   // Sunday has ~30 branch rows; counting rows reads as ~147 for 5 Sundays.
   const seenDates = new Set<string>()
+  const datesByGroup = new Map<string, Set<string>>()
   let page = 1
 
   for (;;) {
@@ -254,7 +257,16 @@ export async function collectSplitAggregate(
     }
     if (sessions.data.length === 0) break
 
-    for (const row of sessions.data) seenDates.add(String(row.session_date))
+    for (const row of sessions.data) {
+      seenDates.add(String(row.session_date))
+      const groupId =
+        options.groupBy === 'zone'
+          ? (row.zone ?? 'unassigned')
+          : (row.branch ?? 'unassigned')
+      const dates = datesByGroup.get(groupId) ?? new Set<string>()
+      dates.add(String(row.session_date).slice(0, 10))
+      datesByGroup.set(groupId, dates)
+    }
     const ids = sessions.data.map((row) => String(row.id))
     const byId = new Map(sessions.data.map((row) => [String(row.id), row]))
     for (const id of ids) seenSessions.add(id)
@@ -355,7 +367,13 @@ export async function collectSplitAggregate(
   const rows = [...grouped.values()].sort((left, right) =>
     rowKey(left).localeCompare(rowKey(right)),
   )
-  return { rows, sessions: seenDates.size }
+  return {
+    rows,
+    sessions: seenDates.size,
+    sessionsByGroup: Object.fromEntries(
+      [...datesByGroup.entries()].map(([key, dates]) => [key, dates.size]),
+    ),
+  }
 }
 
 interface ReportAdditionFilters {
@@ -541,8 +559,14 @@ export async function buildAttendanceReport(
 
   const raw = getQuery(event)
   const compareRaw = raw.compare_prior_year
+  const search = optionalText(120).parse(raw.search)?.toLowerCase() ?? ''
   const parsed = attendanceReportQuerySchema
-    .extend({ branch: optionalText(36), zone: optionalText(36), area: optionalText(36) })
+    .extend({
+      branch: optionalText(36),
+      zone: optionalText(36),
+      area: optionalText(36),
+      search: optionalText(120),
+    })
     .safeParse({
       ...raw,
       branch: raw.branch === 'all' ? undefined : raw.branch,
@@ -689,19 +713,112 @@ export async function buildAttendanceReport(
     }
   }
 
-  const male = aggregate.rows.reduce((sum, row) => sum + row.male, 0)
-  const female = aggregate.rows.reduce((sum, row) => sum + row.female, 0)
-  const total = aggregate.rows.reduce((sum, row) => sum + row.total, 0)
+  const filteredRows = search
+    ? aggregate.rows.filter((row) =>
+        [row.branch_name, row.zone_name, row.service, row.date, row.category]
+          .filter(Boolean)
+          .some((value) => String(value).toLowerCase().includes(search)),
+      )
+    : aggregate.rows
+  const male = filteredRows.reduce((sum, row) => sum + row.male, 0)
+  const female = filteredRows.reduce((sum, row) => sum + row.female, 0)
+  const total = filteredRows.reduce((sum, row) => sum + row.total, 0)
+
+  // One row per branch (all visible branches once) with sum and average, so
+  // the full district can be read at a glance without paginating duplicates.
+  const branchRowsRes = await listItems<{
+    id: string
+    name: string
+    zone?: string | null
+    status?: string | null
+  }>(event, activeScope, 'branches', {
+    fields: ['id', 'name', 'zone', 'status'],
+    sort: 'name',
+    limit: -1,
+  }).catch(() => ({
+    data: [] as Array<{
+      id: string
+      name: string
+      zone?: string | null
+      status?: string | null
+    }>,
+  }))
+  let branchList = branchRowsRes.data.filter(
+    (row) => !row.status || String(row.status) === 'active',
+  )
+  if (!activeScope.isArea) {
+    branchList = branchList.filter((row) =>
+      activeScope.branchIds.includes(String(row.id)),
+    )
+  }
+  if (requestedBranch) {
+    branchList = branchList.filter((row) => String(row.id) === requestedBranch)
+  }
+  const zoneRowsRes = await listItems<{ id: string; name: string }>(
+    event,
+    activeScope,
+    'zones',
+    { fields: ['id', 'name'], limit: -1 },
+  ).catch(() => ({ data: [] as Array<{ id: string; name: string }> }))
+  const zoneNames = new Map(zoneRowsRes.data.map((row) => [String(row.id), row.name]))
+  if (effectiveZoneIds) {
+    const allowed = new Set(effectiveZoneIds)
+    branchList = branchList.filter((row) => allowed.has(String(row.zone ?? '')))
+  } else if (effectiveZone) {
+    branchList = branchList.filter((row) => String(row.zone ?? '') === effectiveZone)
+  }
+  if (requestedArea) {
+    branchList = branchList.filter((row) => {
+      const zoneId = String(row.zone ?? '')
+      return Boolean(zoneId) && zoneNames.has(zoneId)
+    })
+  }
+  const rowsByBranch = new Map<string, AttendanceSplitRow[]>()
+  for (const row of filteredRows) {
+    if (!row.branch) continue
+    const list = rowsByBranch.get(row.branch) ?? []
+    list.push(row)
+    rowsByBranch.set(row.branch, list)
+  }
+  const summaries = branchList
+    .map((branch) => {
+      const branchId = String(branch.id)
+      const rowsForBranch = rowsByBranch.get(branchId) ?? []
+      const branchMale = rowsForBranch.reduce((sum, row) => sum + row.male, 0)
+      const branchFemale = rowsForBranch.reduce((sum, row) => sum + row.female, 0)
+      const branchTotal = rowsForBranch.reduce((sum, row) => sum + row.total, 0)
+      const sessions = aggregate.sessionsByGroup[branchId] ?? 0
+      const zoneId = branch.zone ? String(branch.zone) : null
+      return {
+        branch: branchId,
+        branch_name: branch.name,
+        zone: zoneId,
+        zone_name: zoneId ? (zoneNames.get(zoneId) ?? null) : null,
+        sessions,
+        male: branchMale,
+        female: branchFemale,
+        total: branchTotal,
+        average: sessions > 0 ? Math.round(branchTotal / sessions) : 0,
+      }
+    })
+    .filter((row) =>
+      !search
+        ? true
+        : [row.branch_name, row.zone_name]
+            .filter(Boolean)
+            .some((value) => String(value).toLowerCase().includes(search)),
+    )
 
   const start = (query.page - 1) * query.limit
-  const rows = aggregate.rows.slice(start, start + query.limit)
+  const rows = filteredRows.slice(start, start + query.limit)
 
   return {
     rows,
+    summaries,
     totals: { sessions: aggregate.sessions, male, female, total },
     additions,
     compare,
-    meta: { total: aggregate.rows.length, page: query.page, limit: query.limit },
+    meta: { total: filteredRows.length, page: query.page, limit: query.limit },
     filters: {
       from,
       to,
@@ -713,6 +830,7 @@ export async function buildAttendanceReport(
       special_program: query.special_program ?? null,
       group_by: query.group_by,
       period: query.period,
+      search,
     },
   }
 }

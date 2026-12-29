@@ -18,6 +18,7 @@ interface SessionRow {
   held: boolean | null
   is_special: boolean | null
   special_note: string | null
+  young_people_service?: boolean | null
 }
 
 interface CountRow {
@@ -37,6 +38,7 @@ const SESSION_FIELDS = [
   'held',
   'is_special',
   'special_note',
+  'young_people_service',
   'headcount_total',
   'headcount_men',
   'headcount_women',
@@ -52,6 +54,7 @@ const LEGACY_SERVICE_KEY_BY_KIND: Record<string, Record<string, string>> = {
     elementary: 'elementary',
     devotional: 'devotional_adults',
     sunday_service: 'devotional_adults',
+    afternoon_sunday_school: 'afternoon_sunday_school',
     youth_service: 'youth',
     revival_service: 'revival',
   },
@@ -302,6 +305,7 @@ export async function assembleWeeklySheet(
       avs: 'AVS members',
       visitors: 'Visitors',
       secretaries: 'Secretaries',
+      teachers_secretaries: 'Teachers / Secretaries',
       senior_friends: 'Senior Friends',
       spillover: 'Spillover',
       other: 'Other',
@@ -421,6 +425,7 @@ export async function assembleWeeklySheet(
       session_name: session.session_name,
       held: session.held !== false,
       is_special: session.is_special === true,
+      young_people_service: session.young_people_service === true,
       special_note: session.special_note,
       rows: visibleRows,
     }
@@ -672,6 +677,13 @@ export default defineEventHandler(async (event) => {
           special_program: kind === 'special' ? specialProgram || null : null,
           special_note: null,
           source: null,
+          cost_breakdown: {},
+          total_cost: 0,
+          approval_status: 'approved',
+          approval_note: null,
+          approved_by: null,
+          approved_at: null,
+          blessings_updated_at: null,
           salvation: null,
           sanctification: null,
           baptism_holy_ghost: null,

@@ -344,6 +344,7 @@ function childDedicationsCount(sheet: PrintSheet): number {
               <th>Elem SS</th>
               <th>Elem Svc</th>
               <th>Devotional</th>
+              <th>Afternoon SS</th>
               <th>Youth</th>
               <th>Revival</th>
               <th>Bible Study</th>
@@ -365,6 +366,7 @@ function childDedicationsCount(sheet: PrintSheet): number {
               <td>{{ summaryNumber(row, 'elementary') }}</td>
               <td>{{ summaryNumber(row, 'devotional_children') }}</td>
               <td>{{ summaryNumber(row, 'devotional_adults') }}</td>
+              <td>{{ summaryNumber(row, 'afternoon_sunday_school') }}</td>
               <td>{{ summaryNumber(row, 'youth') }}</td>
               <td>{{ summaryNumber(row, 'revival') }}</td>
               <td>{{ row.hasSheet ? formatInt(row.bibleStudyTotal) : '—' }}</td>
@@ -380,6 +382,7 @@ function childDedicationsCount(sheet: PrintSheet): number {
               <td>{{ formatInt(summary.totals.elementary) }}</td>
               <td>{{ formatInt(summary.totals.devotional_children) }}</td>
               <td>{{ formatInt(summary.totals.devotional_adults) }}</td>
+              <td>{{ formatInt(summary.totals.afternoon_sunday_school) }}</td>
               <td>{{ formatInt(summary.totals.youth) }}</td>
               <td>{{ formatInt(summary.totals.revival) }}</td>
               <td>{{ formatInt(summary.totals.bibleStudyTotal) }}</td>
@@ -400,6 +403,7 @@ function childDedicationsCount(sheet: PrintSheet): number {
               <th>Elem SS</th>
               <th>Elem Svc</th>
               <th>Devotional</th>
+              <th>Afternoon SS</th>
               <th>Youth</th>
               <th>Revival</th>
               <th>Bible Study</th>
@@ -418,6 +422,7 @@ function childDedicationsCount(sheet: PrintSheet): number {
               <td>{{ formatInt(zone.totals.elementary) }}</td>
               <td>{{ formatInt(zone.totals.devotional_children) }}</td>
               <td>{{ formatInt(zone.totals.devotional_adults) }}</td>
+              <td>{{ formatInt(zone.totals.afternoon_sunday_school) }}</td>
               <td>{{ formatInt(zone.totals.youth) }}</td>
               <td>{{ formatInt(zone.totals.revival) }}</td>
               <td>{{ formatInt(zone.totals.bibleStudyTotal) }}</td>
@@ -434,6 +439,7 @@ function childDedicationsCount(sheet: PrintSheet): number {
               <td>{{ formatInt(summary.totals.elementary) }}</td>
               <td>{{ formatInt(summary.totals.devotional_children) }}</td>
               <td>{{ formatInt(summary.totals.devotional_adults) }}</td>
+              <td>{{ formatInt(summary.totals.afternoon_sunday_school) }}</td>
               <td>{{ formatInt(summary.totals.youth) }}</td>
               <td>{{ formatInt(summary.totals.revival) }}</td>
               <td>{{ formatInt(summary.totals.bibleStudyTotal) }}</td>
@@ -564,6 +570,7 @@ function childDedicationsCount(sheet: PrintSheet): number {
             'elementary',
             'devotional_children',
             'devotional_adults',
+            'afternoon_sunday_school',
             'youth',
             'revival',
           ]"

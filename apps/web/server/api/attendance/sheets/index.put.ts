@@ -1,4 +1,5 @@
 import {
+  ATTENDANCE_COST_BREAKDOWN_KEYS,
   attendanceSheetPutSchema,
   formatFriendlyDate,
   isSundayDateKey,
@@ -32,6 +33,7 @@ const LEGACY_SESSION_TYPES_BY_SERVICE: Record<string, string[]> = {
   sunday_school: ['sunday_school'],
   elementary: ['elementary'],
   devotional_adults: ['devotional', 'sunday_service'],
+  afternoon_sunday_school: ['afternoon_sunday_school', 'sunday_school'],
   youth: ['youth_service'],
   revival: ['revival_service'],
   bible_study: ['bible_study', 'midweek'],
@@ -217,7 +219,89 @@ export default defineEventHandler(async (event) => {
       )
     }
 
+    let existingBlessingsTotal = 0
+    let existingApprovalStatus: string | null = null
+    if (sheetId) {
+      const existingSheet = await weeklyFetch<{
+        data: {
+          salvation?: number | null
+          sanctification?: number | null
+          baptism_holy_ghost?: number | null
+          healing?: number | null
+          reanointing?: number | null
+          other_count?: number | null
+          approval_status?: string | null
+        } | null
+      }>(event, token, `/items/attendance_sheets/${sheetId}`, {
+        query: {
+          fields:
+            'salvation,sanctification,baptism_holy_ghost,healing,reanointing,other_count,approval_status',
+        },
+      }).catch(() => ({ data: null }))
+      const row = existingSheet.data
+      existingBlessingsTotal =
+        Number(row?.salvation ?? 0) +
+        Number(row?.sanctification ?? 0) +
+        Number(row?.baptism_holy_ghost ?? 0) +
+        Number(row?.healing ?? 0) +
+        Number(row?.reanointing ?? 0) +
+        Number(row?.other_count ?? 0)
+      existingApprovalStatus = row?.approval_status ?? null
+    }
+
     const manualTeachersConferenceSubmitted = form.teachers_conference_submitted === true
+    const nowIso = new Date().toISOString()
+    const costBreakdown = Object.fromEntries(
+      ATTENDANCE_COST_BREAKDOWN_KEYS.map((key) => [
+        key,
+        Number(
+          (form.cost_breakdown as Record<string, number | undefined> | undefined)?.[
+            key
+          ] ?? 0,
+        ) || 0,
+      ]),
+    )
+    const breakdownTotal = ATTENDANCE_COST_BREAKDOWN_KEYS.reduce(
+      (sum, key) => sum + Number(costBreakdown[key] ?? 0),
+      0,
+    )
+    const formBlessingsTotal = form.blessings
+      ? Number(form.blessings.salvation ?? 0) +
+        Number(form.blessings.sanctification ?? 0) +
+        Number(form.blessings.baptism_holy_ghost ?? 0) +
+        Number(form.blessings.healing ?? 0) +
+        Number(form.blessings.reanointing ?? 0) +
+        Number(form.blessings.other_count ?? 0)
+      : null
+    const hasAttendance = form.services.some(
+      (service) =>
+        service.held &&
+        service.rows.some(
+          (row) =>
+            Number(row.male ?? 0) + Number(row.female ?? 0) + Number(row.total ?? 0) > 0,
+        ),
+    )
+    const effectiveBlessingsTotal =
+      formBlessingsTotal !== null ? formBlessingsTotal : existingBlessingsTotal
+    const isAdmin =
+      access.via === 'staff' &&
+      access.scope.roles.some(
+        (role: string) => role === 'super_admin' || role === 'area_admin',
+      )
+    const todayKey = new Date().toISOString().slice(0, 10)
+    const daysOld = Math.floor(
+      (Date.parse(`${todayKey}T00:00:00Z`) -
+        Date.parse(`${form.service_date}T00:00:00Z`)) /
+        86_400_000,
+    )
+    const lateIncomplete = daysOld > 7 && (!hasAttendance || effectiveBlessingsTotal <= 0)
+    const approvalStatus = lateIncomplete
+      ? isAdmin
+        ? 'approved'
+        : 'pending'
+      : existingApprovalStatus === 'pending' && !isAdmin
+        ? 'pending'
+        : 'approved'
     const sheetBody: Record<string, unknown> = {
       branch: form.branch,
       zone: sheetZone,
@@ -225,16 +309,41 @@ export default defineEventHandler(async (event) => {
       service_date: form.service_date,
       special_program: form.kind === 'special' ? (form.special_program ?? 'other') : null,
       special_note: form.special_note ?? null,
+      ...(form.kind === 'special' || form.cost_breakdown !== undefined
+        ? { cost_breakdown: costBreakdown }
+        : {}),
+      ...(form.total_cost !== undefined
+        ? { total_cost: Math.max(0, Number(form.total_cost)) }
+        : form.kind === 'special' || form.cost_breakdown !== undefined
+          ? { total_cost: breakdownTotal }
+          : {}),
+      approval_status: approvalStatus,
+      approval_note:
+        approvalStatus === 'pending'
+          ? 'Attendance or blessings missing after one week — admin approval required.'
+          : lateIncomplete && isAdmin
+            ? 'Approved by admin on late save.'
+            : null,
+      ...(approvalStatus === 'approved' &&
+      (lateIncomplete || existingApprovalStatus === 'pending')
+        ? {
+            approved_by: access.via === 'staff' ? access.userId : null,
+            approved_at: nowIso,
+          }
+        : {}),
       source: access.via,
       submitted_by: access.via === 'staff' ? access.userId : null,
       bible_study_submitted: form.bible_study_submitted ?? false,
-      salvation: form.blessings?.salvation ?? null,
-      sanctification: form.blessings?.sanctification ?? null,
-      baptism_holy_ghost: form.blessings?.baptism_holy_ghost ?? null,
-      healing: form.blessings?.healing ?? null,
-      reanointing: form.blessings?.reanointing ?? null,
-      other_count: form.blessings?.other_count ?? null,
-      updated_at: new Date().toISOString(),
+      updated_at: nowIso,
+    }
+    if (form.blessings !== undefined) {
+      sheetBody.salvation = form.blessings.salvation ?? null
+      sheetBody.sanctification = form.blessings.sanctification ?? null
+      sheetBody.baptism_holy_ghost = form.blessings.baptism_holy_ghost ?? null
+      sheetBody.healing = form.blessings.healing ?? null
+      sheetBody.reanointing = form.blessings.reanointing ?? null
+      sheetBody.other_count = form.blessings.other_count ?? null
+      sheetBody.blessings_updated_at = nowIso
     }
     sheetBody.teachers_conference_submitted = manualTeachersConferenceSubmitted
     if (form.child_dedications !== undefined) {
@@ -399,6 +508,8 @@ export default defineEventHandler(async (event) => {
         sheet_service_key: service.service_key,
         held: extendedSS ? false : service.held,
         is_special: extendedSS ? true : service.is_special,
+        young_people_service:
+          service.service_key === 'revival' && service.young_people_service === true,
         special_note: specialNote,
         public_visible: false,
         requires_checkout: false,

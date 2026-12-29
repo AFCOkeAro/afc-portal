@@ -1867,6 +1867,14 @@ interface EventDashboard {
     children: { male: number; female: number; unspecified: number; total: number }
     na: { male: number; female: number; unspecified: number; total: number }
     total: number
+    attended: {
+      teens: { male: number; female: number; unspecified: number; total: number }
+      youth: { male: number; female: number; unspecified: number; total: number }
+      adult: { male: number; female: number; unspecified: number; total: number }
+      children: { male: number; female: number; unspecified: number; total: number }
+      na: { male: number; female: number; unspecified: number; total: number }
+      total: number
+    }
   }> | null
   invites: { total: number; whatsapp: number; sms: number; auto: number } | null
   flyers: number | null
@@ -1928,6 +1936,8 @@ interface ZoneRegistrationGroup {
   branches: BranchRowShape[]
   segments: Record<ByBranchSegment, BranchSegmentTotals>
   total: number
+  attendedSegments: Record<ByBranchSegment, BranchSegmentTotals>
+  attendedTotal: number
 }
 function emptyBranchTotals(): BranchSegmentTotals {
   return { male: 0, female: 0, unspecified: 0, total: 0 }
@@ -1960,14 +1970,20 @@ const zoneRegistrationGroups = computed<ZoneRegistrationGroup[]>(() => {
         branches: [],
         segments: emptySegmentRecord(),
         total: 0,
+        attendedSegments: emptySegmentRecord(),
+        attendedTotal: 0,
       }
       groups.set(key, group)
     }
     group.branches.push(row)
     for (const segment of BY_BRANCH_SEGMENTS) {
       addSegment(group.segments[segment.key], row[segment.key])
+      if (row.attended) {
+        addSegment(group.attendedSegments[segment.key], row.attended[segment.key])
+      }
     }
     group.total += row.total
+    group.attendedTotal += row.attended?.total ?? 0
   }
   return [...groups.values()]
     .map((group) => ({
@@ -1980,14 +1996,18 @@ const zoneRegistrationGroups = computed<ZoneRegistrationGroup[]>(() => {
 })
 const registrationGeneralTotal = computed(() => {
   const segments = emptySegmentRecord()
+  const attendedSegments = emptySegmentRecord()
   let total = 0
+  let attendedTotal = 0
   for (const group of zoneRegistrationGroups.value) {
     for (const segment of BY_BRANCH_SEGMENTS) {
       addSegment(segments[segment.key], group.segments[segment.key])
+      addSegment(attendedSegments[segment.key], group.attendedSegments[segment.key])
     }
     total += group.total
+    attendedTotal += group.attendedTotal
   }
-  return { segments, total }
+  return { segments, attendedSegments, total, attendedTotal }
 })
 const collapsedZones = ref<string[]>([])
 function isZoneCollapsed(key: string): boolean {
@@ -8202,6 +8222,140 @@ watch(
                           </td>
                           <td class="px-2 py-2 tabular-nums">
                             {{ registrationGeneralTotal.total }}
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </UCard>
+                <UCard v-if="dash.byBranch?.length" id="reg-vs-attended-by-zone">
+                  <template #header>
+                    <div class="flex items-start justify-between gap-2">
+                      <div>
+                        <h4 class="text-sm font-semibold">
+                          Registered vs attended by branch
+                        </h4>
+                        <p class="text-xs text-gray-500">
+                          Attendance is registrations marked attended (checked in),
+                          grouped by zone and branch across children, teens, youth, adult
+                          and N/A segments. Each age cell shows attended / registered.
+                        </p>
+                      </div>
+                      <CopyImageButton
+                        target-id="reg-vs-attended-by-zone"
+                        file-name="registered-vs-attended-by-zone.png"
+                      />
+                    </div>
+                  </template>
+                  <div class="overflow-x-auto">
+                    <table class="min-w-full text-left text-sm">
+                      <thead>
+                        <tr
+                          class="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
+                        >
+                          <th class="px-2 py-1 font-medium">Zone / branch</th>
+                          <th class="px-2 py-1 font-medium">Registered</th>
+                          <th class="px-2 py-1 font-medium">Attended</th>
+                          <th class="px-2 py-1 font-medium">Rate</th>
+                          <th
+                            v-for="segment in branchRegColumns"
+                            :key="`att-${segment.key}`"
+                            class="px-2 py-1 font-medium"
+                          >
+                            {{ segment.label }}
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                        <template
+                          v-for="group in zoneRegistrationGroups"
+                          :key="`att-${group.key}`"
+                        >
+                          <tr class="bg-gray-100/80 font-semibold dark:bg-gray-900/70">
+                            <td class="px-2 py-2">{{ group.zoneName }}</td>
+                            <td class="px-2 py-2 tabular-nums">{{ group.total }}</td>
+                            <td class="px-2 py-2 tabular-nums">
+                              {{ group.attendedTotal }}
+                            </td>
+                            <td class="px-2 py-2 tabular-nums">
+                              {{
+                                group.total
+                                  ? Math.round((group.attendedTotal / group.total) * 100)
+                                  : 0
+                              }}%
+                            </td>
+                            <td
+                              v-for="segment in branchRegColumns"
+                              :key="`att-${group.key}-${segment.key}`"
+                              class="px-2 py-2 tabular-nums"
+                            >
+                              {{ group.attendedSegments[segment.key].total }} /
+                              {{ group.segments[segment.key].total }}
+                            </td>
+                          </tr>
+                          <tr
+                            v-for="row in group.branches"
+                            :key="`att-row-${group.key}-${row.branchId ?? row.branchName}`"
+                            class="border-l-2 border-gray-200 dark:border-gray-700"
+                          >
+                            <td class="py-1.5 pl-8 pr-2">
+                              <span class="mr-1 text-gray-400">└</span>
+                              <span class="font-medium">{{ row.branchName }}</span>
+                            </td>
+                            <td class="px-2 py-1.5 tabular-nums">{{ row.total }}</td>
+                            <td class="px-2 py-1.5 tabular-nums">
+                              {{ row.attended?.total ?? 0 }}
+                            </td>
+                            <td class="px-2 py-1.5 tabular-nums">
+                              {{
+                                row.total
+                                  ? Math.round(
+                                      ((row.attended?.total ?? 0) / row.total) * 100,
+                                    )
+                                  : 0
+                              }}%
+                            </td>
+                            <td
+                              v-for="segment in branchRegColumns"
+                              :key="`att-row-${group.key}-${row.branchId ?? row.branchName}-${segment.key}`"
+                              class="px-2 py-1.5 tabular-nums"
+                            >
+                              {{ row.attended?.[segment.key]?.total ?? 0 }} /
+                              {{ row[segment.key].total }}
+                            </td>
+                          </tr>
+                        </template>
+                        <tr
+                          class="border-t-2 border-gray-300 bg-gray-100 font-bold dark:border-gray-700 dark:bg-gray-900"
+                        >
+                          <td class="px-2 py-2">General total</td>
+                          <td class="px-2 py-2 tabular-nums">
+                            {{ registrationGeneralTotal.total }}
+                          </td>
+                          <td class="px-2 py-2 tabular-nums">
+                            {{ registrationGeneralTotal.attendedTotal }}
+                          </td>
+                          <td class="px-2 py-2 tabular-nums">
+                            {{
+                              registrationGeneralTotal.total
+                                ? Math.round(
+                                    (registrationGeneralTotal.attendedTotal /
+                                      registrationGeneralTotal.total) *
+                                      100,
+                                  )
+                                : 0
+                            }}%
+                          </td>
+                          <td
+                            v-for="segment in branchRegColumns"
+                            :key="`att-grand-${segment.key}`"
+                            class="px-2 py-2 tabular-nums"
+                          >
+                            {{
+                              registrationGeneralTotal.attendedSegments[segment.key].total
+                            }}
+                            /
+                            {{ registrationGeneralTotal.segments[segment.key].total }}
                           </td>
                         </tr>
                       </tbody>

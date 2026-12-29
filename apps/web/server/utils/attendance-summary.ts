@@ -54,6 +54,7 @@ export interface AttendanceTotals {
   elementary: number
   devotional_children: number
   devotional_adults: number
+  afternoon_sunday_school: number
   youth: number
   revival: number
   totalAttendance: number
@@ -153,6 +154,7 @@ export const ATTENDANCE_SUMMARY_SERVICE_DEFS: Array<{ key: string; label: string
   { key: 'elementary', label: 'Elementary Sunday School' },
   { key: 'devotional_children', label: 'Elementary Service' },
   { key: 'devotional_adults', label: 'Adults Devotional Service' },
+  { key: 'afternoon_sunday_school', label: 'Afternoon Sunday School' },
   { key: 'youth', label: 'Young People Service' },
   { key: 'revival', label: 'Evening Revival and Evangelistic Service' },
 ]
@@ -223,6 +225,7 @@ function emptyTotals(): AttendanceTotals {
     elementary: 0,
     devotional_children: 0,
     devotional_adults: 0,
+    afternoon_sunday_school: 0,
     youth: 0,
     revival: 0,
     totalAttendance: 0,
@@ -244,6 +247,7 @@ function addBranchToTotals(
   totals.elementary += branch.serviceTotals.elementary ?? 0
   totals.devotional_children += branch.serviceTotals.devotional_children ?? 0
   totals.devotional_adults += branch.serviceTotals.devotional_adults ?? 0
+  totals.afternoon_sunday_school += branch.serviceTotals.afternoon_sunday_school ?? 0
   totals.youth += branch.serviceTotals.youth ?? 0
   totals.revival += branch.serviceTotals.revival ?? 0
   totals.totalAttendance += branch.totalAttendance

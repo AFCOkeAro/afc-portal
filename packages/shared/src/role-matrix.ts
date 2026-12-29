@@ -243,6 +243,15 @@ const MATRIX: Readonly<
     none: [NONE, 'none'],
     zone_admin: [ALL, 'own_zone'],
   },
+  [COLLECTIONS.outreachWeeklyReports]: {
+    super_admin: [ALL, 'all'],
+    area_admin: [ALL, 'all'],
+    branch_admin: [CRU, 'own_branch'],
+    department_leader: [CRU, 'assigned_branches'],
+    volunteer: [CU, 'own_branch'],
+    none: [NONE, 'none'],
+    zone_admin: [ALL, 'own_zone'],
+  },
   [COLLECTIONS.outreachLocationSecretaries]: {
     super_admin: [ALL, 'all'],
     area_admin: [ALL, 'all'],

@@ -7,12 +7,11 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const read = (rel) => readFileSync(path.join(root, rel), 'utf8')
 
 describe('batch 105 — special-program blessings and weekly sheet popup headcount', () => {
-  it('shows the Record of blessings form for special-program attendance', () => {
+  it('shows the previous-edit blessings form for saved services and special programmes', () => {
     const weekly = read('apps/web/pages/attendance/weekly/index.vue')
-    assert.match(
-      weekly,
-      /v-if="\s*kind === 'sunday' \|\| kind === 'special' \|\| kind === 'conference_centre'\s*"/,
-    )
+    assert.match(weekly, /showBlessings/)
+    assert.match(weekly, /kind === 'special' \|\| kind === 'conference_centre'/)
+    assert.match(weekly, /Edit blessings \(previous edit\)/)
     assert.match(
       weekly,
       /blessings: \{\s*salvation: numOrNull\(blessings\.value\.salvation\)/,
@@ -30,30 +29,27 @@ describe('batch 105 — special-program blessings and weekly sheet popup headcou
     assert.match(api, /findSheet\(event, access, branch, date, kind, specialProgram\)/)
   })
 
-  it('opens the weekly sheet as the Capture headcount popup on the attendance page', () => {
+  it('opens the weekly sheet from the unified Record submenu instead of a popup button', () => {
     assert.ok(
       existsSync(path.join(root, 'apps/web/components/AttendanceWeeklyModal.vue')),
     )
-    const modal = read('apps/web/components/AttendanceWeeklyModal.vue')
-    assert.match(modal, /title="Capture headcount"/)
-    assert.match(modal, /new URLSearchParams\(\{ embedded: '1' \}\)/)
-    assert.match(modal, /return `\/attendance\/weekly\?\$\{params\.toString\(\)\}`/)
-    assert.match(modal, /<iframe/)
-    assert.match(modal, /afc-attendance-saved/)
-    assert.match(modal, /window\.addEventListener\('message', onMessage\)/)
-
     const page = read('apps/web/pages/attendance/index.vue')
-    assert.match(page, /<AttendanceWeeklyModal\s+v-model:open="showForm"/)
-    assert.doesNotMatch(page, /<AttendanceFormModal\s+v-model:open="showForm"/)
+    assert.match(page, /recordTabs/)
+    assert.match(page, /recordIframeSrc/)
+    assert.match(page, /'worship'/)
+    assert.match(page, /<iframe/)
+    assert.doesNotMatch(page, /label="Single service form"/)
+    assert.doesNotMatch(page, /<AttendanceFormModal/)
 
     const weekly = read('apps/web/pages/attendance/weekly/index.vue')
     assert.match(weekly, /route\.query\.embedded === '1'/)
+    assert.match(weekly, /route\.query\.capture === '1'/)
+    assert.match(weekly, /route\.query\.past === '1'/)
     assert.match(
       weekly,
       /window\.parent\.postMessage\(\s*\{ type: 'afc-attendance-saved' \},/,
     )
     assert.match(weekly, /<PageHeader\s+v-if="!embedded"/)
-    assert.match(weekly, /v-if="!embedded"\s+to="\/attendance"\s+color="neutral"/)
     assert.match(weekly, /body\.attendance-weekly-embedded header/)
   })
 })

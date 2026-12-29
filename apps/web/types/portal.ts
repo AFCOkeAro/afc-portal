@@ -761,8 +761,22 @@ export interface AttendanceReportAdditions {
   combined_class_sessions: number
 }
 
+export interface AttendanceBranchSummary {
+  branch: string
+  branch_name: string
+  zone: string | null
+  zone_name: string | null
+  sessions: number
+  male: number
+  female: number
+  total: number
+  average: number
+}
+
 export interface AttendanceReport {
   rows: AttendanceSplitRow[]
+  /** One row per visible branch with sum and average across the period. */
+  summaries: AttendanceBranchSummary[]
   totals: AttendanceReportTotals
   additions: AttendanceReportAdditions
   /** Prior-year side of the compare toggle; null when the toggle is off. */
@@ -783,6 +797,7 @@ export interface AttendanceReport {
     special_program: string | null
     group_by: AttendanceReportGroup
     period: AttendanceReportPeriod
+    search?: string
   }
 }
 
