@@ -259,6 +259,9 @@ export const attendanceSheetServiceSchema = z.object({
   combined_class: z.boolean().optional(),
   /** Evening Revival marked as a Young People Service. */
   young_people_service: z.boolean().optional(),
+  /** Preacher/minister name and sermon topic for Devotional/Revival services. */
+  preacher_name: z.string().trim().max(200).nullable().optional(),
+  sermon_topic: z.string().trim().max(500).nullable().optional(),
   rows: z.array(attendanceSheetRowSchema).max(200).default([]),
 })
 

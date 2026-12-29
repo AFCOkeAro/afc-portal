@@ -75,7 +75,7 @@ describe('batch 120 — attendance/record restructure, reports, tracking, events
 
   it('implements the weekly capture changes: retreat/rally, cost breakdown, young people, afternoon Sunday School, spillover and Bible Study dedupe', () => {
     const weekly = read('apps/web/pages/attendance/weekly/index.vue')
-    assert.match(weekly, /specialProgram = ref\('easter_retreat'\)/)
+    assert.match(weekly, /specialProgram = ref\(initialSpecialProgram\(\)\)/)
     assert.match(weekly, /Financial cost breakdown/)
     assert.match(weekly, /ATTENDANCE_COST_BREAKDOWN_KEYS/)
     assert.match(weekly, /Young People Service/)

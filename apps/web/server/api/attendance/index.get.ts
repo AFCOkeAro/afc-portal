@@ -21,6 +21,7 @@ const FIELDS = [
   'session_date',
   'session_type',
   'sheet_service_key',
+  'sheet_id',
   'service',
   'event',
   'session_name',
@@ -410,6 +411,41 @@ export default defineEventHandler(async (event) => {
     // Best-effort enrichment; legacy newcomer counts still show.
   }
 
+  const sheetProgrammeById = new Map<
+    string,
+    { kind: string; special_program: string | null }
+  >()
+  {
+    const sheetIds = [
+      ...new Set(
+        result.data
+          .map((row) => (row as { sheet_id?: string | null }).sheet_id)
+          .filter(
+            (value): value is string => typeof value === 'string' && value.length > 0,
+          ),
+      ),
+    ]
+    if (sheetIds.length > 0) {
+      const sheets = await listItems<{
+        id: string
+        kind: string
+        special_program: string | null
+      }>(event, scope, 'attendance_sheets', {
+        filter: { id: { _in: sheetIds } },
+        fields: ['id', 'kind', 'special_program'],
+        limit: sheetIds.length,
+      }).catch(() => ({
+        data: [] as Array<{ id: string; kind: string; special_program: string | null }>,
+      }))
+      for (const sheet of sheets.data) {
+        sheetProgrammeById.set(String(sheet.id), {
+          kind: String(sheet.kind ?? ''),
+          special_program: sheet.special_program ? String(sheet.special_program) : null,
+        })
+      }
+    }
+  }
+
   const rows = result.data.map((row) => {
     const branchKey = row.branch ? String(row.branch) : ''
     const dateKey = String(row.session_date ?? '').slice(0, 10)
@@ -430,9 +466,24 @@ export default defineEventHandler(async (event) => {
         ? (registeredNewcomers.get(`${branchKey}|${dateKey}`) ?? 0)
         : 0
     const legacyNewcomers = newcomersBySession.get(String(row.id)) ?? 0
+    const sheetId = (row as { sheet_id?: string | null }).sheet_id
+    const sheetInfo = sheetId ? sheetProgrammeById.get(String(sheetId)) : undefined
+    const specialProgram =
+      sheetInfo?.kind === 'special'
+        ? (sheetInfo.special_program ?? 'other')
+        : String(row.session_type ?? '') === 'special'
+          ? 'other'
+          : null
+    const programType = specialProgram
+      ? specialProgram
+      : sheetInfo?.kind
+        ? sheetInfo.kind
+        : String(row.session_type ?? '') || null
     return {
       ...row,
       id: String(row.id),
+      special_program: specialProgram,
+      program_type: programType,
       branch_name: row.branch ? (names.get(String(row.branch)) ?? null) : null,
       records_count: counts.get(String(row.id)) ?? 0,
       split_total: splitTotals.get(String(row.id)) ?? null,

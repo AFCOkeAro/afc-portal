@@ -1,3 +1,4 @@
+import { ATTENDANCE_SPECIAL_PROGRAMS, attendanceSpecialProgramLabel } from '@afc/shared'
 import {
   getPortalScope,
   listItems,
@@ -241,11 +242,78 @@ export default defineEventHandler(async (event) => {
     },
   }
 
+  const monthSpecialSheets = sheetsRes.data.filter((row) => {
+    const date = String(row.service_date).slice(0, 10)
+    return row.kind === 'special' && date >= range.from && date <= range.to
+  })
+  const specialSheetIds = monthSpecialSheets.map((row) => String(row.id))
+  const specialSessionTotals = new Map<string, number>()
+  if (specialSheetIds.length > 0) {
+    const sessions = await listItems<{
+      sheet_id?: string | null
+      headcount_total?: number | null
+    }>(event, scope, 'attendance_sessions', {
+      filter: { sheet_id: { _in: specialSheetIds } },
+      fields: ['sheet_id', 'headcount_total'],
+      limit: -1,
+    }).catch(() => ({
+      data: [] as Array<{ sheet_id?: string | null; headcount_total?: number | null }>,
+    }))
+    for (const session of sessions.data) {
+      if (!session.sheet_id) continue
+      const key = String(session.sheet_id)
+      specialSessionTotals.set(
+        key,
+        (specialSessionTotals.get(key) ?? 0) + Number(session.headcount_total ?? 0),
+      )
+    }
+  }
+  const specialStats = new Map<
+    string,
+    { submissions: number; branches: Set<string>; attendance: number }
+  >()
+  for (const row of monthSpecialSheets) {
+    const programme = String(row.special_program ?? 'other')
+    const current = specialStats.get(programme) ?? {
+      submissions: 0,
+      branches: new Set<string>(),
+      attendance: 0,
+    }
+    current.submissions += 1
+    if (row.branch) current.branches.add(String(row.branch))
+    current.attendance += specialSessionTotals.get(String(row.id)) ?? 0
+    specialStats.set(programme, current)
+  }
+  const specialTracking = ATTENDANCE_SPECIAL_PROGRAMS.map((programme) => {
+    const stats = specialStats.get(programme) ?? {
+      submissions: 0,
+      branches: new Set<string>(),
+      attendance: 0,
+    }
+    return {
+      programme,
+      label: attendanceSpecialProgramLabel(programme),
+      submissions: stats.submissions,
+      branches_with_data: stats.branches.size,
+      branches_missing: Math.max(0, branches.length - stats.branches.size),
+      missing_branches: branches
+        .filter((branch) => !stats.branches.has(String(branch.id)))
+        .map((branch) => branch.name),
+      attendance_total: stats.attendance,
+    }
+  }).sort(
+    (a, b) =>
+      b.submissions - a.submissions ||
+      b.attendance_total - a.attendance_total ||
+      a.label.localeCompare(b.label),
+  )
+
   return {
     data: {
       month: monthRaw,
       weeks: board,
       totals,
+      special_tracking: specialTracking,
       branches: branches.map((row) => ({ id: String(row.id), name: row.name })),
     },
   }

@@ -16,13 +16,19 @@ const route = useRoute()
  * Combined attendance register (AFC-831 + Dec 2026): the split-contract
  * report and the session list on one page; /attendance/report redirects in.
  */
-type ReportTab = 'attendance' | 'programmes' | 'tracking' | 'services' | 'newcomers'
+type ReportTab =
+  'attendance' | 'programmes' | 'special_tracking' | 'tracking' | 'services' | 'newcomers'
 const reportTabs: Array<{ id: ReportTab; label: string; icon: string }> = [
   { id: 'attendance', label: 'Worship report', icon: 'i-lucide-chart-column' },
   {
     id: 'programmes',
     label: 'Special programmes report',
     icon: 'i-lucide-calendar-heart',
+  },
+  {
+    id: 'special_tracking',
+    label: 'Special programmes tracking',
+    icon: 'i-lucide-calendar-check',
   },
   { id: 'tracking', label: 'Tracking dashboard', icon: 'i-lucide-activity' },
   { id: 'services', label: 'Services list', icon: 'i-lucide-list' },
@@ -154,11 +160,19 @@ const activeSessionFilterCount = computed(
     (search.value ? 1 : 0),
 )
 
+function programTypeLabel(row: AttendanceSessionRow): string {
+  if (row.special_program) {
+    return ATTENDANCE_SPECIAL_PROGRAM_LABELS[row.special_program] ?? row.special_program
+  }
+  return row.program_type ? row.program_type.replace(/_/g, ' ') : '—'
+}
+
 /** Session columns (board Dec 2026): toggleable + exported with filters. */
 const sessionColumns: TableColumnDef<AttendanceSessionRow>[] = [
   { key: 'session', label: 'Service', value: (r) => r.session_name ?? '' },
   { key: 'date', label: 'Date', value: (r) => r.session_date ?? '' },
   { key: 'branch', label: 'Branch', value: (r) => r.branch_name ?? '' },
+  { key: 'program_type', label: 'Program type', value: (r) => programTypeLabel(r) },
   { key: 'men', label: 'Men', value: (r) => r.headcount_men ?? 0 },
   { key: 'women', label: 'Women', value: (r) => r.headcount_women ?? 0 },
   { key: 'children', label: 'Children', value: (r) => r.headcount_children ?? 0 },
@@ -456,6 +470,7 @@ function typeLabel(value: string): string {
 
     <AttendanceReportView v-if="reportTab === 'attendance'" />
     <ProgrammeReportView v-else-if="reportTab === 'programmes'" />
+    <AttendanceSpecialTrackingDashboard v-else-if="reportTab === 'special_tracking'" />
     <AttendanceTrackingDashboard v-else-if="reportTab === 'tracking'" />
     <VisitorsListView v-else-if="reportTab === 'newcomers'" />
     <template v-else-if="reportTab === 'services'">
@@ -468,6 +483,18 @@ function typeLabel(value: string): string {
             placeholder="Search services"
             aria-label="Search services"
             class="min-w-56 flex-1"
+          />
+          <USelect
+            v-model="specialProgram"
+            :items="[
+              { label: 'All program types', value: 'all' },
+              ...ATTENDANCE_SPECIAL_PROGRAMS.map((value: string) => ({
+                label: ATTENDANCE_SPECIAL_PROGRAM_LABELS[value] ?? value,
+                value,
+              })),
+            ]"
+            class="w-56"
+            aria-label="Filter by program type"
           />
           <UButton
             color="neutral"
@@ -495,18 +522,7 @@ function typeLabel(value: string): string {
         </div>
         <div v-if="showSessionFilters" class="mt-3 grid gap-3 sm:grid-cols-3">
           <USelect v-model="type" :items="typeOptions" class="w-full" />
-          <USelect
-            v-model="specialProgram"
-            :items="[
-              { label: 'Any special program', value: 'all' },
-              ...ATTENDANCE_SPECIAL_PROGRAMS.map((value: string) => ({
-                label: ATTENDANCE_SPECIAL_PROGRAM_LABELS[value] ?? value,
-                value,
-              })),
-            ]"
-            class="w-full"
-            aria-label="Filter by special program"
-          />
+
           <EntitySelect
             v-model="branch"
             :items="branchOptions"
@@ -567,7 +583,7 @@ function typeLabel(value: string): string {
           description="Capture the first headcount for this branch."
         >
           <PermissionGate :collection="COLLECTIONS.attendanceSessions" action="create">
-            <UButton class="mt-4" label="Record attendance" @click="openWorshipRecord" />
+            <UButton class="mt-4" :to="recordLink" label="Record attendance" />
           </PermissionGate>
         </EmptyState>
 
@@ -585,6 +601,12 @@ function typeLabel(value: string): string {
                 </th>
                 <th v-if="sessionColumnVisible('branch')" class="px-3 py-2 font-medium">
                   Branch
+                </th>
+                <th
+                  v-if="sessionColumnVisible('program_type')"
+                  class="px-3 py-2 font-medium"
+                >
+                  Program type
                 </th>
                 <th v-if="sessionColumnVisible('men')" class="px-3 py-2 font-medium">
                   Men
@@ -657,6 +679,12 @@ function typeLabel(value: string): string {
                 >
                   {{ session.branch_name || '—' }}
                 </td>
+                <td
+                  v-if="sessionColumnVisible('program_type')"
+                  class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                >
+                  {{ programTypeLabel(session) }}
+                </td>
                 <td v-if="sessionColumnVisible('men')" class="px-3 py-3 tabular-nums">
                   {{ formatInt(session.headcount_men ?? 0) }}
                 </td>
@@ -724,6 +752,7 @@ function typeLabel(value: string): string {
                 </td>
                 <td v-if="sessionColumnVisible('date')" />
                 <td v-if="sessionColumnVisible('branch')" />
+                <td v-if="sessionColumnVisible('program_type')" />
                 <td v-if="sessionColumnVisible('men')" class="px-3 py-2 tabular-nums">
                   {{ formatInt(pageSum('men')) }}
                 </td>

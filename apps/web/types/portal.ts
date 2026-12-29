@@ -338,6 +338,10 @@ export interface EventDetail extends EventRow {
 
 export interface AttendanceSessionRow extends AttendanceSession {
   branch_name: string | null
+  /** Special programme key for special-programme sessions (Dec 2026). */
+  special_program?: string | null
+  /** Programme/service type key for the Services list program-type column. */
+  program_type?: string | null
   records_count: number
   newcomers_count?: number
   blessings_count?: number

@@ -9,7 +9,8 @@ import {
   throwValidation,
   updateItem,
 } from '../../../utils/portal'
-import { collaboratorHasArea } from '../../../utils/event-access'
+import { collaboratorAreas } from '../../../utils/event-access'
+import { getOrganiserEventAccess, organiserFetch } from '../../../utils/organiser'
 
 const patchSchema = z.object({
   feedback_questions: z.array(feedbackQuestionSchema).max(20),
@@ -30,16 +31,21 @@ export default defineEventHandler(async (event) => {
   if (!id)
     throw createError({ statusCode: 400, statusMessage: 'An event id is required' })
 
-  const collaboratorOk = await collaboratorHasArea(event, scope, id, 'details')
+  const areas = await collaboratorAreas(event, scope, id).catch(() => [] as string[])
+  let hasStaffUpdate = false
   try {
     requireCan(scope, 'events', 'update')
+    hasStaffUpdate = true
   } catch {
-    if (!collaboratorOk)
-      throw createError({
-        statusCode: 403,
-        statusMessage: 'Your role cannot change feedback questions on this event',
-        data: { code: 'forbidden' },
-      })
+    // organiser areas below may still allow this route
+  }
+  const organiserOk = areas.length > 0
+  if (!hasStaffUpdate && !organiserOk) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'Your role cannot change feedback questions on this event',
+      data: { code: 'forbidden' },
+    })
   }
 
   const parsed = patchSchema.safeParse(await readBody(event))
@@ -74,6 +80,26 @@ export default defineEventHandler(async (event) => {
   }
 
   try {
+    const body: Record<string, unknown> = {
+      feedback_questions: questions,
+      ...(parsed.data.feedback_enabled !== undefined
+        ? { feedback_enabled: parsed.data.feedback_enabled }
+        : parsed.data.feedback_whatsapp_mode === true
+          ? { feedback_enabled: true }
+          : {}),
+      ...(parsed.data.feedback_whatsapp_mode !== undefined
+        ? { feedback_whatsapp_mode: parsed.data.feedback_whatsapp_mode }
+        : {}),
+    }
+    if (!hasStaffUpdate && organiserOk) {
+      await getOrganiserEventAccess(event, id)
+      const updated = await organiserFetch<{ data: Record<string, unknown> }>(
+        event,
+        `/items/events/${id}`,
+        { method: 'PATCH', body },
+      )
+      return { data: { ...updated.data, id: String(updated.data?.id ?? id) } }
+    }
     await findScopedItem<Record<string, unknown>>(event, scope, 'events', id, {
       fields: ['id'],
       scope: eventScopeFilter(scope),
@@ -83,17 +109,7 @@ export default defineEventHandler(async (event) => {
       scope,
       'events',
       id,
-      {
-        feedback_questions: questions,
-        ...(parsed.data.feedback_enabled !== undefined
-          ? { feedback_enabled: parsed.data.feedback_enabled }
-          : parsed.data.feedback_whatsapp_mode === true
-            ? { feedback_enabled: true }
-            : {}),
-        ...(parsed.data.feedback_whatsapp_mode !== undefined
-          ? { feedback_whatsapp_mode: parsed.data.feedback_whatsapp_mode }
-          : {}),
-      },
+      body,
     )
     return { data: { ...updated, id: String(updated.id) } }
   } catch (error) {

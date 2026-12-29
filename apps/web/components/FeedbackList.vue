@@ -11,6 +11,8 @@ interface Props {
   eventId: string
   /** Show the questions editor + public-link sharing (event editors). */
   canManage?: boolean
+  /** Use organiser-scoped feedback endpoints instead of staff events routes. */
+  organiser?: boolean
 }
 
 const props = defineProps<Props>()
@@ -47,10 +49,23 @@ async function loadFeedback(): Promise<void> {
   pending.value = true
   error.value = ''
   try {
-    const res = await api.get<{ data: FeedbackRow[] }>(
-      `/api/events/${props.eventId}/feedback`,
-    )
+    const endpoint = props.organiser
+      ? `/api/organiser/events/${props.eventId}/feedback`
+      : `/api/events/${props.eventId}/feedback`
+    const res = await api.get<{
+      data: FeedbackRow[]
+      meta?: {
+        feedback_questions?: FeedbackQuestion[]
+        feedback_whatsapp_mode?: boolean
+      }
+    }>(endpoint)
     rows.value = res.data ?? []
+    if (props.organiser && res.meta) {
+      questions.value = Array.isArray(res.meta.feedback_questions)
+        ? res.meta.feedback_questions
+        : []
+      whatsappMode.value = res.meta.feedback_whatsapp_mode === true
+    }
   } catch (cause) {
     error.value = (cause as { message?: string }).message ?? 'Could not load feedback'
   } finally {
@@ -70,6 +85,7 @@ const publicLink = computed(
 )
 
 async function loadQuestions(): Promise<void> {
+  if (props.organiser) return
   try {
     // GET /api/events/:id returns the event object directly (no { data } envelope).
     const res = await api.get<{
