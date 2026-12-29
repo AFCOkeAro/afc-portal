@@ -142,6 +142,7 @@ export interface SplitAggregateOptions {
   groupBy: 'branch' | 'zone'
   sessionType?: string
   specialProgram?: string
+  worshipOnly?: boolean
   branch?: string | null
   zone?: string | null
   zoneIds?: string[] | null
@@ -232,6 +233,7 @@ export async function collectSplitAggregate(
           options.sessionType
             ? { session_type: { _eq: options.sessionType } }
             : undefined,
+          options.worshipOnly ? { session_type: { _neq: 'special' } } : undefined,
           specialSheetFilter,
           options.branch ? { branch: { _eq: options.branch } } : undefined,
           options.zone ? { zone: { _eq: options.zone } } : undefined,
@@ -641,6 +643,7 @@ export async function buildAttendanceReport(
     groupBy: query.group_by,
     sessionType: query.session_type,
     specialProgram: query.special_program,
+    worshipOnly: query.worship_only,
     branch: requestedBranch,
     zone: effectiveZone,
     zoneIds: effectiveZoneIds,
@@ -662,6 +665,7 @@ export async function buildAttendanceReport(
       groupBy: query.group_by,
       sessionType: query.session_type,
       specialProgram: query.special_program,
+      worshipOnly: query.worship_only,
       branch: requestedBranch,
       zone: effectiveZone,
       zoneIds: effectiveZoneIds,
@@ -693,6 +697,7 @@ export async function buildAttendanceReport(
         groupBy: query.group_by,
         sessionType: query.session_type,
         specialProgram: query.special_program,
+        worshipOnly: query.worship_only,
         branch: requestedBranch,
         zone: effectiveZone,
         zoneIds: effectiveZoneIds,
@@ -831,6 +836,7 @@ export async function buildAttendanceReport(
       group_by: query.group_by,
       period: query.period,
       search,
+      worship_only: query.worship_only,
     },
   }
 }

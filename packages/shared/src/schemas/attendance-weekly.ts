@@ -60,25 +60,19 @@ export type AttendanceRetreatRallyProgram =
 
 /** Cost breakdown categories collected on special-program (Retreat/Rally) forms. */
 export const ATTENDANCE_COST_BREAKDOWN_KEYS = [
-  'transport',
-  'accommodation',
   'feeding',
-  'venue',
-  'materials',
-  'honorarium',
-  'other',
+  'transport',
+  'publicity',
+  'misc',
 ] as const
 
 export type AttendanceCostBreakdownKey = (typeof ATTENDANCE_COST_BREAKDOWN_KEYS)[number]
 
 export const ATTENDANCE_COST_BREAKDOWN_LABELS: Record<string, string> = {
-  transport: 'Transport',
-  accommodation: 'Accommodation',
   feeding: 'Feeding',
-  venue: 'Venue',
-  materials: 'Materials',
-  honorarium: 'Honorarium',
-  other: 'Other',
+  transport: 'Transport',
+  publicity: 'Publicity',
+  misc: 'Misc',
 }
 
 /** Attendance breakdown rows used by the Retreats / Rally special form. */
@@ -94,13 +88,13 @@ export const ATTENDANCE_SPECIAL_BREAKDOWN_ROWS = [
 export type AttendanceSpecialProgram = (typeof ATTENDANCE_SPECIAL_PROGRAMS)[number]
 
 export const ATTENDANCE_SPECIAL_PROGRAM_LABELS: Record<string, string> = {
-  wedding: 'Wedding',
-  concert: 'Music Night / Concert',
+  wedding: 'Weddings',
+  concert: 'Musical Concerts',
   youth_program: 'Youth Program',
   christmas_service: 'Christmas Service',
   christmas_program: 'Christmas Program',
   childrens_program: "Children's Program",
-  watch_night: 'Watch Night',
+  watch_night: 'Watch Night Service',
   new_year_service: 'New Year Service',
   funeral: 'Funeral',
   retreat: 'Retreat',
@@ -108,7 +102,7 @@ export const ATTENDANCE_SPECIAL_PROGRAM_LABELS: Record<string, string> = {
   easter_retreat: 'Easter Retreat',
   december_retreat: 'December Retreat',
   october_rally: 'October Rally',
-  other: 'Other',
+  other: 'Others',
 }
 
 export function attendanceSpecialProgramLabel(value: string | null | undefined): string {
@@ -298,13 +292,10 @@ const blessingCount = z.number().int().min(0).max(100_000).nullable().optional()
 
 export const attendanceCostBreakdownSchema = z
   .object({
-    transport: z.coerce.number().min(0).max(1_000_000_000).default(0),
-    accommodation: z.coerce.number().min(0).max(1_000_000_000).default(0),
     feeding: z.coerce.number().min(0).max(1_000_000_000).default(0),
-    venue: z.coerce.number().min(0).max(1_000_000_000).default(0),
-    materials: z.coerce.number().min(0).max(1_000_000_000).default(0),
-    honorarium: z.coerce.number().min(0).max(1_000_000_000).default(0),
-    other: z.coerce.number().min(0).max(1_000_000_000).default(0),
+    transport: z.coerce.number().min(0).max(1_000_000_000).default(0),
+    publicity: z.coerce.number().min(0).max(1_000_000_000).default(0),
+    misc: z.coerce.number().min(0).max(1_000_000_000).default(0),
   })
   .partial()
   .default({})
@@ -321,6 +312,15 @@ export const attendanceSheetPutSchema = z.object({
   /** Financial breakdown collected on special-programme (Retreats / Rally) forms. */
   cost_breakdown: attendanceCostBreakdownSchema.optional(),
   total_cost: z.coerce.number().min(0).max(1_000_000_000).optional(),
+  /** Special programme linked people / manual names (0292). */
+  primary_person: uuidSchema.nullable().optional(),
+  secondary_person: uuidSchema.nullable().optional(),
+  primary_name: z.string().trim().max(200).nullable().optional(),
+  secondary_name: z.string().trim().max(200).nullable().optional(),
+  mark_married: z.boolean().optional(),
+  create_household: z.boolean().optional(),
+  household_name: z.string().trim().max(255).nullable().optional(),
+  mark_deceased: z.boolean().optional(),
   /** Children dedicated during the Sunday service this sheet records (0266). */
   child_dedication_count: z.number().int().min(0).max(100_000).optional(),
   /** Structured child dedications for the Devotional service (0289). */

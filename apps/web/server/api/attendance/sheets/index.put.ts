@@ -22,6 +22,7 @@ import { directusFetch } from '../../../utils/directus'
 import { directusAdminToken } from '../../../utils/directus-admin'
 import { checkCrossBranchVisit } from '../../../utils/member-check'
 import { fetchTransferredOutIds } from '../../../utils/worker-availability'
+import { applySpecialProgrammePeople } from '../../../utils/special-programme-people'
 
 const SERVICE_BY_KEY = new Map(
   [...WEEKLY_SERVICES, ...CONFERENCE_CENTRE_SERVICES].map((s) => [s.key, s]),
@@ -221,6 +222,11 @@ export default defineEventHandler(async (event) => {
 
     let existingBlessingsTotal = 0
     let existingApprovalStatus: string | null = null
+    let existingPrimaryPerson: string | null = null
+    let existingSecondaryPerson: string | null = null
+    let existingPrimaryName: string | null = null
+    let existingSecondaryName: string | null = null
+    let existingLinkedHousehold: string | null = null
     if (sheetId) {
       const existingSheet = await weeklyFetch<{
         data: {
@@ -231,11 +237,16 @@ export default defineEventHandler(async (event) => {
           reanointing?: number | null
           other_count?: number | null
           approval_status?: string | null
+          primary_person?: string | null
+          secondary_person?: string | null
+          primary_name?: string | null
+          secondary_name?: string | null
+          linked_household?: string | null
         } | null
       }>(event, token, `/items/attendance_sheets/${sheetId}`, {
         query: {
           fields:
-            'salvation,sanctification,baptism_holy_ghost,healing,reanointing,other_count,approval_status',
+            'salvation,sanctification,baptism_holy_ghost,healing,reanointing,other_count,approval_status,primary_person,secondary_person,primary_name,secondary_name,linked_household',
         },
       }).catch(() => ({ data: null }))
       const row = existingSheet.data
@@ -247,6 +258,11 @@ export default defineEventHandler(async (event) => {
         Number(row?.reanointing ?? 0) +
         Number(row?.other_count ?? 0)
       existingApprovalStatus = row?.approval_status ?? null
+      existingPrimaryPerson = row?.primary_person ?? null
+      existingSecondaryPerson = row?.secondary_person ?? null
+      existingPrimaryName = row?.primary_name ?? null
+      existingSecondaryName = row?.secondary_name ?? null
+      existingLinkedHousehold = row?.linked_household ?? null
     }
 
     const manualTeachersConferenceSubmitted = form.teachers_conference_submitted === true
@@ -344,6 +360,43 @@ export default defineEventHandler(async (event) => {
       sheetBody.reanointing = form.blessings.reanointing ?? null
       sheetBody.other_count = form.blessings.other_count ?? null
       sheetBody.blessings_updated_at = nowIso
+    }
+    if (form.kind === 'special') {
+      const nextPrimaryPerson =
+        form.primary_person !== undefined ? form.primary_person : existingPrimaryPerson
+      const nextSecondaryPerson =
+        form.secondary_person !== undefined
+          ? form.secondary_person
+          : existingSecondaryPerson
+      const nextPrimaryName =
+        form.primary_name !== undefined ? form.primary_name : existingPrimaryName
+      const nextSecondaryName =
+        form.secondary_name !== undefined ? form.secondary_name : existingSecondaryName
+      const specialPeople = await applySpecialProgrammePeople(
+        event,
+        await directusAdminToken(event),
+        {
+          branchId: form.branch,
+          zoneId: sheetZone,
+          sheetDate: form.service_date,
+          programme: form.special_program ?? 'other',
+          primaryPerson: nextPrimaryPerson,
+          secondaryPerson: nextSecondaryPerson,
+          primaryName: nextPrimaryName,
+          secondaryName: nextSecondaryName,
+          linkedHousehold: existingLinkedHousehold,
+          markMarried: form.mark_married === true,
+          createHousehold: form.create_household === true,
+          householdName: form.household_name ?? null,
+          markDeceased: form.mark_deceased === true,
+          allowedBranchId: form.branch,
+        },
+      )
+      sheetBody.primary_person = nextPrimaryPerson
+      sheetBody.secondary_person = nextSecondaryPerson
+      sheetBody.primary_name = nextPrimaryName
+      sheetBody.secondary_name = nextSecondaryName
+      sheetBody.linked_household = specialPeople.linkedHousehold
     }
     sheetBody.teachers_conference_submitted = manualTeachersConferenceSubmitted
     if (form.child_dedications !== undefined) {

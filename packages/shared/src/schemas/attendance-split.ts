@@ -149,6 +149,8 @@ export const attendanceReportQuerySchema = z.object({
   session_type: z.enum(SERVICE_TYPE_KEYS).optional(),
   /** Special-programme subtype when session_type is special (childrens_program, wedding, ...). */
   special_program: z.enum(ATTENDANCE_SPECIAL_PROGRAMS).optional(),
+  /** Worship report excludes special-programme sessions (separate report tab). */
+  worship_only: z.coerce.boolean().default(false),
   period: z
     .enum(['weekly', 'monthly', 'quarterly', 'yearly', 'custom'])
     .default('monthly'),

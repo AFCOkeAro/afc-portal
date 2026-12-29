@@ -10,8 +10,8 @@ describe('batch 105 — special-program blessings and weekly sheet popup headcou
   it('shows the previous-edit blessings form for saved services and special programmes', () => {
     const weekly = read('apps/web/pages/attendance/weekly/index.vue')
     assert.match(weekly, /showBlessings/)
-    assert.match(weekly, /kind === 'special' \|\| kind === 'conference_centre'/)
-    assert.match(weekly, /Edit blessings \(previous edit\)/)
+    assert.match(weekly, /showBlessings/)
+    assert.match(weekly, /Record salvations, sanctification/)
     assert.match(
       weekly,
       /blessings: \{\s*salvation: numOrNull\(blessings\.value\.salvation\)/,
@@ -34,16 +34,16 @@ describe('batch 105 — special-program blessings and weekly sheet popup headcou
       existsSync(path.join(root, 'apps/web/components/AttendanceWeeklyModal.vue')),
     )
     const page = read('apps/web/pages/attendance/index.vue')
-    assert.match(page, /recordTabs/)
-    assert.match(page, /recordIframeSrc/)
-    assert.match(page, /'worship'/)
-    assert.match(page, /<iframe/)
+    assert.match(page, /recordLink/)
+    assert.match(page, /Special programmes report/)
+    assert.doesNotMatch(page, /<iframe/)
     assert.doesNotMatch(page, /label="Single service form"/)
     assert.doesNotMatch(page, /<AttendanceFormModal/)
 
     const weekly = read('apps/web/pages/attendance/weekly/index.vue')
+    assert.match(weekly, /recordNavItems/)
     assert.match(weekly, /route\.query\.embedded === '1'/)
-    assert.match(weekly, /route\.query\.capture === '1'/)
+    assert.match(weekly, /activeRecordTab/)
     assert.match(weekly, /route\.query\.past === '1'/)
     assert.match(
       weekly,

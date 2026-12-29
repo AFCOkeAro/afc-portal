@@ -9,10 +9,6 @@ import type {
   AttendanceReportGroup,
   AttendanceReportPeriod,
 } from '~/types/portal'
-import {
-  ATTENDANCE_SPECIAL_PROGRAMS,
-  ATTENDANCE_SPECIAL_PROGRAM_LABELS,
-} from '@afc/shared'
 import { formatDelta, formatInt } from '~/utils/format'
 
 const api = useApi()
@@ -23,7 +19,6 @@ function isoToday(): string {
 
 const groupBy = ref<AttendanceReportGroup>('branch')
 const sessionType = ref('all')
-const specialProgram = ref('all')
 // Default window: full imported history. The worship import starts 2024-01-01,
 // so a current-month default opened onto zero rows and read as "blank".
 const period = ref<AttendanceReportPeriod>('custom')
@@ -69,7 +64,7 @@ const query = computed(() => ({
   group_by: groupBy.value,
   period: period.value,
   ...(sessionType.value !== 'all' ? { session_type: sessionType.value } : {}),
-  ...(specialProgram.value !== 'all' ? { special_program: specialProgram.value } : {}),
+  worship_only: 'true',
   ...(search.value ? { search: search.value } : {}),
   ...(period.value === 'custom'
     ? { date_from: dateFrom.value, date_to: dateTo.value }
@@ -83,17 +78,7 @@ const query = computed(() => ({
 }))
 
 watch(
-  [
-    groupBy,
-    sessionType,
-    specialProgram,
-    period,
-    dateFrom,
-    dateTo,
-    pageScope,
-    compare,
-    search,
-  ],
+  [groupBy, sessionType, period, dateFrom, dateTo, pageScope, compare, search],
   () => {
     page.value = 1
   },
@@ -118,16 +103,7 @@ const typeOptions = [
   { label: 'Event', value: 'event' },
   { label: 'Camp', value: 'camp' },
   { label: 'Department', value: 'department' },
-  { label: 'Special', value: 'special' },
   { label: 'Bible Study', value: 'bible_study' },
-]
-
-const specialProgramOptions = [
-  { label: 'Any special program', value: 'all' },
-  ...ATTENDANCE_SPECIAL_PROGRAMS.map((value: string) => ({
-    label: ATTENDANCE_SPECIAL_PROGRAM_LABELS[value] ?? value,
-    value,
-  })),
 ]
 
 const periodOptions = [
@@ -234,6 +210,13 @@ function groupLabel(row: AttendanceReport['rows'][number]): string {
 
     <UCard>
       <PageFilterBar v-model:scope="pageScope" class="mb-3" />
+      <UAlert
+        class="mb-3"
+        color="info"
+        variant="subtle"
+        title="Worship report"
+        description="Special programme attendance is reported separately under Special programmes report."
+      />
       <div class="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
         <UFormField label="Group by">
           <USelect v-model="groupBy" :items="groupOptions" class="w-full" />
@@ -243,14 +226,6 @@ function groupLabel(row: AttendanceReport['rows'][number]): string {
         </UFormField>
         <UFormField label="Session type">
           <USelect v-model="sessionType" :items="typeOptions" class="w-full" />
-        </UFormField>
-        <UFormField label="Special program">
-          <USelect
-            v-model="specialProgram"
-            :items="specialProgramOptions"
-            class="w-full"
-            aria-label="Filter by special program"
-          />
         </UFormField>
         <UFormField label="Year">
           <USelect
