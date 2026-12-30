@@ -76,12 +76,14 @@ describe('expense edit routes: staff and organiser', () => {
   it('staff PATCH updates every editable field and re-checks allocation capacity', () => {
     const src = codeOf(STAFF_EXPENSE_PATCH)
     assert.match(src, /expenseEditSchema\.safeParse/)
-    assert.match(src, /patch\.amount = parsed\.data\.amount/)
-    assert.match(src, /patch\.currency = parsed\.data\.currency/)
-    assert.match(src, /patch\.funding_source = parsed\.data\.funding_source/)
-    assert.match(src, /patch\.spent_on = parsed\.data\.spent_on/)
-    assert.match(src, /patch\.notes = parsed\.data\.notes/)
-    assert.match(src, /patch\.allocation_id = targetAllocationId/)
+    const helper = codeOf('apps/web/server/utils/finance-actors.ts')
+    assert.match(src, /assignParsedFields/)
+    for (const field of ['amount', 'currency', 'funding_source', 'spent_on', 'notes']) {
+      assert.match(src, new RegExp(`'${field}'`), `staff expense patch carries ${field}`)
+    }
+    assert.match(helper, /patch\[field\] = nullableFields/)
+    assert.match(src, /patch\.allocation_id = target/)
+    assert.match(src, /patch\.transaction_by_name/)
     assert.match(src, /event_fund_allocations/)
     assert.match(src, /allocation_exceeded/)
     assert.match(src, /String\(row\.id\) === expenseId/, 'excludes own old amount')

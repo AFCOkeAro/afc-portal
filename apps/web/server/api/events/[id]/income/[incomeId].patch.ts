@@ -1,13 +1,16 @@
 import { incomeFormSchema } from '@afc/shared'
-import { collaboratorHasArea } from '../../../../utils/event-access'
 import {
-  can,
   findScopedItem,
   getPortalScope,
   throwStoreUnavailable,
   throwValidation,
   updateItem,
+  type PortalScope,
 } from '../../../../utils/portal'
+import { hasOwn, mergeEditableRow } from '../../../../utils/finance-actors'
+import { requireFinanceEditor } from '../../../../utils/event-access'
+
+type FinanceEvent = Parameters<typeof findScopedItem>[0]
 
 const EDITABLE_KEYS = [
   'source',
@@ -19,17 +22,64 @@ const EDITABLE_KEYS = [
   'notes',
   'transaction_by_name',
 ] as const
+const BLANK_FIELDS = ['source_other_label', 'reference', 'notes', 'transaction_by_name']
 
-function hasOwn(body: Record<string, unknown>, key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(body, key)
+function updatePayload(form: Record<string, unknown>): Record<string, unknown> {
+  return {
+    source: form.source,
+    source_other_label: form.source_other_label ?? null,
+    amount: form.amount,
+    currency: form.currency,
+    received_on: form.received_on,
+    reference: form.reference ?? null,
+    notes: form.notes ?? null,
+    transaction_by_name: form.transaction_by_name ?? null,
+    updated_at: new Date().toISOString(),
+  }
+}
+
+function mergeIncomeForm(
+  income: Record<string, unknown>,
+  body: Record<string, unknown>,
+): Record<string, unknown> {
+  const merged = mergeEditableRow(income, body, EDITABLE_KEYS, BLANK_FIELDS)
+  const clearsLabel =
+    hasOwn(body, 'source') &&
+    body.source !== 'other' &&
+    !hasOwn(body, 'source_other_label')
+  if (clearsLabel) merged.source_other_label = ''
+  return merged
+}
+
+async function loadIncomeForEdit(
+  event: FinanceEvent,
+  scope: PortalScope,
+  id: string,
+  incomeId: string,
+): Promise<Record<string, unknown>> {
+  await findScopedItem<Record<string, unknown>>(event, scope, 'events', id, {
+    fields: ['id'],
+  })
+  const income = await findScopedItem<Record<string, unknown>>(
+    event,
+    scope,
+    'event_income',
+    incomeId,
+    { fields: ['id', 'event', ...EDITABLE_KEYS] },
+  )
+  if (String(income.event ?? '') !== id) {
+    throw createError({
+      statusCode: 404,
+      statusMessage: 'That income record is not on this event',
+    })
+  }
+  return income
 }
 
 /**
- * PATCH /api/events/:id/income/:incomeId — correct an income receipt
- * (Dec 2026): source, other label, amount, currency, received date,
- * reference, notes and transaction person. Event/branch/zone/recorded_by
- * remain write-once and the source/label pairing is re-validated on the
- * merged row.
+ * PATCH /api/events/:id/income/:incomeId — correct an income receipt:
+ * source, other label, amount, currency, received date, reference, notes and
+ * transaction person. Event/branch/zone/recorded_by remain write-once.
  */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
@@ -41,21 +91,12 @@ export default defineEventHandler(async (event) => {
       statusMessage: 'Event and income ids are required',
     })
   }
-
-  const collaboratorOk = await collaboratorHasArea(event, scope, id, 'budget')
-  if (
-    !can(scope, 'events', 'update') &&
-    !can(scope, 'event_expenses', 'create') &&
-    !can(scope, 'event_expenses', 'update') &&
-    !collaboratorOk
-  ) {
-    throw createError({
-      statusCode: 403,
-      statusMessage: 'Your role cannot edit programme finance on this event',
-      data: { code: 'forbidden' },
-    })
-  }
-
+  await requireFinanceEditor(
+    event,
+    scope,
+    id,
+    'Your role cannot edit programme finance on this event',
+  )
   const body = ((await readBody(event)) ?? {}) as Record<string, unknown>
   if (!EDITABLE_KEYS.some((key) => hasOwn(body, key))) {
     throw createError({
@@ -64,80 +105,16 @@ export default defineEventHandler(async (event) => {
       data: { code: 'validation_error' },
     })
   }
-
   try {
-    await findScopedItem<Record<string, unknown>>(event, scope, 'events', id, {
-      fields: ['id'],
-    })
-    const income = await findScopedItem<Record<string, unknown>>(
-      event,
-      scope,
-      'event_income',
-      incomeId,
-      {
-        fields: [
-          'id',
-          'event',
-          'source',
-          'source_other_label',
-          'amount',
-          'currency',
-          'received_on',
-          'reference',
-          'notes',
-          'transaction_by_name',
-        ],
-      },
-    )
-    if (String(income.event ?? '') !== id) {
-      throw createError({
-        statusCode: 404,
-        statusMessage: 'That income record is not on this event',
-      })
-    }
-
-    const merged: Record<string, unknown> = {
-      source: income.source,
-      source_other_label: income.source_other_label ?? '',
-      amount: income.amount,
-      currency: income.currency,
-      received_on: income.received_on,
-      reference: income.reference ?? '',
-      notes: income.notes ?? '',
-      transaction_by_name: income.transaction_by_name ?? '',
-    }
-    for (const key of EDITABLE_KEYS) {
-      if (!hasOwn(body, key)) continue
-      merged[key] = body[key] === null ? '' : body[key]
-    }
-    if (
-      hasOwn(body, 'source') &&
-      body.source !== 'other' &&
-      !hasOwn(body, 'source_other_label')
-    ) {
-      merged.source_other_label = ''
-    }
-
-    const parsed = incomeFormSchema.safeParse(merged)
+    const income = await loadIncomeForEdit(event, scope, id, incomeId)
+    const parsed = incomeFormSchema.safeParse(mergeIncomeForm(income, body))
     if (!parsed.success) throwValidation(parsed.error)
-    const form = parsed.data
-
     const updated = await updateItem<Record<string, unknown>>(
       event,
       scope,
       'event_income',
       incomeId,
-      {
-        source: form.source,
-        source_other_label: form.source_other_label ?? null,
-        amount: form.amount,
-        currency: form.currency,
-        received_on: form.received_on,
-        reference: form.reference ?? null,
-        notes: form.notes ?? null,
-        transaction_by_name: form.transaction_by_name ?? null,
-        updated_at: new Date().toISOString(),
-      },
+      updatePayload(parsed.data),
     )
     return { data: { ...updated, id: String(updated.id) } }
   } catch (error) {

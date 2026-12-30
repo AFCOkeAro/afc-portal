@@ -1,7 +1,5 @@
 import { settlementFormSchema } from '@afc/shared'
-import { collaboratorHasArea } from '../../../../utils/event-access'
 import {
-  can,
   eventScopeFilter,
   findScopedItem,
   getPortalScope,
@@ -12,7 +10,12 @@ import {
   throwValidation,
   updateItem,
   zoneScopeFilter,
+  type PortalScope,
 } from '../../../../utils/portal'
+import { hasOwn, mergeEditableRow } from '../../../../utils/finance-actors'
+import { requireFinanceEditor } from '../../../../utils/event-access'
+
+type FinanceEvent = Parameters<typeof findScopedItem>[0]
 
 const EDITABLE_KEYS = [
   'retired_to',
@@ -24,21 +27,119 @@ const EDITABLE_KEYS = [
   'notes',
   'transaction_by_name',
 ] as const
-
-function hasOwn(body: Record<string, unknown>, key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(body, key)
-}
+const BLANK_FIELDS = ['reference', 'notes', 'transaction_by_name']
 
 function sumAmounts(rows: Array<Record<string, unknown>>): number {
   return rows.reduce((sum, row) => sum + Number(row.amount ?? 0), 0)
 }
 
+function settlementPayload(form: Record<string, unknown>): Record<string, unknown> {
+  return {
+    retired_to: form.retired_to,
+    retired_to_label: form.retired_to_label,
+    amount: form.amount,
+    currency: form.currency,
+    retired_on: form.retired_on,
+    reference: form.reference ?? null,
+    notes: form.notes ?? null,
+    transaction_by_name: form.transaction_by_name ?? null,
+    updated_at: new Date().toISOString(),
+  }
+}
+
+async function loadSettlementForEdit(
+  event: FinanceEvent,
+  scope: PortalScope,
+  id: string,
+  settlementId: string,
+): Promise<Record<string, unknown>> {
+  await findScopedItem<Record<string, unknown>>(event, scope, 'events', id, {
+    fields: ['id'],
+    scope: eventScopeFilter(scope),
+  })
+  const settlement = await findScopedItem<Record<string, unknown>>(
+    event,
+    scope,
+    'event_settlements',
+    settlementId,
+    { fields: ['id', 'event', ...EDITABLE_KEYS] },
+  )
+  if (String(settlement.event ?? '') !== id) {
+    throw createError({
+      statusCode: 404,
+      statusMessage: 'That settlement is not on this event',
+    })
+  }
+  return settlement
+}
+
+async function settlementCapacity(
+  event: FinanceEvent,
+  scope: PortalScope,
+  id: string,
+  settlementId: string,
+): Promise<number> {
+  const predicate = mergeFilters(
+    { event: { _eq: id } },
+    scope.isArea
+      ? undefined
+      : scope.zoneIds.length > 0
+        ? zoneScopeFilter(scope)
+        : scopeFilter(scope),
+  )
+  const [income, expenses, settlements] = await Promise.all([
+    listItems<Record<string, unknown>>(event, scope, 'event_income', {
+      filter: predicate,
+      fields: ['amount'],
+      limit: -1,
+    }),
+    listItems<Record<string, unknown>>(event, scope, 'event_expenses', {
+      filter: predicate,
+      fields: ['amount'],
+      limit: -1,
+    }),
+    listItems<Record<string, unknown>>(event, scope, 'event_settlements', {
+      filter: predicate,
+      fields: ['id', 'amount'],
+      limit: -1,
+    }),
+  ])
+  const others = settlements.data.filter((row) => String(row.id) !== settlementId)
+  return sumAmounts(income.data) - sumAmounts(expenses.data) - sumAmounts(others)
+}
+
+function assertWithinExcess(amount: number, outstanding: number): void {
+  if (amount <= outstanding) return
+  throw createError({
+    statusCode: 422,
+    statusMessage: 'That amount is more than the excess waiting to be retired',
+    data: {
+      code: 'settlement_exceeds_excess',
+      fields: {
+        amount:
+          outstanding > 0
+            ? `Only ${outstanding.toFixed(2)} is waiting to be retired`
+            : 'There is no excess to retire yet — income must exceed spend first',
+      },
+    },
+  })
+}
+
+async function assertSettlementFitsExcess(
+  event: FinanceEvent,
+  scope: PortalScope,
+  id: string,
+  settlementId: string,
+  amount: number,
+): Promise<void> {
+  const outstanding = await settlementCapacity(event, scope, id, settlementId)
+  assertWithinExcess(amount, outstanding)
+}
+
 /**
  * PATCH /api/events/:id/settlements/:settlementId — correct an excess
- * retirement (Dec 2026): destination, destination label, amount, currency,
- * date, reference, notes and transaction person. The server re-checks the
- * edited amount against the excess waiting (income - expenses - other
- * settlements), excluding this row's previous amount.
+ * retirement. The edited amount is re-checked against income - expenses -
+ * other settlements (excluding this row's previous amount).
  */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
@@ -50,21 +151,12 @@ export default defineEventHandler(async (event) => {
       statusMessage: 'Event and settlement ids are required',
     })
   }
-
-  const collaboratorOk = await collaboratorHasArea(event, scope, id, 'budget')
-  if (
-    !can(scope, 'events', 'update') &&
-    !can(scope, 'event_expenses', 'create') &&
-    !can(scope, 'event_expenses', 'update') &&
-    !collaboratorOk
-  ) {
-    throw createError({
-      statusCode: 403,
-      statusMessage: 'Your role cannot edit programme finance on this event',
-      data: { code: 'forbidden' },
-    })
-  }
-
+  await requireFinanceEditor(
+    event,
+    scope,
+    id,
+    'Your role cannot edit programme finance on this event',
+  )
   const body = ((await readBody(event)) ?? {}) as Record<string, unknown>
   if (!EDITABLE_KEYS.some((key) => hasOwn(body, key))) {
     throw createError({
@@ -73,120 +165,19 @@ export default defineEventHandler(async (event) => {
       data: { code: 'validation_error' },
     })
   }
-
   try {
-    await findScopedItem<Record<string, unknown>>(event, scope, 'events', id, {
-      fields: ['id'],
-      scope: eventScopeFilter(scope),
-    })
-    const settlement = await findScopedItem<Record<string, unknown>>(
-      event,
-      scope,
-      'event_settlements',
-      settlementId,
-      {
-        fields: [
-          'id',
-          'event',
-          'retired_to',
-          'retired_to_label',
-          'amount',
-          'currency',
-          'retired_on',
-          'reference',
-          'notes',
-          'transaction_by_name',
-        ],
-      },
-    )
-    if (String(settlement.event ?? '') !== id) {
-      throw createError({
-        statusCode: 404,
-        statusMessage: 'That settlement is not on this event',
-      })
-    }
-
-    const merged: Record<string, unknown> = {
-      retired_to: settlement.retired_to,
-      retired_to_label: settlement.retired_to_label,
-      amount: settlement.amount,
-      currency: settlement.currency,
-      retired_on: settlement.retired_on,
-      reference: settlement.reference ?? '',
-      notes: settlement.notes ?? '',
-      transaction_by_name: settlement.transaction_by_name ?? '',
-    }
-    for (const key of EDITABLE_KEYS) {
-      if (!hasOwn(body, key)) continue
-      merged[key] = body[key] === null ? '' : body[key]
-    }
-
+    const settlement = await loadSettlementForEdit(event, scope, id, settlementId)
+    const merged = mergeEditableRow(settlement, body, EDITABLE_KEYS, BLANK_FIELDS)
     const parsed = settlementFormSchema.safeParse(merged)
     if (!parsed.success) throwValidation(parsed.error)
     const form = parsed.data
-
-    const predicate = mergeFilters(
-      { event: { _eq: id } },
-      scope.isArea
-        ? undefined
-        : scope.zoneIds.length > 0
-          ? zoneScopeFilter(scope)
-          : scopeFilter(scope),
-    )
-    const [income, expenses, settlements] = await Promise.all([
-      listItems<Record<string, unknown>>(event, scope, 'event_income', {
-        filter: predicate,
-        fields: ['amount'],
-        limit: -1,
-      }),
-      listItems<Record<string, unknown>>(event, scope, 'event_expenses', {
-        filter: predicate,
-        fields: ['amount'],
-        limit: -1,
-      }),
-      listItems<Record<string, unknown>>(event, scope, 'event_settlements', {
-        filter: predicate,
-        fields: ['id', 'amount'],
-        limit: -1,
-      }),
-    ])
-    const otherSettlements = settlements.data.filter(
-      (row) => String(row.id) !== settlementId,
-    )
-    const outstanding =
-      sumAmounts(income.data) - sumAmounts(expenses.data) - sumAmounts(otherSettlements)
-    if (Number(form.amount) > outstanding) {
-      throw createError({
-        statusCode: 422,
-        statusMessage: 'That amount is more than the excess waiting to be retired',
-        data: {
-          code: 'settlement_exceeds_excess',
-          fields: {
-            amount:
-              outstanding > 0
-                ? `Only ${outstanding.toFixed(2)} is waiting to be retired`
-                : 'There is no excess to retire yet — income must exceed spend first',
-          },
-        },
-      })
-    }
-
+    await assertSettlementFitsExcess(event, scope, id, settlementId, Number(form.amount))
     const updated = await updateItem<Record<string, unknown>>(
       event,
       scope,
       'event_settlements',
       settlementId,
-      {
-        retired_to: form.retired_to,
-        retired_to_label: form.retired_to_label,
-        amount: form.amount,
-        currency: form.currency,
-        retired_on: form.retired_on,
-        reference: form.reference ?? null,
-        notes: form.notes ?? null,
-        transaction_by_name: form.transaction_by_name ?? null,
-        updated_at: new Date().toISOString(),
-      },
+      settlementPayload(form),
     )
     return { data: { ...updated, id: String(updated.id) } }
   } catch (error) {
