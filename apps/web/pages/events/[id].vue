@@ -4421,6 +4421,7 @@ const savingIncomeVoid = ref(false)
 const settlementForm = ref({
   retired_to: 'parent_church',
   retired_to_label: '',
+  category_key: '',
   amount: '',
   currency: 'NGN',
   retired_on: new Date().toISOString().slice(0, 10),
@@ -4436,6 +4437,7 @@ const editingSettlementId = ref('')
 const settlementEditForm = ref({
   retired_to: 'parent_church',
   retired_to_label: '',
+  category_key: '',
   amount: '',
   currency: 'NGN',
   retired_on: '',
@@ -4453,10 +4455,14 @@ const currencyOptions = [
 ]
 const settlementDestinationOptions = [
   { label: 'Parent church', value: 'parent_church' },
-  { label: 'Youth group', value: 'youth_group' },
+  { label: 'Youth Department', value: 'youth_group' },
   { label: 'Individual', value: 'individual' },
   { label: 'Other', value: 'other' },
 ]
+const settlementCategoryOptions = computed(() => [
+  { label: 'No specific category', value: '' },
+  ...expenseCategoryOptions.value,
+])
 
 function moneyOf(row: { amount?: string | number | null }): number {
   return Number(row.amount ?? 0)
@@ -4481,6 +4487,15 @@ function sourceLabelOf(key: string, otherLabel?: string | null): string {
   if (key === 'other' && otherLabel) return otherLabel
   return (
     EXPENSE_FUNDING_SOURCE_LABELS[key as keyof typeof EXPENSE_FUNDING_SOURCE_LABELS] ??
+    key.replace(/_/g, ' ')
+  )
+}
+
+function settlementCategoryLabel(row: EventSettlementRow): string {
+  const key = row.category_key ? String(row.category_key) : ''
+  if (!key) return '—'
+  return (
+    expenseCats.value.find((entry: { key: string }) => entry.key === key)?.label ??
     key.replace(/_/g, ' ')
   )
 }
@@ -4896,6 +4911,7 @@ async function submitSettlement(): Promise<void> {
     await api.post(`/api/events/${id}/settlements`, {
       retired_to: settlementForm.value.retired_to,
       retired_to_label: settlementForm.value.retired_to_label,
+      category_key: settlementForm.value.category_key || null,
       amount: settlementForm.value.amount,
       currency: settlementForm.value.currency,
       retired_on: settlementForm.value.retired_on || todayISO,
@@ -4911,6 +4927,7 @@ async function submitSettlement(): Promise<void> {
     settlementForm.value = {
       retired_to: settlementForm.value.retired_to,
       retired_to_label: '',
+      category_key: '',
       amount: '',
       currency: settlementForm.value.currency,
       retired_on: todayISO,
@@ -4933,6 +4950,7 @@ function openSettlementEdit(row: EventSettlementRow): void {
   settlementEditForm.value = {
     retired_to: row.retired_to,
     retired_to_label: row.retired_to_label ?? '',
+    category_key: row.category_key ? String(row.category_key) : '',
     amount: row.amount === null || row.amount === undefined ? '' : String(row.amount),
     currency: row.currency || 'NGN',
     retired_on: row.retired_on ? String(row.retired_on).slice(0, 10) : '',
@@ -4960,6 +4978,7 @@ async function submitSettlementEdit(): Promise<void> {
     await api.patch(`/api/events/${id}/settlements/${editingSettlementId.value}`, {
       retired_to: settlementEditForm.value.retired_to,
       retired_to_label: settlementEditForm.value.retired_to_label,
+      category_key: settlementEditForm.value.category_key || null,
       amount: settlementEditForm.value.amount,
       currency: settlementEditForm.value.currency,
       retired_on: settlementEditForm.value.retired_on,
@@ -10668,6 +10687,138 @@ watch(
           </table>
         </UCard>
 
+        <div class="mb-3 grid gap-4 xl:grid-cols-2">
+          <UCard id="income-ledger">
+            <div class="flex items-start justify-between gap-2">
+              <h3 class="text-sm font-semibold">Income</h3>
+              <span class="text-xs text-gray-500">
+                {{ incomes.length }} {{ incomes.length === 1 ? 'record' : 'records' }}
+              </span>
+            </div>
+            <p v-if="incomes.length === 0" class="mt-2 text-sm text-gray-500">
+              No income recorded yet.
+            </p>
+            <div v-else class="mt-2 overflow-x-auto">
+              <table
+                class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
+              >
+                <thead>
+                  <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
+                    <th class="px-2 py-2 font-medium">Date</th>
+                    <th class="px-2 py-2 font-medium">Source</th>
+                    <th class="px-2 py-2 font-medium">By whom</th>
+                    <th class="px-2 py-2 font-medium">Amount</th>
+                    <th v-if="canRecordExpenses" class="px-2 py-2 font-medium">
+                      <span class="sr-only">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                  <tr v-for="row in incomes" :key="row.id">
+                    <td class="px-2 py-2 text-gray-600 dark:text-gray-300">
+                      {{ formatDay(row.received_on) }}
+                    </td>
+                    <td class="px-2 py-2 font-medium">
+                      {{
+                        row.source === 'other' && row.source_other_label
+                          ? row.source_other_label
+                          : sourceLabelOf(String(row.source))
+                      }}
+                    </td>
+                    <td class="px-2 py-2 text-xs text-gray-600 dark:text-gray-300">
+                      {{ row.transaction_by_name || row.recorded_by_name || '—' }}
+                    </td>
+                    <td class="px-2 py-2 tabular-nums">
+                      {{ expenseAmountVisible ? formatExpenseAmount(row) : '—' }}
+                    </td>
+                    <td v-if="canRecordExpenses" class="px-2 py-2 text-right">
+                      <div class="flex justify-end gap-1">
+                        <UButton
+                          size="xs"
+                          color="neutral"
+                          variant="ghost"
+                          icon="i-lucide-pencil"
+                          label="Edit"
+                          :aria-label="`Edit income from ${sourceLabelOf(String(row.source), row.source_other_label)}`"
+                          @click="openIncomeEdit(row)"
+                        />
+                        <UButton
+                          size="xs"
+                          color="error"
+                          variant="ghost"
+                          icon="i-lucide-trash-2"
+                          label="Void"
+                          :aria-label="`Void income from ${sourceLabelOf(String(row.source), row.source_other_label)}`"
+                          @click="openIncomeVoid(row)"
+                        />
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </UCard>
+
+          <UCard id="retired-excess-ledger">
+            <div class="flex items-start justify-between gap-2">
+              <h3 class="text-sm font-semibold">Retired excess</h3>
+              <span class="text-xs text-gray-500">
+                {{ settlements.length }}
+                {{ settlements.length === 1 ? 'record' : 'records' }}
+              </span>
+            </div>
+            <p v-if="settlements.length === 0" class="mt-2 text-sm text-gray-500">
+              No excess has been retired yet.
+            </p>
+            <div v-else class="mt-2 overflow-x-auto">
+              <table
+                class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
+              >
+                <thead>
+                  <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
+                    <th class="px-2 py-2 font-medium">Date</th>
+                    <th class="px-2 py-2 font-medium">Retired to</th>
+                    <th class="px-2 py-2 font-medium">Category</th>
+                    <th class="px-2 py-2 font-medium">By whom</th>
+                    <th class="px-2 py-2 font-medium">Amount</th>
+                    <th v-if="canRecordExpenses" class="px-2 py-2 font-medium">
+                      <span class="sr-only">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                  <tr v-for="row in settlements" :key="row.id">
+                    <td class="px-2 py-2 text-gray-600 dark:text-gray-300">
+                      {{ formatDay(row.retired_on) }}
+                    </td>
+                    <td class="px-2 py-2 font-medium">{{ row.retired_to_label }}</td>
+                    <td class="px-2 py-2 text-xs text-gray-600 dark:text-gray-300">
+                      {{ settlementCategoryLabel(row) }}
+                    </td>
+                    <td class="px-2 py-2 text-xs text-gray-600 dark:text-gray-300">
+                      {{ row.transaction_by_name || row.recorded_by_name || '—' }}
+                    </td>
+                    <td class="px-2 py-2 tabular-nums">
+                      {{ expenseAmountVisible ? formatExpenseAmount(row) : '—' }}
+                    </td>
+                    <td v-if="canRecordExpenses" class="px-2 py-2 text-right">
+                      <UButton
+                        size="xs"
+                        color="neutral"
+                        variant="ghost"
+                        icon="i-lucide-pencil"
+                        label="Edit"
+                        :aria-label="`Edit retirement to ${row.retired_to_label}`"
+                        @click="openSettlementEdit(row)"
+                      />
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </UCard>
+        </div>
+
         <!-- Fund allocations (0170): blocks released to team leaders -->
         <UCard v-if="allocationRows.length > 0" class="mb-3" id="fund-allocations">
           <div class="flex items-start justify-between gap-2">
@@ -10678,8 +10829,8 @@ watch(
             />
           </div>
           <p class="mt-1 text-xs text-gray-500">
-            Each block is released by the youth group (or another source) to one leader,
-            who records spend against it in batches.
+            Each block is released by the youth department (or another source) to one
+            leader, who records spend against it in batches.
           </p>
           <div class="mt-3 overflow-x-auto">
             <table
@@ -10759,6 +10910,7 @@ watch(
           v-if="canRecordExpenses"
           v-model:open="showIncomeForm"
           title="Record income"
+          :ui="{ content: 'max-w-3xl' }"
         >
           <template #body>
             <p v-if="incomeError" class="mt-1 text-xs text-red-600 dark:text-red-400">
@@ -10827,73 +10979,6 @@ watch(
                 @click="submitIncome()"
               />
             </div>
-
-            <div
-              v-if="incomes.length > 0"
-              class="mt-3 overflow-x-auto border-t border-gray-200 pt-3 dark:border-gray-800"
-            >
-              <table
-                class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
-              >
-                <thead>
-                  <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
-                    <th class="px-3 py-2 font-medium">Date</th>
-                    <th class="px-3 py-2 font-medium">Source</th>
-                    <th class="px-3 py-2 font-medium">Reference</th>
-                    <th class="px-3 py-2 font-medium">Transaction by</th>
-                    <th class="px-3 py-2 font-medium">Amount</th>
-                    <th class="px-3 py-2 font-medium">
-                      <span class="sr-only">Edit</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                  <tr v-for="row in incomes" :key="row.id">
-                    <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
-                      {{ formatDay(row.received_on) }}
-                    </td>
-                    <td class="px-3 py-2 font-medium">
-                      {{
-                        row.source === 'other' && row.source_other_label
-                          ? row.source_other_label
-                          : sourceLabelOf(String(row.source))
-                      }}
-                    </td>
-                    <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
-                      {{ row.reference || '—' }}
-                    </td>
-                    <td class="px-3 py-2 text-xs text-gray-600 dark:text-gray-300">
-                      {{ row.transaction_by_name || row.recorded_by_name || '—' }}
-                    </td>
-                    <td class="px-3 py-2 tabular-nums">
-                      {{ expenseAmountVisible ? formatExpenseAmount(row) : '—' }}
-                    </td>
-                    <td class="px-3 py-2 text-right">
-                      <div class="flex justify-end gap-1">
-                        <UButton
-                          size="xs"
-                          color="neutral"
-                          variant="ghost"
-                          icon="i-lucide-pencil"
-                          label="Edit"
-                          :aria-label="`Edit income from ${sourceLabelOf(String(row.source), row.source_other_label)}`"
-                          @click="openIncomeEdit(row)"
-                        />
-                        <UButton
-                          size="xs"
-                          color="error"
-                          variant="ghost"
-                          icon="i-lucide-trash-2"
-                          label="Void"
-                          :aria-label="`Void income from ${sourceLabelOf(String(row.source), row.source_other_label)}`"
-                          @click="openIncomeVoid(row)"
-                        />
-                      </div>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
           </template>
         </UModal>
 
@@ -10902,6 +10987,7 @@ watch(
           v-if="canRecordExpenses"
           v-model:open="showSettlementForm"
           title="Retire excess funds"
+          :ui="{ content: 'max-w-3xl' }"
         >
           <template #body>
             <p class="mt-1 text-xs text-gray-500">
@@ -10929,6 +11015,17 @@ watch(
                 <UInput
                   v-model="settlementForm.retired_to_label"
                   placeholder="e.g. Parent church account"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField
+                label="Budget category (optional)"
+                hint="Attribute this retirement to a planned budget line."
+                :error="settlementFieldErrors.category_key"
+              >
+                <USelect
+                  v-model="settlementForm.category_key"
+                  :items="settlementCategoryOptions"
                   class="w-full"
                 />
               </UFormField>
@@ -10986,56 +11083,6 @@ watch(
             >
               No excess is waiting — income must exceed spend first.
             </p>
-
-            <div
-              v-if="settlements.length > 0"
-              class="mt-3 overflow-x-auto border-t border-gray-200 pt-3 dark:border-gray-800"
-            >
-              <table
-                class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
-              >
-                <thead>
-                  <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
-                    <th class="px-3 py-2 font-medium">Date</th>
-                    <th class="px-3 py-2 font-medium">Retired to</th>
-                    <th class="px-3 py-2 font-medium">Reference</th>
-                    <th class="px-3 py-2 font-medium">Transaction by</th>
-                    <th class="px-3 py-2 font-medium">Amount</th>
-                    <th class="px-3 py-2 font-medium">
-                      <span class="sr-only">Edit</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                  <tr v-for="row in settlements" :key="row.id">
-                    <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
-                      {{ formatDay(row.retired_on) }}
-                    </td>
-                    <td class="px-3 py-2 font-medium">{{ row.retired_to_label }}</td>
-                    <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
-                      {{ row.reference || '—' }}
-                    </td>
-                    <td class="px-3 py-2 text-xs text-gray-600 dark:text-gray-300">
-                      {{ row.transaction_by_name || row.recorded_by_name || '—' }}
-                    </td>
-                    <td class="px-3 py-2 tabular-nums">
-                      {{ expenseAmountVisible ? formatExpenseAmount(row) : '—' }}
-                    </td>
-                    <td class="px-3 py-2 text-right">
-                      <UButton
-                        size="xs"
-                        color="neutral"
-                        variant="ghost"
-                        icon="i-lucide-pencil"
-                        label="Edit"
-                        :aria-label="`Edit retirement to ${row.retired_to_label}`"
-                        @click="openSettlementEdit(row)"
-                      />
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
           </template>
         </UModal>
 
@@ -12419,7 +12466,8 @@ watch(
         v-if="canRecordExpenses"
         v-model:open="showSettlementEditForm"
         title="Edit excess retirement"
-        description="Correct where the excess went, the amount, date or person."
+        description="Correct where the excess went, the budget category, amount, date or person."
+        :ui="{ content: 'max-w-3xl' }"
       >
         <template #body>
           <p
@@ -12442,6 +12490,16 @@ watch(
               :error="settlementEditFieldErrors.retired_to_label"
             >
               <UInput v-model="settlementEditForm.retired_to_label" class="w-full" />
+            </UFormField>
+            <UFormField
+              label="Budget category (optional)"
+              :error="settlementEditFieldErrors.category_key"
+            >
+              <USelect
+                v-model="settlementEditForm.category_key"
+                :items="settlementCategoryOptions"
+                class="w-full"
+              />
             </UFormField>
             <UFormField label="Amount retired" :error="settlementEditFieldErrors.amount">
               <UInput

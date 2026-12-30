@@ -21,6 +21,7 @@ const SETTLEMENT_FIELDS = [
   'zone',
   'retired_to',
   'retired_to_label',
+  'category_key',
   'amount',
   'currency',
   'retired_on',

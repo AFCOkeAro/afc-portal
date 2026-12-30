@@ -483,6 +483,7 @@ export interface EventSettlementRow {
   zone: string | null
   retired_to: string
   retired_to_label: string
+  category_key?: string | null
   amount?: string | number | null
   currency: string
   retired_on: string

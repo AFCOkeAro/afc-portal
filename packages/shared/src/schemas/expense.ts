@@ -42,6 +42,7 @@ export const EXPENSE_FUNDING_SOURCES = [
   'individual',
   'offering',
   'registration_fees',
+  'departmental_return',
   'other',
 ] as const
 
@@ -49,10 +50,11 @@ export type ExpenseFundingSource = (typeof EXPENSE_FUNDING_SOURCES)[number]
 
 export const EXPENSE_FUNDING_SOURCE_LABELS: Record<ExpenseFundingSource, string> = {
   parent_church: 'Parent church',
-  youth_group: 'Youth group',
+  youth_group: 'Youth Department',
   individual: 'Individual',
   offering: 'Offering',
   registration_fees: 'Registration fees',
+  departmental_return: 'Departmental return',
   other: 'Other',
 }
 
@@ -302,7 +304,7 @@ export type SettlementDestination = (typeof SETTLEMENT_DESTINATIONS)[number]
 
 export const SETTLEMENT_DESTINATION_LABELS: Record<SettlementDestination, string> = {
   parent_church: 'Parent church',
-  youth_group: 'Youth group',
+  youth_group: 'Youth Department',
   individual: 'Individual',
   other: 'Other',
 }
@@ -315,6 +317,13 @@ export const SETTLEMENT_DESTINATION_LABELS: Record<SettlementDestination, string
 export const settlementFormSchema = z.object({
   retired_to: z.enum(SETTLEMENT_DESTINATIONS),
   retired_to_label: z.string().trim().min(1, 'Name where the excess went').max(160),
+  category_key: z
+    .union([z.string().trim().min(1).max(60), z.literal(''), z.null()])
+    .optional()
+    .transform((value) => {
+      if (value === undefined) return undefined
+      return value === null || value === '' ? null : value
+    }),
   amount: positiveMoneySchema,
   currency: z.enum(EXPENSE_CURRENCIES).default('NGN'),
   retired_on: dateSchema,
@@ -337,6 +346,7 @@ export function toSettlementPayload(
   return {
     retired_to: form.retired_to,
     retired_to_label: form.retired_to_label,
+    category_key: form.category_key ?? null,
     amount: form.amount,
     currency: form.currency,
     retired_on: form.retired_on,

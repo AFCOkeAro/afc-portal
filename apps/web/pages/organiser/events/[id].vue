@@ -2603,7 +2603,12 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
       </UModal>
 
       <!-- INCOME MODAL -->
-      <UModal v-model:open="showIncomeModal" title="Record income" :dismissible="false">
+      <UModal
+        v-model:open="showIncomeModal"
+        title="Record income"
+        :ui="{ content: 'max-w-2xl' }"
+        :dismissible="false"
+      >
         <template #body>
           <div class="grid gap-3 sm:grid-cols-2">
             <UFormField label="Source">

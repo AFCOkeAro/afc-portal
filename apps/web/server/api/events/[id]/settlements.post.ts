@@ -14,7 +14,7 @@ import {
   zoneScopeFilter,
   type PortalScope,
 } from '../../../utils/portal'
-import { collaboratorHasArea } from '../../../utils/event-access'
+import { collaboratorHasArea, requireActiveCategory } from '../../../utils/event-access'
 import { resolveFinanceActorName } from '../../../utils/finance-actors'
 
 /** Finance gate + event scope denorm, mirroring expenses.post.ts: either
@@ -86,6 +86,9 @@ export default defineEventHandler(async (event) => {
 
   try {
     const { scope, branch, zone } = await financeEventScope(event, id)
+    if (parsed.data.category_key) {
+      await requireActiveCategory(event, scope, parsed.data.category_key, 'category_key')
+    }
     const predicate = mergeFilters(
       { event: { _eq: id } },
       scope.isArea

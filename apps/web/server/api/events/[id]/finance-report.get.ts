@@ -44,10 +44,21 @@ function csvCell(value: unknown): string {
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
 }
 
+/** Convert typographic/Unicode text into PDF-safe single-byte ASCII so xref
+ *  offsets and stream lengths stay byte-accurate in the minimal writer. */
+function pdfSafe(value: string): string {
+  return value
+    .replace(/[\u2010-\u2015]/g, '-')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/\u2026/g, '...')
+    .replace(/[^\x20-\x7E]/g, '?')
+}
+
 /** Minimal single-font PDF writer (text lines, no assets). */
 function buildPdf(title: string, lines: string[]): Buffer {
   const escPdf = (line: string) =>
-    line.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)')
+    pdfSafe(line).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)')
   const perPage = 45
   const pages: string[] = []
   for (let i = 0; i < lines.length; i += perPage) {
@@ -159,6 +170,7 @@ export default defineEventHandler(async (event) => {
         fields: [
           'retired_to',
           'retired_to_label',
+          'category_key',
           'amount',
           'currency',
           'retired_on',
@@ -260,10 +272,11 @@ export default defineEventHandler(async (event) => {
     }
     const settlementsSheet = {
       name: 'Retirements',
-      header: ['Date', 'Retired to', 'Amount', 'Currency', 'Reference'],
+      header: ['Date', 'Retired to', 'Category', 'Amount', 'Currency', 'Reference'],
       rows: settlementRows.map((r) => [
         String(r.retired_on ?? ''),
         String(r.retired_to_label ?? r.retired_to ?? ''),
+        String(r.category_key ?? ''),
         money(num(r.amount)),
         String(r.currency ?? ''),
         String(r.reference ?? ''),
