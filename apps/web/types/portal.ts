@@ -484,6 +484,8 @@ export interface EventSettlementRow {
   retired_to: string
   retired_to_label: string
   category_key?: string | null
+  voided_at?: string | null
+  void_reason?: string | null
   amount?: string | number | null
   currency: string
   retired_on: string

@@ -67,12 +67,19 @@ async function loadSettlementForEdit(
     scope,
     'event_settlements',
     settlementId,
-    { fields: ['id', 'event', ...EDITABLE_KEYS] },
+    { fields: ['id', 'event', 'voided_at', ...EDITABLE_KEYS] },
   )
   if (String(settlement.event ?? '') !== id) {
     throw createError({
       statusCode: 404,
       statusMessage: 'That settlement is not on this event',
+    })
+  }
+  if (settlement.voided_at) {
+    throw createError({
+      statusCode: 409,
+      statusMessage: 'That retirement has been deleted',
+      data: { code: 'settlement_voided' },
     })
   }
   return settlement
@@ -104,7 +111,7 @@ async function settlementCapacity(
       limit: -1,
     }),
     listItems<Record<string, unknown>>(event, scope, 'event_settlements', {
-      filter: predicate,
+      filter: mergeFilters(predicate, { voided_at: { _null: true } }),
       fields: ['id', 'amount'],
       limit: -1,
     }),

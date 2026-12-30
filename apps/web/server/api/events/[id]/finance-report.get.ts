@@ -29,7 +29,10 @@ function num(value: unknown): number {
 }
 
 function money(value: number): string {
-  return value.toFixed(2)
+  return value.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })
 }
 
 function esc(value: unknown): string {
@@ -166,7 +169,7 @@ export default defineEventHandler(async (event) => {
         limit: -1,
       }),
       listItems<Row>(event, scope, 'event_settlements', {
-        filter: predicate,
+        filter: mergeFilters(predicate, { voided_at: { _null: true } }),
         fields: [
           'retired_to',
           'retired_to_label',

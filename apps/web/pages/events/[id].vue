@@ -4448,6 +4448,11 @@ const settlementEditForm = ref({
 const settlementEditFieldErrors = ref<Record<string, string>>({})
 const savingSettlementEdit = ref(false)
 const settlementEditError = ref('')
+const showSettlementDeleteForm = ref(false)
+const deletingSettlement = ref<EventSettlementRow | null>(null)
+const settlementDeleteReason = ref('')
+const settlementDeleteError = ref('')
+const savingSettlementDelete = ref(false)
 const currencyOptions = [
   { label: 'NGN', value: 'NGN' },
   { label: 'USD', value: 'USD' },
@@ -4692,6 +4697,38 @@ async function submitIncomeEdit(): Promise<void> {
     incomeEditFieldErrors.value = error.fields ?? {}
   } finally {
     savingIncomeEdit.value = false
+  }
+}
+
+function openSettlementDelete(row: EventSettlementRow): void {
+  deletingSettlement.value = row
+  settlementDeleteReason.value = ''
+  settlementDeleteError.value = ''
+  showSettlementDeleteForm.value = true
+}
+
+async function submitSettlementDelete(): Promise<void> {
+  const row = deletingSettlement.value
+  if (!row) return
+  settlementDeleteError.value = ''
+  if (settlementDeleteReason.value.trim() === '') {
+    settlementDeleteError.value = 'Give a reason for deleting this retirement'
+    return
+  }
+  savingSettlementDelete.value = true
+  try {
+    await api.remove(`/api/events/${id}/settlements/${row.id}`, {
+      body: { reason: settlementDeleteReason.value.trim() },
+    })
+    showSettlementDeleteForm.value = false
+    deletingSettlement.value = null
+    settlementDeleteReason.value = ''
+    await loadFinances()
+  } catch (cause) {
+    settlementDeleteError.value =
+      (cause as { message?: string }).message ?? 'Could not delete that retirement'
+  } finally {
+    savingSettlementDelete.value = false
   }
 }
 
@@ -10802,15 +10839,26 @@ watch(
                       {{ expenseAmountVisible ? formatExpenseAmount(row) : '—' }}
                     </td>
                     <td v-if="canRecordExpenses" class="px-2 py-2 text-right">
-                      <UButton
-                        size="xs"
-                        color="neutral"
-                        variant="ghost"
-                        icon="i-lucide-pencil"
-                        label="Edit"
-                        :aria-label="`Edit retirement to ${row.retired_to_label}`"
-                        @click="openSettlementEdit(row)"
-                      />
+                      <div class="flex justify-end gap-1">
+                        <UButton
+                          size="xs"
+                          color="neutral"
+                          variant="ghost"
+                          icon="i-lucide-pencil"
+                          label="Edit"
+                          :aria-label="`Edit retirement to ${row.retired_to_label}`"
+                          @click="openSettlementEdit(row)"
+                        />
+                        <UButton
+                          size="xs"
+                          color="error"
+                          variant="ghost"
+                          icon="i-lucide-trash-2"
+                          label="Delete"
+                          :aria-label="`Delete retirement to ${row.retired_to_label}`"
+                          @click="openSettlementDelete(row)"
+                        />
+                      </div>
                     </td>
                   </tr>
                 </tbody>
@@ -12550,6 +12598,55 @@ watch(
               label="Save retirement"
               :loading="savingSettlementEdit"
               @click="submitSettlementEdit()"
+            />
+          </div>
+        </template>
+      </UModal>
+
+      <UModal
+        v-if="canRecordExpenses"
+        v-model:open="showSettlementDeleteForm"
+        title="Delete retired excess"
+        description="This removes the retirement from balances, lists and reports, but keeps an audit record of who deleted it, when and why."
+        :ui="{ content: 'max-w-2xl' }"
+      >
+        <template #body>
+          <p
+            v-if="settlementDeleteError"
+            class="mt-1 text-xs text-red-600 dark:text-red-400"
+          >
+            {{ settlementDeleteError }}
+          </p>
+          <p
+            v-if="deletingSettlement"
+            class="mt-1 text-sm text-gray-600 dark:text-gray-300"
+          >
+            Deleting retirement of
+            <strong>{{ formatExpenseAmount(deletingSettlement) }}</strong>
+            to <strong>{{ deletingSettlement.retired_to_label }}</strong> on
+            {{ formatDay(deletingSettlement.retired_on) }}.
+          </p>
+          <UFormField label="Reason for deleting" required class="mt-3">
+            <UTextarea
+              v-model="settlementDeleteReason"
+              class="w-full"
+              :rows="3"
+              placeholder="e.g. Moved to departmental return income"
+            />
+          </UFormField>
+          <div class="mt-3 flex justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showSettlementDeleteForm = false"
+            />
+            <UButton
+              color="error"
+              size="sm"
+              label="Delete retirement"
+              :loading="savingSettlementDelete"
+              @click="submitSettlementDelete()"
             />
           </div>
         </template>
