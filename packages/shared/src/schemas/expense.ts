@@ -94,19 +94,44 @@ export const expenseFormSchema = z
 export type ExpenseForm = z.infer<typeof expenseFormSchema>
 export type ExpenseFormInput = z.input<typeof expenseFormSchema>
 
-/** Editing an existing expense: move it to another group (category) and/or
- *  correct the person credited with the transaction. */
+/** Partial-edit helper: leave untouched when omitted, clear to NULL when the
+ *  client sends null or an empty string, otherwise store the trimmed text. */
+function editText(max = 255) {
+  return z
+    .union([z.string().trim().max(max), z.null()])
+    .optional()
+    .transform((value) => {
+      if (value === undefined) return undefined
+      return value === null || value === '' ? null : value
+    })
+}
+
+function editUuid() {
+  return z
+    .union([uuidSchema, z.literal(''), z.null()])
+    .optional()
+    .transform((value) => {
+      if (value === undefined) return undefined
+      return value === null || value === '' ? null : value
+    })
+}
+
+/** Editing an existing expense (Dec 2026): every operational column can be
+ *  corrected — group, label, amount, currency, funding source, allocation,
+ *  spent date, notes, transaction person and receipt. Audit columns
+ *  (event/branch/zone/recorded_by/created_at) stay write-once. */
 export const expenseEditSchema = z
   .object({
     category: z.string().trim().min(1).max(60).optional(),
-    category_other_label: optionalText(120),
-    transaction_by_name: z
-      .string()
-      .trim()
-      .max(160)
-      .nullable()
-      .optional()
-      .transform((value) => (value === '' ? null : value)),
+    category_other_label: editText(120),
+    amount: requiredMoneySchema.optional(),
+    currency: z.enum(EXPENSE_CURRENCIES).optional(),
+    funding_source: z.enum(EXPENSE_FUNDING_SOURCES).optional(),
+    allocation_id: editUuid(),
+    spent_on: dateSchema.optional(),
+    receipt: editUuid(),
+    notes: editText(4000),
+    transaction_by_name: editText(160),
   })
   .superRefine((form, ctx) => {
     if (form.category === undefined) {
@@ -127,7 +152,10 @@ export const expenseEditSchema = z
           message: 'Describe the expense when the category is Other',
         })
       }
-    } else if (form.category_other_label !== undefined) {
+    } else if (
+      form.category_other_label !== undefined &&
+      form.category_other_label !== null
+    ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['category_other_label'],

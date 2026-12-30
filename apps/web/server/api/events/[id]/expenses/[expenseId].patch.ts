@@ -1,23 +1,30 @@
 import { createError, defineEventHandler, readBody } from 'h3'
 import { expenseEditSchema } from '@afc/shared'
+import { collaboratorHasArea } from '../../../../utils/event-access'
 import {
+  can,
   findScopedItem,
   getPortalScope,
   listItems,
-  requireCan,
+  throwStoreUnavailable,
   throwValidation,
   updateItem,
 } from '../../../../utils/portal'
 
+function hasOwn(body: Record<string, unknown>, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(body, key)
+}
+
 /**
- * Edit one expense's group (category) and transaction person, or attach /
- * replace its receipt (AFC-1363). Amounts and date stay immutable; the route
- * never touches event/branch/zone/recorded_by audit columns.
+ * PATCH /api/events/:id/expenses/:expenseId — correct any operational field
+ * on an expense (Dec 2026): category, other label, amount, currency, funding
+ * source, allocation, spent date, notes, receipt and transaction person.
+ * Event/branch/zone/recorded_by/created_at stay write-once audit columns.
+ * Allocation draws are re-checked against the allocation's remaining balance
+ * excluding this expense's own old amount.
  */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
-  requireCan(scope, 'event_expenses', 'update')
-
   const eventId = getRouterParam(event, 'id')
   const expenseId = getRouterParam(event, 'expenseId')
   if (!eventId || !expenseId) {
@@ -27,42 +34,64 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  await findScopedItem(event, scope, 'events', eventId, { fields: ['id'] })
-  const expense = await findScopedItem<{ id: string; event: string | null }>(
-    event,
-    scope,
-    'event_expenses',
-    expenseId,
-    { fields: ['id', 'event'] },
-  )
-  if (String(expense.event ?? '') !== eventId) {
+  const collaboratorOk = await collaboratorHasArea(event, scope, eventId, 'budget')
+  if (
+    !can(scope, 'event_expenses', 'update') &&
+    !can(scope, 'event_expenses', 'create') &&
+    !can(scope, 'events', 'update') &&
+    !collaboratorOk
+  ) {
     throw createError({
-      statusCode: 404,
-      statusMessage: 'That expense is not on this event',
+      statusCode: 403,
+      statusMessage: 'Your role cannot edit expenses on this event',
+      data: { code: 'forbidden' },
     })
   }
 
   const body = ((await readBody(event)) ?? {}) as Record<string, unknown>
-  const patch: Record<string, unknown> = {}
+  const parsed = expenseEditSchema.safeParse(body)
+  if (!parsed.success) throwValidation(parsed.error)
 
-  if (Object.prototype.hasOwnProperty.call(body, 'receipt')) {
-    const receipt = body.receipt === null ? null : String(body.receipt ?? '').trim()
-    if (receipt !== null && !/^[0-9a-f-]{36}$/i.test(receipt)) {
+  try {
+    await findScopedItem<Record<string, unknown>>(event, scope, 'events', eventId, {
+      fields: ['id'],
+    })
+    const expense = await findScopedItem<Record<string, unknown>>(
+      event,
+      scope,
+      'event_expenses',
+      expenseId,
+      {
+        fields: [
+          'id',
+          'event',
+          'category',
+          'category_other_label',
+          'amount',
+          'currency',
+          'funding_source',
+          'allocation_id',
+          'spent_on',
+          'receipt',
+          'notes',
+          'transaction_by_name',
+        ],
+      },
+    )
+    if (String(expense.event ?? '') !== eventId) {
       throw createError({
-        statusCode: 400,
-        statusMessage: 'A valid receipt file id is required',
+        statusCode: 404,
+        statusMessage: 'That expense is not on this event',
       })
     }
-    patch.receipt = receipt
-  }
 
-  const editsGroup = Object.prototype.hasOwnProperty.call(body, 'category')
-  const editsLabel = Object.prototype.hasOwnProperty.call(body, 'category_other_label')
-  const editsActor = Object.prototype.hasOwnProperty.call(body, 'transaction_by_name')
-  if (editsGroup || editsLabel || editsActor) {
-    const parsed = expenseEditSchema.safeParse(body)
-    if (!parsed.success) throwValidation(parsed.error)
-    if (editsGroup) {
+    const patch: Record<string, unknown> = {}
+
+    if (hasOwn(body, 'receipt')) {
+      patch.receipt = parsed.data.receipt ?? null
+    }
+
+    if (hasOwn(body, 'category')) {
       const category = parsed.data.category
       if (!category) {
         throw createError({
@@ -109,25 +138,102 @@ export default defineEventHandler(async (event) => {
       patch.category_other_label =
         category === 'other' ? (parsed.data.category_other_label ?? null) : null
     }
-    if (editsActor) {
+
+    if (hasOwn(body, 'amount')) patch.amount = parsed.data.amount
+    if (hasOwn(body, 'currency')) patch.currency = parsed.data.currency
+    if (hasOwn(body, 'funding_source')) {
+      patch.funding_source = parsed.data.funding_source
+    }
+    if (hasOwn(body, 'spent_on')) patch.spent_on = parsed.data.spent_on
+    if (hasOwn(body, 'notes')) patch.notes = parsed.data.notes ?? null
+    if (hasOwn(body, 'transaction_by_name')) {
       patch.transaction_by_name = parsed.data.transaction_by_name ?? null
     }
-  }
 
-  if (Object.keys(patch).length === 0) {
-    throw createError({
-      statusCode: 400,
-      statusMessage: 'Nothing to update on this expense',
-      data: { code: 'validation_error' },
-    })
-  }
+    const editsAllocation = hasOwn(body, 'allocation_id')
+    const editsAmount = hasOwn(body, 'amount')
+    const targetAllocationId = editsAllocation
+      ? (parsed.data.allocation_id ?? null)
+      : ((expense.allocation_id as string | null | undefined) ?? null)
+    if (editsAllocation) patch.allocation_id = targetAllocationId
 
-  const updated = await updateItem<Record<string, unknown>>(
-    event,
-    scope,
-    'event_expenses',
-    expenseId,
-    patch,
-  )
-  return { data: { ...updated, id: String(updated.id) } }
+    if (targetAllocationId && (editsAllocation || editsAmount)) {
+      const allocations = await listItems<Record<string, unknown>>(
+        event,
+        scope,
+        'event_fund_allocations',
+        {
+          filter: {
+            _and: [{ id: { _eq: targetAllocationId } }, { event: { _eq: eventId } }],
+          },
+          fields: ['id', 'amount'],
+          limit: 1,
+        },
+      )
+      const allocation = allocations.data[0]
+      if (!allocation) {
+        throw createError({
+          statusCode: 400,
+          statusMessage: 'That fund allocation is not on record for this event',
+          data: {
+            code: 'unknown_allocation',
+            fields: { allocation_id: 'Pick a fund allocation for this event' },
+          },
+        })
+      }
+      const drawn = await listItems<Record<string, unknown>>(
+        event,
+        scope,
+        'event_expenses',
+        {
+          filter: { allocation_id: { _eq: targetAllocationId } },
+          fields: ['id', 'amount'],
+          limit: -1,
+        },
+      )
+      const alreadyDrawn = drawn.data.reduce((sum, row) => {
+        if (String(row.id) === expenseId) return sum
+        return sum + Number(row.amount ?? 0)
+      }, 0)
+      const remaining = Number(allocation.amount ?? 0) - alreadyDrawn
+      const nextAmount = editsAmount
+        ? Number(parsed.data.amount ?? 0)
+        : Number(expense.amount ?? 0)
+      if (nextAmount > remaining) {
+        throw createError({
+          statusCode: 422,
+          statusMessage: 'That spend is more than the allocation has left',
+          data: {
+            code: 'allocation_exceeded',
+            fields: {
+              amount:
+                remaining > 0
+                  ? `Only ${remaining.toFixed(2)} is left on this allocation`
+                  : 'This allocation is fully drawn — release more funds or record general spend',
+            },
+          },
+        })
+      }
+    }
+
+    if (Object.keys(patch).length === 0) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'Nothing to update on this expense',
+        data: { code: 'validation_error' },
+      })
+    }
+
+    const updated = await updateItem<Record<string, unknown>>(
+      event,
+      scope,
+      'event_expenses',
+      expenseId,
+      patch,
+    )
+    return { data: { ...updated, id: String(updated.id) } }
+  } catch (error) {
+    if ((error as { statusCode?: number })?.statusCode) throw error
+    throwStoreUnavailable(error, 'expense_store', '0044')
+  }
 })
