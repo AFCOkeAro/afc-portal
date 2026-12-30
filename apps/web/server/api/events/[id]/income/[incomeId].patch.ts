@@ -65,12 +65,19 @@ async function loadIncomeForEdit(
     scope,
     'event_income',
     incomeId,
-    { fields: ['id', 'event', ...EDITABLE_KEYS] },
+    { fields: ['id', 'event', 'voided_at', ...EDITABLE_KEYS] },
   )
   if (String(income.event ?? '') !== id) {
     throw createError({
       statusCode: 404,
       statusMessage: 'That income record is not on this event',
+    })
+  }
+  if (income.voided_at) {
+    throw createError({
+      statusCode: 409,
+      statusMessage: 'That income record has been voided',
+      data: { code: 'income_voided' },
     })
   }
   return income

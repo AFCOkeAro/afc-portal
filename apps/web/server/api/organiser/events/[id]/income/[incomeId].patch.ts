@@ -59,7 +59,7 @@ async function loadOrganiserIncome(
     {
       query: {
         filter: { _and: [{ id: { _eq: incomeId } }, { event: { _eq: id } }] },
-        fields: `id,event,${EDITABLE_KEYS.join(',')}`,
+        fields: `id,event,voided_at,${EDITABLE_KEYS.join(',')}`,
         limit: 1,
       },
     },
@@ -70,6 +70,13 @@ async function loadOrganiserIncome(
       statusCode: 404,
       statusMessage: 'That income record is not on this event',
       data: { code: 'not_found' },
+    })
+  }
+  if (existing.voided_at) {
+    throw createError({
+      statusCode: 409,
+      statusMessage: 'That income record has been voided',
+      data: { code: 'income_voided' },
     })
   }
   return existing

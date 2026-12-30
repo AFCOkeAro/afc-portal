@@ -56,7 +56,7 @@ export default defineEventHandler(async (event) => {
 
     const result = await listItems<EventIncomeRow>(event, scope, 'event_income', {
       filter: mergeFilters(
-        { event: { _eq: id } },
+        { event: { _eq: id }, voided_at: { _null: true } },
         scope.isArea
           ? undefined
           : scope.zoneIds.length > 0

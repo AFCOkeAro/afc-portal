@@ -945,6 +945,41 @@ const incomeEditForm = ref({
 })
 const incomeEditSaving = ref(false)
 const incomeEditError = ref('')
+const showIncomeVoidModal = ref(false)
+const voidingIncome = ref<OrgIncome | null>(null)
+const incomeVoidReason = ref('')
+const incomeVoidSaving = ref(false)
+const incomeVoidError = ref('')
+function openIncomeVoid(row: OrgIncome): void {
+  voidingIncome.value = row
+  incomeVoidReason.value = ''
+  incomeVoidError.value = ''
+  showIncomeVoidModal.value = true
+}
+async function saveIncomeVoid(): Promise<void> {
+  const row = voidingIncome.value
+  if (!row) return
+  incomeVoidError.value = ''
+  if (incomeVoidReason.value.trim() === '') {
+    incomeVoidError.value = 'Give a reason for voiding this income.'
+    return
+  }
+  incomeVoidSaving.value = true
+  try {
+    await api.remove(`/api/organiser/events/${id}/income/${row.id}`, {
+      body: { reason: incomeVoidReason.value.trim() },
+    })
+    showIncomeVoidModal.value = false
+    voidingIncome.value = null
+    incomeVoidReason.value = ''
+    await refresh()
+  } catch (cause) {
+    incomeVoidError.value =
+      cause instanceof Error ? cause.message : 'Could not void the income'
+  } finally {
+    incomeVoidSaving.value = false
+  }
+}
 function openIncomeEdit(row: OrgIncome): void {
   editingIncome.value = row
   incomeEditForm.value = {
@@ -1949,15 +1984,26 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
                         {{ formatMoney(row.amount, row.currency) }}
                       </td>
                       <td v-if="canWrite('budget')" class="px-2 py-1.5 text-right">
-                        <UButton
-                          size="xs"
-                          color="neutral"
-                          variant="ghost"
-                          icon="i-lucide-pencil"
-                          label="Edit"
-                          :aria-label="`Edit income from ${row.source}`"
-                          @click="openIncomeEdit(row)"
-                        />
+                        <div class="flex justify-end gap-1">
+                          <UButton
+                            size="xs"
+                            color="neutral"
+                            variant="ghost"
+                            icon="i-lucide-pencil"
+                            label="Edit"
+                            :aria-label="`Edit income from ${row.source}`"
+                            @click="openIncomeEdit(row)"
+                          />
+                          <UButton
+                            size="xs"
+                            color="error"
+                            variant="ghost"
+                            icon="i-lucide-trash-2"
+                            label="Void"
+                            :aria-label="`Void income from ${row.source}`"
+                            @click="openIncomeVoid(row)"
+                          />
+                        </div>
                       </td>
                     </tr>
                   </tbody>
@@ -2702,6 +2748,56 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
               label="Save income"
               :loading="incomeEditSaving"
               @click="saveIncomeEdit"
+            />
+          </div>
+        </template>
+      </UModal>
+
+      <!-- VOID INCOME MODAL -->
+      <UModal
+        v-model:open="showIncomeVoidModal"
+        title="Void income"
+        description="This removes the income from balances, lists and reports, but keeps an audit record of who voided it, when and why."
+        :dismissible="false"
+      >
+        <template #body>
+          <p v-if="voidingIncome" class="text-sm text-gray-600 dark:text-gray-300">
+            Voiding
+            <strong>{{ voidingIncome.source.replace(/_/g, ' ') }}</strong> —
+            {{ formatMoney(voidingIncome.amount, voidingIncome.currency) }} on
+            {{ formatDay(voidingIncome.received_on) }}.
+          </p>
+          <UFormField label="Reason for voiding" required class="mt-3">
+            <UTextarea
+              v-model="incomeVoidReason"
+              class="w-full"
+              :rows="3"
+              placeholder="e.g. Duplicate entry"
+            />
+          </UFormField>
+          <UAlert
+            v-if="incomeVoidError"
+            class="mt-3"
+            color="error"
+            variant="subtle"
+            title="Could not void income"
+            :description="incomeVoidError"
+          />
+        </template>
+        <template #footer>
+          <div class="flex w-full justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showIncomeVoidModal = false"
+            />
+            <UButton
+              color="error"
+              icon="i-lucide-trash-2"
+              label="Void income"
+              :loading="incomeVoidSaving"
+              @click="saveIncomeVoid"
             />
           </div>
         </template>
