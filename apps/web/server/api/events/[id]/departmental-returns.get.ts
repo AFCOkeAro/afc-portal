@@ -28,6 +28,7 @@ const RETURN_FIELDS = [
   'reference',
   'notes',
   'transaction_by_name',
+  'receipt',
   'recorded_by',
   'created_at',
 ]
@@ -61,6 +62,7 @@ function toReturnRow(row: Record<string, unknown>): DepartmentalReturnRow {
     reference: textOrNull(row.reference),
     notes: textOrNull(row.notes),
     transaction_by_name: textOrNull(row.transaction_by_name),
+    receipt: textOrNull(row.receipt),
     recorded_by: textOrNull(row.recorded_by),
     recorded_by_name: textOrNull(row.recorded_by_name),
     created_at: textOrNull(row.created_at) ?? undefined,

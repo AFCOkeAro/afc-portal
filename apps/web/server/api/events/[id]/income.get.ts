@@ -27,6 +27,7 @@ const INCOME_FIELDS = [
   'reference',
   'notes',
   'transaction_by_name',
+  'receipt',
   'recorded_by',
   'created_at',
 ]

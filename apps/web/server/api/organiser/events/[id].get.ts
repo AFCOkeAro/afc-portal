@@ -234,7 +234,7 @@ export default defineEventHandler(async (event) => {
           query: {
             filter: { _and: [{ event: { _eq: id } }, { voided_at: { _null: true } }] },
             fields:
-              'id,event,source,source_other_label,amount,currency,received_on,reference,notes,transaction_by_name,recorded_by,created_at',
+              'id,event,source,source_other_label,amount,currency,received_on,reference,notes,transaction_by_name,receipt,recorded_by,created_at',
             sort: '-received_on',
             limit: -1,
           },

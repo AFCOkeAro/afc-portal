@@ -470,6 +470,7 @@ export interface EventIncomeRow {
   reference?: string | null
   notes?: string | null
   transaction_by_name?: string | null
+  receipt?: string | null
   recorded_by: string | null
   recorded_by_name?: string | null
   created_at: string
@@ -489,6 +490,7 @@ export interface DepartmentalReturnRow {
   reference?: string | null
   notes?: string | null
   transaction_by_name?: string | null
+  receipt?: string | null
   recorded_by?: string | null
   recorded_by_name?: string | null
   created_at?: string

@@ -4420,6 +4420,36 @@ const deletingDepartmentalReturn = ref<DepartmentalReturnRow | null>(null)
 const departmentalReturnDeleteReason = ref('')
 const departmentalReturnDeleteError = ref('')
 const savingDepartmentalReturnDelete = ref(false)
+const departmentalReturnReceiptFile = ref<File | null>(null)
+const departmentalReturnReceiptName = ref('')
+function pickDepartmentalReturnReceipt(target: EventTarget | null): void {
+  const input = target as HTMLInputElement | null
+  const first = input?.files && input.files.length > 0 ? input.files[0] : null
+  if (first && first.size > 10 * 1024 * 1024) {
+    departmentalReturnError.value = 'That receipt is larger than 10 MB'
+    if (input) input.value = ''
+    return
+  }
+  departmentalReturnReceiptFile.value = first
+  departmentalReturnReceiptName.value = first?.name ?? ''
+}
+const departmentalReturnEditReceiptFile = ref<File | null>(null)
+const departmentalReturnEditReceiptName = ref('')
+function pickDepartmentalReturnEditReceipt(target: EventTarget | null): void {
+  const input = target as HTMLInputElement | null
+  const first = input?.files && input.files.length > 0 ? input.files[0] : null
+  if (first && first.size > 10 * 1024 * 1024) {
+    departmentalReturnEditError.value = 'That receipt is larger than 10 MB'
+    if (input) input.value = ''
+    return
+  }
+  departmentalReturnEditReceiptFile.value = first
+  departmentalReturnEditReceiptName.value = first?.name ?? ''
+}
+function clearDepartmentalReturnReceipt(): void {
+  departmentalReturnReceiptFile.value = null
+  departmentalReturnReceiptName.value = ''
+}
 const financePending = ref(false)
 const financeError = ref('')
 const incomeForm = ref({
@@ -4435,6 +4465,41 @@ const incomeForm = ref({
 const incomeFieldErrors = ref<Record<string, string>>({})
 const savingIncome = ref(false)
 const incomeError = ref('')
+const incomeReceiptFile = ref<File | null>(null)
+const incomeReceiptName = ref('')
+function pickIncomeReceipt(target: EventTarget | null): void {
+  const input = target as HTMLInputElement | null
+  const first = input?.files && input.files.length > 0 ? input.files[0] : null
+  if (first && first.size > 10 * 1024 * 1024) {
+    incomeError.value = 'That receipt is larger than 10 MB'
+    if (input) input.value = ''
+    return
+  }
+  incomeReceiptFile.value = first
+  incomeReceiptName.value = first?.name ?? ''
+}
+function clearIncomeReceipt(): void {
+  incomeReceiptFile.value = null
+  incomeReceiptName.value = ''
+}
+function openIncomeForm(): void {
+  clearIncomeReceipt()
+  incomeError.value = ''
+  showIncomeForm.value = true
+}
+const incomeEditReceiptFile = ref<File | null>(null)
+const incomeEditReceiptName = ref('')
+function pickIncomeEditReceipt(target: EventTarget | null): void {
+  const input = target as HTMLInputElement | null
+  const first = input?.files && input.files.length > 0 ? input.files[0] : null
+  if (first && first.size > 10 * 1024 * 1024) {
+    incomeEditError.value = 'That receipt is larger than 10 MB'
+    if (input) input.value = ''
+    return
+  }
+  incomeEditReceiptFile.value = first
+  incomeEditReceiptName.value = first?.name ?? ''
+}
 const showIncomeEditForm = ref(false)
 const editingIncomeId = ref('')
 const incomeEditForm = ref({
@@ -4682,6 +4747,23 @@ async function submitIncome(): Promise<void> {
   savingIncome.value = true
   const todayISO = new Date().toISOString().slice(0, 10)
   try {
+    let receipt: string | undefined
+    if (incomeReceiptFile.value) {
+      const uploadBody = new FormData()
+      uploadBody.append('file', incomeReceiptFile.value)
+      try {
+        const uploaded = await api.post<{ data: { id: string } }>(
+          `/api/events/${id}/expenses/upload`,
+          uploadBody,
+        )
+        receipt = uploaded.data.id
+      } catch (uploadError) {
+        incomeError.value =
+          (uploadError as { message?: string }).message ?? 'Could not upload that receipt'
+        incomeFieldErrors.value = { file: 'Could not upload that receipt' }
+        return
+      }
+    }
     await api.post(`/api/events/${id}/income`, {
       source: incomeForm.value.source,
       ...(incomeForm.value.source === 'other'
@@ -4695,8 +4777,11 @@ async function submitIncome(): Promise<void> {
       ...(incomeForm.value.transaction_by_name
         ? { transaction_by_name: incomeForm.value.transaction_by_name }
         : {}),
+      ...(receipt ? { receipt } : {}),
     })
     showIncomeForm.value = false
+    incomeReceiptFile.value = null
+    incomeReceiptName.value = ''
     incomeForm.value = {
       source: incomeForm.value.source,
       source_other_label: '',
@@ -4717,6 +4802,30 @@ async function submitIncome(): Promise<void> {
   }
 }
 
+async function replaceIncomeReceipt(
+  row: EventIncomeRow,
+  target: EventTarget | null,
+): Promise<void> {
+  const file = (target as HTMLInputElement | null)?.files?.[0]
+  if (!file) return
+  incomeError.value = ''
+  try {
+    const body = new FormData()
+    body.append('file', file)
+    const uploaded = await api.post<{ data: { id: string } }>(
+      `/api/events/${id}/expenses/upload`,
+      body,
+    )
+    await api.patch(`/api/events/${id}/income/${row.id}`, {
+      receipt: uploaded.data.id,
+    })
+    await loadFinances()
+  } catch (cause) {
+    incomeError.value =
+      (cause as { message?: string }).message ?? 'Could not attach that receipt'
+  }
+}
+
 function openIncomeEdit(row: EventIncomeRow): void {
   editingIncomeId.value = row.id
   incomeEditForm.value = {
@@ -4729,6 +4838,8 @@ function openIncomeEdit(row: EventIncomeRow): void {
     notes: row.notes ?? '',
     transaction_by_name: row.transaction_by_name || row.recorded_by_name || '',
   }
+  incomeEditReceiptFile.value = null
+  incomeEditReceiptName.value = ''
   incomeEditError.value = ''
   incomeEditFieldErrors.value = {}
   showIncomeEditForm.value = true
@@ -4747,6 +4858,22 @@ async function submitIncomeEdit(): Promise<void> {
   }
   savingIncomeEdit.value = true
   try {
+    let receipt: string | undefined
+    if (incomeEditReceiptFile.value) {
+      const uploadBody = new FormData()
+      uploadBody.append('file', incomeEditReceiptFile.value)
+      try {
+        const uploaded = await api.post<{ data: { id: string } }>(
+          `/api/events/${id}/expenses/upload`,
+          uploadBody,
+        )
+        receipt = uploaded.data.id
+      } catch (uploadError) {
+        incomeEditError.value =
+          (uploadError as { message?: string }).message ?? 'Could not upload that receipt'
+        return
+      }
+    }
     await api.patch(`/api/events/${id}/income/${editingIncomeId.value}`, {
       source: incomeEditForm.value.source,
       ...(incomeEditForm.value.source === 'other'
@@ -4758,9 +4885,12 @@ async function submitIncomeEdit(): Promise<void> {
       reference: incomeEditForm.value.reference.trim() || null,
       notes: incomeEditForm.value.notes.trim() || null,
       transaction_by_name: incomeEditForm.value.transaction_by_name.trim() || null,
+      ...(receipt ? { receipt } : {}),
     })
     showIncomeEditForm.value = false
     editingIncomeId.value = ''
+    incomeEditReceiptFile.value = null
+    incomeEditReceiptName.value = ''
     await loadFinances()
   } catch (cause) {
     const error = cause as { message?: string; fields?: Record<string, string> }
@@ -4868,6 +4998,7 @@ function openDepartmentalReturnForm(): void {
     notes: '',
     transaction_by_name: '',
   }
+  clearDepartmentalReturnReceipt()
   departmentalReturnError.value = ''
   departmentalReturnFieldErrors.value = {}
   showDepartmentalReturnForm.value = true
@@ -4891,8 +5022,29 @@ async function submitDepartmentalReturn(): Promise<void> {
   }
   savingDepartmentalReturn.value = true
   try {
-    await api.post(`/api/events/${id}/departmental-returns`, parsed.data)
+    let receipt: string | undefined
+    if (departmentalReturnReceiptFile.value) {
+      const uploadBody = new FormData()
+      uploadBody.append('file', departmentalReturnReceiptFile.value)
+      try {
+        const uploaded = await api.post<{ data: { id: string } }>(
+          `/api/events/${id}/expenses/upload`,
+          uploadBody,
+        )
+        receipt = uploaded.data.id
+      } catch (uploadError) {
+        departmentalReturnError.value =
+          (uploadError as { message?: string }).message ?? 'Could not upload that receipt'
+        departmentalReturnFieldErrors.value = { file: 'Could not upload that receipt' }
+        return
+      }
+    }
+    await api.post(`/api/events/${id}/departmental-returns`, {
+      ...parsed.data,
+      ...(receipt ? { receipt } : {}),
+    })
     showDepartmentalReturnForm.value = false
+    clearDepartmentalReturnReceipt()
     await loadFinances()
   } catch (cause) {
     const error = cause as { message?: string; fields?: Record<string, string> }
@@ -4901,6 +5053,30 @@ async function submitDepartmentalReturn(): Promise<void> {
     departmentalReturnFieldErrors.value = error.fields ?? {}
   } finally {
     savingDepartmentalReturn.value = false
+  }
+}
+
+async function replaceDepartmentalReturnReceipt(
+  row: DepartmentalReturnRow,
+  target: EventTarget | null,
+): Promise<void> {
+  const file = (target as HTMLInputElement | null)?.files?.[0]
+  if (!file) return
+  departmentalReturnError.value = ''
+  try {
+    const body = new FormData()
+    body.append('file', file)
+    const uploaded = await api.post<{ data: { id: string } }>(
+      `/api/events/${id}/expenses/upload`,
+      body,
+    )
+    await api.patch(`/api/events/${id}/departmental-returns/${row.id}`, {
+      receipt: uploaded.data.id,
+    })
+    await loadFinances()
+  } catch (cause) {
+    departmentalReturnError.value =
+      (cause as { message?: string }).message ?? 'Could not attach that receipt'
   }
 }
 
@@ -4916,6 +5092,8 @@ function openDepartmentalReturnEdit(row: DepartmentalReturnRow): void {
     notes: row.notes ?? '',
     transaction_by_name: row.transaction_by_name || row.recorded_by_name || '',
   }
+  departmentalReturnEditReceiptFile.value = null
+  departmentalReturnEditReceiptName.value = ''
   departmentalReturnEditError.value = ''
   departmentalReturnEditFieldErrors.value = {}
   showDepartmentalReturnEditForm.value = true
@@ -4939,12 +5117,30 @@ async function submitDepartmentalReturnEdit(): Promise<void> {
   }
   savingDepartmentalReturnEdit.value = true
   try {
+    let receipt: string | undefined
+    if (departmentalReturnEditReceiptFile.value) {
+      const uploadBody = new FormData()
+      uploadBody.append('file', departmentalReturnEditReceiptFile.value)
+      try {
+        const uploaded = await api.post<{ data: { id: string } }>(
+          `/api/events/${id}/expenses/upload`,
+          uploadBody,
+        )
+        receipt = uploaded.data.id
+      } catch (uploadError) {
+        departmentalReturnEditError.value =
+          (uploadError as { message?: string }).message ?? 'Could not upload that receipt'
+        return
+      }
+    }
     await api.patch(
       `/api/events/${id}/departmental-returns/${editingDepartmentalReturnId.value}`,
-      parsed.data,
+      { ...parsed.data, ...(receipt ? { receipt } : {}) },
     )
     showDepartmentalReturnEditForm.value = false
     editingDepartmentalReturnId.value = ''
+    departmentalReturnEditReceiptFile.value = null
+    departmentalReturnEditReceiptName.value = ''
     await loadFinances()
   } catch (cause) {
     const error = cause as { message?: string; fields?: Record<string, string> }
@@ -10766,7 +10962,7 @@ watch(
             size="sm"
             label="Record income"
             icon="i-lucide-hand-coins"
-            @click="showIncomeForm = true"
+            @click="openIncomeForm()"
           />
           <UButton
             size="sm"
@@ -10970,6 +11166,12 @@ watch(
                 {{ incomes.length }} {{ incomes.length === 1 ? 'record' : 'records' }}
               </span>
             </div>
+            <p
+              v-if="incomeError && !showIncomeForm && !showIncomeEditForm"
+              class="mt-2 text-xs text-red-600 dark:text-red-400"
+            >
+              {{ incomeError }}
+            </p>
             <p v-if="incomes.length === 0" class="mt-2 text-sm text-gray-500">
               No income recorded yet.
             </p>
@@ -10983,6 +11185,7 @@ watch(
                     <th class="px-2 py-2 font-medium">Source</th>
                     <th class="px-2 py-2 font-medium">By whom</th>
                     <th class="px-2 py-2 font-medium">Amount</th>
+                    <th class="px-2 py-2 font-medium">Receipt</th>
                     <th v-if="canRecordExpenses" class="px-2 py-2 font-medium">
                       <span class="sr-only">Actions</span>
                     </th>
@@ -11005,6 +11208,33 @@ watch(
                     </td>
                     <td class="px-2 py-2 tabular-nums">
                       {{ expenseAmountVisible ? formatExpenseAmount(row) : '—' }}
+                    </td>
+                    <td class="px-2 py-2">
+                      <div class="flex flex-col items-start gap-1">
+                        <UButton
+                          v-if="row.receipt"
+                          size="xs"
+                          color="neutral"
+                          variant="ghost"
+                          icon="i-lucide-receipt"
+                          label="View"
+                          :to="`/api/events/${id}/expenses/receipt?file=${row.receipt}`"
+                          target="_blank"
+                          rel="noopener"
+                        />
+                        <label
+                          v-if="canRecordExpenses"
+                          class="cursor-pointer text-xs text-primary hover:underline"
+                        >
+                          {{ row.receipt ? 'Replace receipt' : 'Attach receipt' }}
+                          <input
+                            type="file"
+                            accept=".pdf,.jpg,.jpeg,.png,.webp"
+                            class="hidden"
+                            @change="replaceIncomeReceipt(row, $event.target)"
+                          />
+                        </label>
+                      </div>
                     </td>
                     <td v-if="canRecordExpenses" class="px-2 py-2 text-right">
                       <div class="flex justify-end gap-1">
@@ -11134,6 +11364,16 @@ watch(
               />
             </div>
           </div>
+          <p
+            v-if="
+              departmentalReturnError &&
+              !showDepartmentalReturnForm &&
+              !showDepartmentalReturnEditForm
+            "
+            class="mt-2 text-xs text-red-600 dark:text-red-400"
+          >
+            {{ departmentalReturnError }}
+          </p>
           <p v-if="departmentalReturns.length === 0" class="mt-2 text-sm text-gray-500">
             No departmental returns recorded yet.
           </p>
@@ -11148,6 +11388,7 @@ watch(
                   <th class="px-2 py-2 font-medium">Category</th>
                   <th class="px-2 py-2 font-medium">By whom</th>
                   <th class="px-2 py-2 font-medium">Amount</th>
+                  <th class="px-2 py-2 font-medium">Receipt</th>
                   <th v-if="canRecordExpenses" class="px-2 py-2 font-medium">
                     <span class="sr-only">Actions</span>
                   </th>
@@ -11167,6 +11408,33 @@ watch(
                   </td>
                   <td class="px-2 py-2 tabular-nums">
                     {{ expenseAmountVisible ? formatExpenseAmount(row) : '—' }}
+                  </td>
+                  <td class="px-2 py-2">
+                    <div class="flex flex-col items-start gap-1">
+                      <UButton
+                        v-if="row.receipt"
+                        size="xs"
+                        color="neutral"
+                        variant="ghost"
+                        icon="i-lucide-receipt"
+                        label="View"
+                        :to="`/api/events/${id}/expenses/receipt?file=${row.receipt}`"
+                        target="_blank"
+                        rel="noopener"
+                      />
+                      <label
+                        v-if="canRecordExpenses"
+                        class="cursor-pointer text-xs text-primary hover:underline"
+                      >
+                        {{ row.receipt ? 'Replace receipt' : 'Attach receipt' }}
+                        <input
+                          type="file"
+                          accept=".pdf,.jpg,.jpeg,.png,.webp"
+                          class="hidden"
+                          @change="replaceDepartmentalReturnReceipt(row, $event.target)"
+                        />
+                      </label>
+                    </div>
                   </td>
                   <td v-if="canRecordExpenses" class="px-2 py-2 text-right">
                     <div class="flex justify-end gap-1">
@@ -11345,6 +11613,35 @@ watch(
               </UFormField>
               <UFormField label="Notes" :error="incomeFieldErrors.notes">
                 <UInput v-model="incomeForm.notes" class="w-full" />
+              </UFormField>
+              <UFormField
+                label="Receipt (optional)"
+                class="sm:col-span-3"
+                :error="incomeFieldErrors.receipt || incomeFieldErrors.file"
+              >
+                <input
+                  type="file"
+                  accept=".pdf,.jpg,.jpeg,.png,.webp"
+                  class="w-full text-sm text-gray-500 file:mr-3 file:rounded-lg file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-gray-700 dark:file:bg-gray-800 dark:file:text-gray-200"
+                  aria-label="Attach income receipt"
+                  @change="pickIncomeReceipt($event.target)"
+                />
+                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  PDF, JPG, PNG or WebP, up to 10 MB.
+                </p>
+                <p
+                  v-if="incomeReceiptName"
+                  class="mt-1 flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300"
+                >
+                  Attached: {{ incomeReceiptName }}
+                  <button
+                    type="button"
+                    class="text-red-600 hover:underline"
+                    @click="clearIncomeReceipt()"
+                  >
+                    Remove
+                  </button>
+                </p>
               </UFormField>
             </div>
             <div class="mt-2 flex justify-end">
@@ -12773,6 +13070,28 @@ watch(
             <UFormField label="Notes" :error="incomeEditFieldErrors.notes">
               <UInput v-model="incomeEditForm.notes" class="w-full" />
             </UFormField>
+            <UFormField
+              label="Replace receipt (optional)"
+              class="sm:col-span-3"
+              :error="incomeEditFieldErrors.receipt || incomeEditFieldErrors.file"
+            >
+              <input
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,.webp"
+                class="w-full text-sm text-gray-500 file:mr-3 file:rounded-lg file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-gray-700 dark:file:bg-gray-800 dark:file:text-gray-200"
+                aria-label="Replace income receipt"
+                @change="pickIncomeEditReceipt($event.target)"
+              />
+              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                PDF, JPG, PNG or WebP, up to 10 MB.
+              </p>
+              <p
+                v-if="incomeEditReceiptName"
+                class="mt-1 text-xs text-gray-600 dark:text-gray-300"
+              >
+                Attached: {{ incomeEditReceiptName }}
+              </p>
+            </UFormField>
           </div>
           <div class="mt-3 flex justify-end gap-2">
             <UButton
@@ -13071,6 +13390,38 @@ watch(
             >
               <UInput v-model="departmentalReturnForm.notes" class="w-full" />
             </UFormField>
+            <UFormField
+              label="Receipt (optional)"
+              class="sm:col-span-3"
+              :error="
+                departmentalReturnFieldErrors.receipt ||
+                departmentalReturnFieldErrors.file
+              "
+            >
+              <input
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,.webp"
+                class="w-full text-sm text-gray-500 file:mr-3 file:rounded-lg file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-gray-700 dark:file:bg-gray-800 dark:file:text-gray-200"
+                aria-label="Attach departmental return receipt"
+                @change="pickDepartmentalReturnReceipt($event.target)"
+              />
+              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                PDF, JPG, PNG or WebP, up to 10 MB.
+              </p>
+              <p
+                v-if="departmentalReturnReceiptName"
+                class="mt-1 flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300"
+              >
+                Attached: {{ departmentalReturnReceiptName }}
+                <button
+                  type="button"
+                  class="text-red-600 hover:underline"
+                  @click="clearDepartmentalReturnReceipt()"
+                >
+                  Remove
+                </button>
+              </p>
+            </UFormField>
           </div>
           <div class="mt-3 flex justify-end gap-2">
             <UButton
@@ -13177,6 +13528,31 @@ watch(
               :error="departmentalReturnEditFieldErrors.notes"
             >
               <UInput v-model="departmentalReturnEditForm.notes" class="w-full" />
+            </UFormField>
+            <UFormField
+              label="Replace receipt (optional)"
+              class="sm:col-span-3"
+              :error="
+                departmentalReturnEditFieldErrors.receipt ||
+                departmentalReturnEditFieldErrors.file
+              "
+            >
+              <input
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,.webp"
+                class="w-full text-sm text-gray-500 file:mr-3 file:rounded-lg file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-gray-700 dark:file:bg-gray-800 dark:file:text-gray-200"
+                aria-label="Replace departmental return receipt"
+                @change="pickDepartmentalReturnEditReceipt($event.target)"
+              />
+              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                PDF, JPG, PNG or WebP, up to 10 MB.
+              </p>
+              <p
+                v-if="departmentalReturnEditReceiptName"
+                class="mt-1 text-xs text-gray-600 dark:text-gray-300"
+              >
+                Attached: {{ departmentalReturnEditReceiptName }}
+              </p>
             </UFormField>
           </div>
           <div class="mt-3 flex justify-end gap-2">

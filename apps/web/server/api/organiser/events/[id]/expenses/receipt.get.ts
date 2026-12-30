@@ -8,11 +8,28 @@ import {
 import { directusBaseUrl } from '../../../../../utils/directus'
 import { throwStoreUnavailable } from '../../../../../utils/portal'
 
+async function hasOrganiserReceipt(
+  event: Parameters<typeof getOrganiserEventAccess>[0],
+  id: string,
+  file: string,
+): Promise<boolean> {
+  const filters = { event: { _eq: id }, receipt: { _eq: file } }
+  const [expenses, income] = await Promise.all([
+    organiserFetch<{ data: Array<{ id: string }> }>(event, '/items/event_expenses', {
+      query: { filter: filters, fields: 'id', limit: 1 },
+    }).catch(() => ({ data: [] })),
+    organiserFetch<{ data: Array<{ id: string }> }>(event, '/items/event_income', {
+      query: { filter: filters, fields: 'id', limit: 1 },
+    }).catch(() => ({ data: [] })),
+  ])
+  return expenses.data.length > 0 || income.data.length > 0
+}
+
 /**
  * GET /api/organiser/events/:id/expenses/receipt?file=<uuid> — stream a
- * receipt linked to an expense on this event for an organiser with budget
- * access (read-only budget included). Fails closed 404 unless the file is
- * actually attached to an expense on this event.
+ * receipt linked to an expense or income on this event for an organiser with
+ * budget access (read-only budget included). Fails closed 404 unless the file
+ * is actually attached on this event.
  */
 export default defineEventHandler(async (event) => {
   const id = String(getRouterParam(event, 'id') ?? '')
@@ -30,18 +47,8 @@ export default defineEventHandler(async (event) => {
   const access = await getOrganiserEventAccess(event, id)
   requireOrganiserArea(access.areas, 'budget')
 
-  const linked = await organiserFetch<{ data: Array<{ id: string }> }>(
-    event,
-    '/items/event_expenses',
-    {
-      query: {
-        filter: { event: { _eq: id }, receipt: { _eq: file } },
-        fields: 'id',
-        limit: 1,
-      },
-    },
-  ).catch(() => ({ data: [] }))
-  if (linked.data.length === 0) {
+  const linked = await hasOrganiserReceipt(event, id, file)
+  if (!linked) {
     throw createError({
       statusCode: 404,
       statusMessage: 'That receipt is not on this event',

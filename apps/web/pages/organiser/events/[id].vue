@@ -124,6 +124,7 @@ interface OrgIncome {
   reference?: string | null
   notes?: string | null
   transaction_by_name?: string | null
+  receipt?: string | null
   recorded_by_name?: string | null
 }
 interface OrgFinance {
@@ -784,6 +785,24 @@ const incomeForm = ref({
   notes: '',
   transaction_by_name: '',
 })
+const incomeReceiptFile = ref<File | null>(null)
+const incomeReceiptName = ref('')
+function pickIncomeReceipt(event: Event): void {
+  const input = event.target as HTMLInputElement
+  const picked = input.files?.[0] ?? null
+  if (!picked) return
+  if (picked.size > 10 * 1024 * 1024) {
+    incomeError.value = 'That file is larger than 10 MB.'
+    input.value = ''
+    return
+  }
+  incomeReceiptFile.value = picked
+  incomeReceiptName.value = picked.name
+}
+function clearIncomeReceipt(): void {
+  incomeReceiptFile.value = null
+  incomeReceiptName.value = ''
+}
 function openIncomeModal(): void {
   incomeForm.value = {
     source: 'parent_church',
@@ -795,6 +814,7 @@ function openIncomeModal(): void {
     notes: '',
     transaction_by_name: '',
   }
+  clearIncomeReceipt()
   incomeError.value = ''
   showIncomeModal.value = true
 }
@@ -806,6 +826,22 @@ async function saveIncome(): Promise<void> {
   }
   incomeSaving.value = true
   try {
+    let receipt: string | undefined
+    if (incomeReceiptFile.value) {
+      const uploadBody = new FormData()
+      uploadBody.append('file', incomeReceiptFile.value)
+      try {
+        const uploaded = await api.post<{ data: { id: string } }>(
+          `/api/organiser/events/${id}/expenses/upload`,
+          uploadBody,
+        )
+        receipt = uploaded.data.id
+      } catch (cause) {
+        incomeError.value =
+          cause instanceof Error ? cause.message : 'Could not upload that receipt'
+        return
+      }
+    }
     await api.post(`/api/organiser/events/${id}/income`, {
       source: incomeForm.value.source,
       ...(incomeForm.value.source === 'other'
@@ -817,8 +853,10 @@ async function saveIncome(): Promise<void> {
       reference: incomeForm.value.reference.trim() || undefined,
       notes: incomeForm.value.notes.trim() || undefined,
       transaction_by_name: incomeForm.value.transaction_by_name.trim() || undefined,
+      ...(receipt ? { receipt } : {}),
     })
     showIncomeModal.value = false
+    clearIncomeReceipt()
     await refresh()
   } catch (cause) {
     incomeError.value =
@@ -943,6 +981,20 @@ const incomeEditForm = ref({
   notes: '',
   transaction_by_name: '',
 })
+const incomeEditReceiptFile = ref<File | null>(null)
+const incomeEditReceiptName = ref('')
+function pickIncomeEditReceipt(event: Event): void {
+  const input = event.target as HTMLInputElement
+  const picked = input.files?.[0] ?? null
+  if (!picked) return
+  if (picked.size > 10 * 1024 * 1024) {
+    incomeEditError.value = 'That file is larger than 10 MB.'
+    input.value = ''
+    return
+  }
+  incomeEditReceiptFile.value = picked
+  incomeEditReceiptName.value = picked.name
+}
 const incomeEditSaving = ref(false)
 const incomeEditError = ref('')
 const showIncomeVoidModal = ref(false)
@@ -992,6 +1044,8 @@ function openIncomeEdit(row: OrgIncome): void {
     notes: row.notes ?? '',
     transaction_by_name: row.transaction_by_name || row.recorded_by_name || '',
   }
+  incomeEditReceiptFile.value = null
+  incomeEditReceiptName.value = ''
   incomeEditError.value = ''
   showIncomeEditModal.value = true
 }
@@ -1009,6 +1063,22 @@ async function saveIncomeEdit(): Promise<void> {
   }
   incomeEditSaving.value = true
   try {
+    let receipt: string | undefined
+    if (incomeEditReceiptFile.value) {
+      const uploadBody = new FormData()
+      uploadBody.append('file', incomeEditReceiptFile.value)
+      try {
+        const uploaded = await api.post<{ data: { id: string } }>(
+          `/api/organiser/events/${id}/expenses/upload`,
+          uploadBody,
+        )
+        receipt = uploaded.data.id
+      } catch (cause) {
+        incomeEditError.value =
+          cause instanceof Error ? cause.message : 'Could not upload that receipt'
+        return
+      }
+    }
     await api.patch(`/api/organiser/events/${id}/income/${row.id}`, {
       source: incomeEditForm.value.source,
       ...(incomeEditForm.value.source === 'other'
@@ -1020,15 +1090,44 @@ async function saveIncomeEdit(): Promise<void> {
       reference: incomeEditForm.value.reference.trim() || null,
       notes: incomeEditForm.value.notes.trim() || null,
       transaction_by_name: incomeEditForm.value.transaction_by_name.trim() || null,
+      ...(receipt ? { receipt } : {}),
     })
     showIncomeEditModal.value = false
     editingIncome.value = null
+    incomeEditReceiptFile.value = null
+    incomeEditReceiptName.value = ''
     await refresh()
   } catch (cause) {
     incomeEditError.value =
       cause instanceof Error ? cause.message : 'Could not update the income'
   } finally {
     incomeEditSaving.value = false
+  }
+}
+async function replaceIncomeReceipt(row: OrgIncome, event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  if (file.size > 10 * 1024 * 1024) {
+    incomeError.value = 'That file is larger than 10 MB.'
+    input.value = ''
+    return
+  }
+  incomeError.value = ''
+  try {
+    const body = new FormData()
+    body.append('file', file)
+    const uploaded = await api.post<{ data: { id: string } }>(
+      `/api/organiser/events/${id}/expenses/upload`,
+      body,
+    )
+    await api.patch(`/api/organiser/events/${id}/income/${row.id}`, {
+      receipt: uploaded.data.id,
+    })
+    await refresh()
+  } catch (cause) {
+    incomeError.value =
+      cause instanceof Error ? cause.message : 'Could not attach that receipt'
   }
 }
 
@@ -1955,13 +2054,20 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
               <p v-if="finance.income.length === 0" class="py-3 text-sm text-gray-500">
                 No income recorded yet.
               </p>
-              <div v-else class="overflow-x-auto">
+              <p
+                v-if="incomeError && !showIncomeModal && !showIncomeEditModal"
+                class="pb-2 text-xs text-red-600 dark:text-red-400"
+              >
+                {{ incomeError }}
+              </p>
+              <div v-if="finance.income.length > 0" class="overflow-x-auto">
                 <table class="min-w-full text-left text-sm">
                   <thead>
                     <tr class="text-xs uppercase tracking-wide text-gray-500">
                       <th class="px-2 py-1 font-medium">Date</th>
                       <th class="px-2 py-1 font-medium">Source</th>
                       <th class="px-2 py-1 font-medium">Transaction by</th>
+                      <th class="px-2 py-1 font-medium">Receipt</th>
                       <th class="px-2 py-1 text-right font-medium">Amount</th>
                       <th v-if="canWrite('budget')" class="px-2 py-1 font-medium">
                         <span class="sr-only">Edit</span>
@@ -1979,6 +2085,33 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
                       </td>
                       <td class="px-2 py-1.5 text-xs">
                         {{ row.transaction_by_name || row.recorded_by_name || '—' }}
+                      </td>
+                      <td class="px-2 py-1.5">
+                        <div class="flex flex-col items-start gap-1">
+                          <UButton
+                            v-if="row.receipt"
+                            size="xs"
+                            color="neutral"
+                            variant="ghost"
+                            icon="i-lucide-receipt"
+                            label="View"
+                            :to="`/api/organiser/events/${id}/expenses/receipt?file=${row.receipt}`"
+                            target="_blank"
+                            rel="noopener"
+                          />
+                          <label
+                            v-if="canWrite('budget')"
+                            class="cursor-pointer text-xs text-primary hover:underline"
+                          >
+                            {{ row.receipt ? 'Replace receipt' : 'Attach receipt' }}
+                            <input
+                              type="file"
+                              accept=".pdf,.jpg,.jpeg,.png,.webp"
+                              class="hidden"
+                              @change="replaceIncomeReceipt(row, $event)"
+                            />
+                          </label>
+                        </div>
                       </td>
                       <td class="px-2 py-1.5 text-right tabular-nums">
                         {{ formatMoney(row.amount, row.currency) }}
@@ -2656,6 +2789,31 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
             <UFormField label="Notes" class="sm:col-span-2">
               <UInput v-model="incomeForm.notes" class="w-full" />
             </UFormField>
+            <UFormField label="Receipt (optional)" class="sm:col-span-2">
+              <input
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,.webp"
+                class="w-full text-sm text-gray-500 file:mr-3 file:rounded-lg file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-gray-700 dark:file:bg-gray-800 dark:file:text-gray-200"
+                aria-label="Attach income receipt"
+                @change="pickIncomeReceipt"
+              />
+              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                PDF, JPG, PNG or WebP, up to 10 MB.
+              </p>
+              <p
+                v-if="incomeReceiptName"
+                class="mt-1 flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300"
+              >
+                Attached: {{ incomeReceiptName }}
+                <button
+                  type="button"
+                  class="text-red-600 hover:underline"
+                  @click="clearIncomeReceipt"
+                >
+                  Remove
+                </button>
+              </p>
+            </UFormField>
           </div>
           <UAlert
             v-if="incomeError"
@@ -2729,6 +2887,24 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
             </UFormField>
             <UFormField label="Notes" class="sm:col-span-2">
               <UInput v-model="incomeEditForm.notes" class="w-full" />
+            </UFormField>
+            <UFormField label="Replace receipt (optional)" class="sm:col-span-2">
+              <input
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,.webp"
+                class="w-full text-sm text-gray-500 file:mr-3 file:rounded-lg file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-gray-700 dark:file:bg-gray-800 dark:file:text-gray-200"
+                aria-label="Replace income receipt"
+                @change="pickIncomeEditReceipt"
+              />
+              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                PDF, JPG, PNG or WebP, up to 10 MB.
+              </p>
+              <p
+                v-if="incomeEditReceiptName"
+                class="mt-1 text-xs text-gray-600 dark:text-gray-300"
+              >
+                Attached: {{ incomeEditReceiptName }}
+              </p>
             </UFormField>
           </div>
           <UAlert
