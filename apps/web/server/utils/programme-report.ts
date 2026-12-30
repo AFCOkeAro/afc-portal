@@ -121,6 +121,37 @@ function asNumber(value: unknown): number {
   return Number.isFinite(n) ? n : 0
 }
 
+const RELATION_QUERY_CHUNK = 80
+
+async function listByInFilter<T>(
+  event: H3Event,
+  scope: PortalScope,
+  collection: string,
+  options: { field: string; ids: string[]; fields: string[]; soft?: boolean },
+): Promise<T[]> {
+  const unique = [...new Set(options.ids.filter(Boolean))]
+  const chunks = Array.from(
+    { length: Math.ceil(unique.length / RELATION_QUERY_CHUNK) },
+    (_, index) =>
+      unique.slice(index * RELATION_QUERY_CHUNK, (index + 1) * RELATION_QUERY_CHUNK),
+  ).filter((chunk) => chunk.length > 0)
+  const results = await Promise.all(
+    chunks.map(async (chunk) => {
+      try {
+        return await listItems<T>(event, scope, collection, {
+          filter: { [options.field]: { _in: chunk } },
+          fields: options.fields,
+          limit: -1,
+        })
+      } catch (error) {
+        if (!options.soft) throw error
+        return { data: [] as T[] }
+      }
+    }),
+  )
+  return results.flatMap((result) => result.data)
+}
+
 export async function buildProgrammeReport(
   event: H3Event,
   rawQuery: Record<string, unknown> = {},
@@ -253,12 +284,13 @@ export async function buildProgrammeReport(
     }
   >()
   if (ids.length > 0) {
-    const sessions = await listItems<Record<string, unknown>>(
+    const sessions = await listByInFilter<Record<string, unknown>>(
       event,
       scope,
       'attendance_sessions',
       {
-        filter: { sheet_id: { _in: ids } },
+        field: 'sheet_id',
+        ids,
         fields: [
           'id',
           'sheet_id',
@@ -268,11 +300,10 @@ export async function buildProgrammeReport(
           'headcount_women',
           'headcount_children',
         ],
-        limit: -1,
       },
     )
     const sessionToSheet = new Map<string, string>()
-    for (const session of sessions.data) {
+    for (const session of sessions) {
       const sheetId = session.sheet_id ? String(session.sheet_id) : ''
       if (!sheetId) continue
       const list = sessionsBySheet.get(sheetId) ?? []
@@ -304,17 +335,18 @@ export async function buildProgrammeReport(
     }
     const sessionIds = [...sessionToSheet.keys()]
     if (sessionIds.length > 0) {
-      const counts = await listItems<Record<string, unknown>>(
+      const counts = await listByInFilter<Record<string, unknown>>(
         event,
         scope,
         'attendance_counts',
         {
-          filter: { session: { _in: sessionIds } },
+          field: 'session',
+          ids: sessionIds,
           fields: ['session', 'category', 'sex', 'count'],
-          limit: -1,
+          soft: true,
         },
-      ).catch(() => ({ data: [] as Array<Record<string, unknown>> }))
-      for (const count of counts.data) {
+      )
+      for (const count of counts) {
         const sheetId = sessionToSheet.get(String(count.session))
         if (!sheetId) continue
         const current = countsBySheet.get(sheetId) ?? {
@@ -360,43 +392,27 @@ export async function buildProgrammeReport(
         ),
     ),
   ]
-  const [peopleRes, householdsRes] = await Promise.all([
-    linkedPersonIds.length > 0
-      ? listItems<{
-          id: string
-          first_name?: string | null
-          last_name?: string | null
-          preferred_name?: string | null
-        }>(event, scope, 'people', {
-          filter: { id: { _in: linkedPersonIds } },
-          fields: ['id', 'first_name', 'last_name', 'preferred_name'],
-          limit: -1,
-        }).catch(() => ({
-          data: [] as Array<{
-            id: string
-            first_name?: string | null
-            last_name?: string | null
-            preferred_name?: string | null
-          }>,
-        }))
-      : {
-          data: [] as Array<{
-            id: string
-            first_name?: string | null
-            last_name?: string | null
-            preferred_name?: string | null
-          }>,
-        },
-    linkedHouseholdIds.length > 0
-      ? listItems<{ id: string; name?: string | null }>(event, scope, 'households', {
-          filter: { id: { _in: linkedHouseholdIds } },
-          fields: ['id', 'name'],
-          limit: -1,
-        }).catch(() => ({ data: [] as Array<{ id: string; name?: string | null }> }))
-      : { data: [] as Array<{ id: string; name?: string | null }> },
+  const [peopleRows, householdRows] = await Promise.all([
+    listByInFilter<{
+      id: string
+      first_name?: string | null
+      last_name?: string | null
+      preferred_name?: string | null
+    }>(event, scope, 'people', {
+      field: 'id',
+      ids: linkedPersonIds,
+      fields: ['id', 'first_name', 'last_name', 'preferred_name'],
+      soft: true,
+    }),
+    listByInFilter<{ id: string; name?: string | null }>(event, scope, 'households', {
+      field: 'id',
+      ids: linkedHouseholdIds,
+      fields: ['id', 'name'],
+      soft: true,
+    }),
   ])
   const personNames = new Map(
-    peopleRes.data.map((person) => [
+    peopleRows.map((person) => [
       String(person.id),
       String(person.preferred_name ?? '').trim() ||
         `${String(person.first_name ?? '').trim()} ${String(person.last_name ?? '').trim()}`.trim() ||
@@ -404,7 +420,7 @@ export async function buildProgrammeReport(
     ]),
   )
   const householdNames = new Map(
-    householdsRes.data.map((household) => [
+    householdRows.map((household) => [
       String(household.id),
       String(household.name ?? '').trim() || 'Household',
     ]),
