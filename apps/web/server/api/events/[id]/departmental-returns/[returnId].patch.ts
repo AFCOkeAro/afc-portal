@@ -22,6 +22,7 @@ const EDITABLE_KEYS = [
   'reference',
   'notes',
   'transaction_by_name',
+  'receipt',
 ] as const
 const BLANK_FIELDS = ['reference', 'notes', 'transaction_by_name']
 type FinanceEvent = Parameters<typeof requireFinanceEditor>[0]
@@ -36,6 +37,7 @@ function updatePayload(form: Record<string, unknown>): Record<string, unknown> {
     reference: form.reference ?? null,
     notes: form.notes ?? null,
     transaction_by_name: form.transaction_by_name ?? null,
+    receipt: form.receipt ?? null,
     updated_at: new Date().toISOString(),
   }
 }

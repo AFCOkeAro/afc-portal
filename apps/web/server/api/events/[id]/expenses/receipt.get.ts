@@ -6,19 +6,47 @@ import {
   listItems,
   requireCan,
   throwStoreUnavailable,
+  type PortalScope,
 } from '../../../../utils/portal'
 import { directusBaseUrl } from '../../../../utils/directus'
 
+async function hasLinkedReceipt(
+  event: Parameters<typeof getPortalScope>[0],
+  scope: PortalScope,
+  id: string,
+  file: string,
+): Promise<boolean> {
+  const filters = { event: { _eq: id }, receipt: { _eq: file } }
+  const [expenses, income, returns] = await Promise.all([
+    listItems<{ id: string }>(event, scope, 'event_expenses', {
+      filter: filters,
+      fields: ['id'],
+      limit: 1,
+    }),
+    listItems<{ id: string }>(event, scope, 'event_income', {
+      filter: filters,
+      fields: ['id'],
+      limit: 1,
+    }),
+    listItems<{ id: string }>(event, scope, 'event_departmental_returns', {
+      filter: filters,
+      fields: ['id'],
+      limit: 1,
+    }),
+  ])
+  return expenses.data.length > 0 || income.data.length > 0 || returns.data.length > 0
+}
+
 /**
- * GET /api/events/:id/expenses/receipt?file=<uuid> — stream a linked
- * expense receipt (AFC-824). The browser holds no Directus token, so a
- * direct /assets link would 401; this proxy authorises first, then streams
- * with the server token.
+ * GET /api/events/:id/expenses/receipt?file=<uuid> — stream a linked finance
+ * receipt (expense, income or departmental return). The browser holds no
+ * Directus token, so a direct /assets link would 401; this proxy authorises
+ * first, then streams with the server token.
  *
  * Guards: `event_expenses` read, the event in the caller's scope, AND the
- * file linked from an expense on this exact event (fail-closed 404
- * otherwise — an unlinked file id, even a valid one, never streams).
- * Content comes from Directus with its stored type; served inline.
+ * file linked from a record on this exact event (fail-closed 404 otherwise —
+ * an unlinked file id, even a valid one, never streams). Content comes from
+ * Directus with its stored type; served inline.
  */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
@@ -40,13 +68,8 @@ export default defineEventHandler(async (event) => {
       fields: ['id', 'branch'],
       scope: eventScopeFilter(scope),
     })
-
-    const linked = await listItems<{ id: string }>(event, scope, 'event_expenses', {
-      filter: { event: { _eq: id }, receipt: { _eq: file } },
-      fields: ['id'],
-      limit: 1,
-    })
-    if (linked.data.length === 0) {
+    const linked = await hasLinkedReceipt(event, scope, id, file)
+    if (!linked) {
       throw createError({
         statusCode: 404,
         statusMessage: 'That receipt is not on this event',

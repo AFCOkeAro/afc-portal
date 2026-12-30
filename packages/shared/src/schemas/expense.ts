@@ -246,6 +246,7 @@ export const incomeFormSchema = z
     reference: optionalText(120),
     notes: optionalNote(),
     transaction_by_name: optionalText(160),
+    receipt: editUuid(),
   })
   .superRefine((form, ctx) => {
     if (form.source === 'other') {
@@ -285,6 +286,7 @@ export function toIncomePayload(
     reference: form.reference ?? null,
     notes: form.notes ?? null,
     transaction_by_name: scope.transactionByName ?? form.transaction_by_name ?? null,
+    receipt: form.receipt ?? null,
     branch: scope.branch,
     zone: scope.zone,
     recorded_by: scope.recordedBy,
@@ -377,6 +379,7 @@ export const departmentalReturnFormSchema = z.object({
   reference: optionalText(120),
   notes: optionalNote(),
   transaction_by_name: optionalText(160),
+  receipt: editUuid(),
 })
 
 export type DepartmentalReturnForm = z.infer<typeof departmentalReturnFormSchema>
@@ -401,6 +404,7 @@ export function toDepartmentalReturnPayload(
     reference: form.reference ?? null,
     notes: form.notes ?? null,
     transaction_by_name: scope.transactionByName ?? form.transaction_by_name ?? null,
+    receipt: form.receipt ?? null,
     branch: scope.branch,
     zone: scope.zone,
     recorded_by: scope.recordedBy,
