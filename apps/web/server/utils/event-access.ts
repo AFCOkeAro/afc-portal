@@ -1,6 +1,6 @@
 import type { H3Event } from 'h3'
 import { directusFetch } from './directus'
-import { can, type PortalScope } from './portal'
+import { can, listItems, type PortalScope } from './portal'
 
 /**
  * Event collaborators (AFC-880): per-event delegation with per-area grants.
@@ -17,6 +17,88 @@ import { can, type PortalScope } from './portal'
  * the register all mean "not a collaborator" and the route falls back to
  * its role gate (which then refuses with its own 403).
  */
+/** Same write gate as recording event finance: finance update/create,
+ *  programme owner (events update) or a writable budget collaborator. */
+export async function requireFinanceEditor(
+  event: H3Event,
+  scope: PortalScope,
+  eventId: string,
+  message: string,
+): Promise<void> {
+  const grants = [
+    can(scope, 'event_expenses', 'update'),
+    can(scope, 'event_expenses', 'create'),
+    can(scope, 'events', 'update'),
+  ]
+  const collaboratorOk = await collaboratorHasArea(event, scope, eventId, 'budget')
+  if (grants.some(Boolean) || collaboratorOk) return
+  throw createError({
+    statusCode: 403,
+    statusMessage: message,
+    data: { code: 'forbidden' },
+  })
+}
+
+export async function requireBudgetEditor(
+  event: H3Event,
+  scope: PortalScope,
+  eventId: string,
+  message: string,
+): Promise<void> {
+  const grants = [
+    can(scope, 'events', 'update'),
+    can(scope, 'event_budgets', 'create'),
+    can(scope, 'event_budgets', 'update'),
+  ]
+  const collaboratorOk = await collaboratorHasArea(event, scope, eventId, 'budget')
+  if (grants.some(Boolean) || collaboratorOk) return
+  throw createError({
+    statusCode: 403,
+    statusMessage: message,
+    data: { code: 'forbidden' },
+  })
+}
+
+export async function requireActiveCategory(
+  event: H3Event,
+  scope: PortalScope,
+  category: string,
+  field: string,
+  collection = 'expense_categories',
+): Promise<void> {
+  const kinds = await listItems<{ key: string; active: boolean }>(
+    event,
+    scope,
+    collection,
+    {
+      filter: { key: { _eq: category } },
+      fields: ['key', 'active'],
+      limit: 1,
+    },
+  )
+  const kind = kinds.data[0]
+  if (!kind) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'That category is not on record',
+      data: {
+        code: 'unknown_category',
+        fields: { [field]: 'Pick a listed category' },
+      },
+    })
+  }
+  if (!kind.active) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'That category is retired',
+      data: {
+        code: 'category_inactive',
+        fields: { [field]: 'Pick an active category' },
+      },
+    })
+  }
+}
+
 export const COLLABORATOR_AREAS = [
   'details',
   'schedule',

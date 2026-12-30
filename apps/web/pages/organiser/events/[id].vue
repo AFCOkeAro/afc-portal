@@ -107,6 +107,7 @@ interface OrgExpense {
   category_other_label?: string | null
   amount?: string | number | null
   currency: string
+  funding_source?: string | null
   spent_on: string
   receipt?: string | null
   notes?: string | null
@@ -663,6 +664,13 @@ const sourceOptions = EXPENSE_FUNDING_SOURCES.map((value: string) => ({
     value,
   value,
 }))
+function expenseFundingLabel(row: OrgExpense): string {
+  const key = String(row.funding_source ?? 'parent_church')
+  return (
+    EXPENSE_FUNDING_SOURCE_LABELS[key as keyof typeof EXPENSE_FUNDING_SOURCE_LABELS] ??
+    key.replace(/_/g, ' ')
+  )
+}
 const currencyOptions = [
   { label: 'NGN', value: 'NGN' },
   { label: 'USD', value: 'USD' },
@@ -679,6 +687,7 @@ const expenseForm = ref({
   category_other_label: '',
   amount: '',
   currency: 'NGN',
+  funding_source: 'parent_church',
   spent_on: todayIso(),
   notes: '',
   transaction_by_name: '',
@@ -705,6 +714,7 @@ function openExpenseModal(): void {
     category_other_label: '',
     amount: '',
     currency: 'NGN',
+    funding_source: 'parent_church',
     spent_on: todayIso(),
     notes: '',
     transaction_by_name: '',
@@ -744,6 +754,7 @@ async function saveExpense(): Promise<void> {
         : {}),
       amount: expenseForm.value.amount,
       currency: expenseForm.value.currency,
+      funding_source: expenseForm.value.funding_source,
       spent_on: expenseForm.value.spent_on,
       ...(receipt ? { receipt } : {}),
       notes: expenseForm.value.notes.trim() || undefined,
@@ -822,17 +833,43 @@ const editingExpense = ref<OrgExpense | null>(null)
 const expenseEditForm = ref({
   category: '',
   category_other_label: '',
+  amount: '',
+  currency: 'NGN',
+  funding_source: 'parent_church',
+  spent_on: '',
+  notes: '',
   transaction_by_name: '',
 })
+const expenseEditReceiptFile = ref<File | null>(null)
+const expenseEditReceiptName = ref('')
 const expenseEditSaving = ref(false)
 const expenseEditError = ref('')
+function pickExpenseEditReceipt(event: Event): void {
+  const input = event.target as HTMLInputElement
+  const picked = input.files?.[0] ?? null
+  if (!picked) return
+  if (picked.size > 10 * 1024 * 1024) {
+    expenseEditError.value = 'That file is larger than 10 MB.'
+    input.value = ''
+    return
+  }
+  expenseEditReceiptFile.value = picked
+  expenseEditReceiptName.value = picked.name
+}
 function openExpenseEdit(row: OrgExpense): void {
   editingExpense.value = row
   expenseEditForm.value = {
     category: row.category,
     category_other_label: row.category_other_label ?? '',
+    amount: row.amount === null || row.amount === undefined ? '' : String(row.amount),
+    currency: row.currency || 'NGN',
+    funding_source: row.funding_source || 'parent_church',
+    spent_on: row.spent_on ? String(row.spent_on).slice(0, 10) : todayIso(),
+    notes: row.notes ?? '',
     transaction_by_name: row.transaction_by_name || row.recorded_by_name || '',
   }
+  expenseEditReceiptFile.value = null
+  expenseEditReceiptName.value = ''
   expenseEditError.value = ''
   showExpenseEditModal.value = true
 }
@@ -842,29 +879,196 @@ async function saveExpenseEdit(): Promise<void> {
   expenseEditError.value = ''
   if (
     expenseEditForm.value.category === '' ||
+    expenseEditForm.value.amount === '' ||
     (expenseEditForm.value.category === 'other' &&
       expenseEditForm.value.category_other_label.trim() === '')
   ) {
-    expenseEditError.value = 'Choose an expense group and describe it when Other.'
+    expenseEditError.value =
+      'Choose an expense group, enter an amount and describe it when Other.'
     return
   }
   expenseEditSaving.value = true
   try {
+    let receipt: string | undefined
+    if (expenseEditReceiptFile.value) {
+      const uploadBody = new FormData()
+      uploadBody.append('file', expenseEditReceiptFile.value)
+      try {
+        const uploaded = await api.post<{ data: { id: string } }>(
+          `/api/organiser/events/${id}/expenses/upload`,
+          uploadBody,
+        )
+        receipt = uploaded.data.id
+      } catch (cause) {
+        expenseEditError.value =
+          cause instanceof Error ? cause.message : 'Could not upload that receipt'
+        return
+      }
+    }
     await api.patch(`/api/organiser/events/${id}/expenses/${row.id}`, {
       category: expenseEditForm.value.category,
       ...(expenseEditForm.value.category === 'other'
         ? { category_other_label: expenseEditForm.value.category_other_label.trim() }
         : {}),
+      amount: expenseEditForm.value.amount,
+      currency: expenseEditForm.value.currency,
+      funding_source: expenseEditForm.value.funding_source,
+      spent_on: expenseEditForm.value.spent_on,
+      notes: expenseEditForm.value.notes.trim() || null,
       transaction_by_name: expenseEditForm.value.transaction_by_name.trim() || null,
+      ...(receipt ? { receipt } : {}),
     })
     showExpenseEditModal.value = false
     editingExpense.value = null
+    expenseEditReceiptFile.value = null
+    expenseEditReceiptName.value = ''
     await refresh()
   } catch (cause) {
     expenseEditError.value =
       cause instanceof Error ? cause.message : 'Could not update the expense'
   } finally {
     expenseEditSaving.value = false
+  }
+}
+
+const showIncomeEditModal = ref(false)
+const editingIncome = ref<OrgIncome | null>(null)
+const incomeEditForm = ref({
+  source: 'parent_church',
+  source_other_label: '',
+  amount: '',
+  currency: 'NGN',
+  received_on: '',
+  reference: '',
+  notes: '',
+  transaction_by_name: '',
+})
+const incomeEditSaving = ref(false)
+const incomeEditError = ref('')
+function openIncomeEdit(row: OrgIncome): void {
+  editingIncome.value = row
+  incomeEditForm.value = {
+    source: row.source,
+    source_other_label: row.source_other_label ?? '',
+    amount: row.amount === null || row.amount === undefined ? '' : String(row.amount),
+    currency: row.currency || 'NGN',
+    received_on: row.received_on ? String(row.received_on).slice(0, 10) : todayIso(),
+    reference: row.reference ?? '',
+    notes: row.notes ?? '',
+    transaction_by_name: row.transaction_by_name || row.recorded_by_name || '',
+  }
+  incomeEditError.value = ''
+  showIncomeEditModal.value = true
+}
+async function saveIncomeEdit(): Promise<void> {
+  const row = editingIncome.value
+  if (!row) return
+  incomeEditError.value = ''
+  if (
+    incomeEditForm.value.amount === '' ||
+    (incomeEditForm.value.source === 'other' &&
+      incomeEditForm.value.source_other_label.trim() === '')
+  ) {
+    incomeEditError.value = 'Enter the amount and describe Other when selected.'
+    return
+  }
+  incomeEditSaving.value = true
+  try {
+    await api.patch(`/api/organiser/events/${id}/income/${row.id}`, {
+      source: incomeEditForm.value.source,
+      ...(incomeEditForm.value.source === 'other'
+        ? { source_other_label: incomeEditForm.value.source_other_label.trim() }
+        : {}),
+      amount: incomeEditForm.value.amount,
+      currency: incomeEditForm.value.currency,
+      received_on: incomeEditForm.value.received_on,
+      reference: incomeEditForm.value.reference.trim() || null,
+      notes: incomeEditForm.value.notes.trim() || null,
+      transaction_by_name: incomeEditForm.value.transaction_by_name.trim() || null,
+    })
+    showIncomeEditModal.value = false
+    editingIncome.value = null
+    await refresh()
+  } catch (cause) {
+    incomeEditError.value =
+      cause instanceof Error ? cause.message : 'Could not update the income'
+  } finally {
+    incomeEditSaving.value = false
+  }
+}
+
+const showBudgetModal = ref(false)
+const editingBudget = ref<OrgBudget | null>(null)
+const budgetForm = ref({ category_key: '', amount: '', notes: '' })
+const budgetSaving = ref(false)
+const budgetError = ref('')
+const budgetDeleting = ref<string | null>(null)
+function seedBudgetCategory(): string {
+  const options = finance.value?.categories ?? []
+  return options[0]?.key ?? ''
+}
+function openBudgetModal(): void {
+  editingBudget.value = null
+  budgetForm.value = {
+    category_key: seedBudgetCategory(),
+    amount: '',
+    notes: '',
+  }
+  budgetError.value = ''
+  showBudgetModal.value = true
+}
+function openBudgetEdit(row: OrgBudget): void {
+  editingBudget.value = row
+  budgetForm.value = {
+    category_key: row.category_key,
+    amount: row.amount === null || row.amount === undefined ? '' : String(row.amount),
+    notes: row.notes ?? '',
+  }
+  budgetError.value = ''
+  showBudgetModal.value = true
+}
+async function saveBudget(): Promise<void> {
+  budgetError.value = ''
+  if (budgetForm.value.category_key === '' || budgetForm.value.amount === '') {
+    budgetError.value = 'Choose a category and enter a planned amount.'
+    return
+  }
+  budgetSaving.value = true
+  try {
+    if (editingBudget.value) {
+      await api.patch(`/api/organiser/events/${id}/budgets/${editingBudget.value.id}`, {
+        category_key: budgetForm.value.category_key,
+        amount: budgetForm.value.amount,
+        notes: budgetForm.value.notes,
+      })
+    } else {
+      await api.post(`/api/organiser/events/${id}/budgets`, {
+        category_key: budgetForm.value.category_key,
+        amount: budgetForm.value.amount,
+        notes: budgetForm.value.notes.trim() || undefined,
+      })
+    }
+    showBudgetModal.value = false
+    editingBudget.value = null
+    await refresh()
+  } catch (cause) {
+    budgetError.value =
+      cause instanceof Error ? cause.message : 'Could not save the budget line'
+  } finally {
+    budgetSaving.value = false
+  }
+}
+async function removeBudgetLine(row: OrgBudget): Promise<void> {
+  budgetError.value = ''
+  budgetDeleting.value = row.id
+  try {
+    await api.remove(`/api/organiser/events/${id}/budgets/${row.id}`)
+    await refresh()
+  } catch (cause) {
+    budgetError.value =
+      cause instanceof Error ? cause.message : 'Could not remove the budget line'
+  } finally {
+    budgetDeleting.value = null
   }
 }
 
@@ -1612,6 +1816,14 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
                   />
                   <UButton
                     size="sm"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-plus"
+                    label="Record budget"
+                    @click="openBudgetModal"
+                  />
+                  <UButton
+                    size="sm"
                     icon="i-lucide-plus"
                     label="Record income"
                     @click="openIncomeModal"
@@ -1635,28 +1847,73 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
 
           <div class="mt-4 grid gap-4 xl:grid-cols-2">
             <UCard>
-              <template #header
-                ><h3 class="text-sm font-semibold">Budget lines</h3></template
-              >
+              <template #header>
+                <div class="flex items-center justify-between gap-2">
+                  <h3 class="text-sm font-semibold">Budget lines</h3>
+                  <UButton
+                    v-if="canWrite('budget')"
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-plus"
+                    label="Add budget line"
+                    @click="openBudgetModal"
+                  />
+                </div>
+              </template>
+              <p v-if="budgetError" class="pb-2 text-xs text-red-600 dark:text-red-400">
+                {{ budgetError }}
+              </p>
               <p v-if="finance.budgets.length === 0" class="py-3 text-sm text-gray-500">
                 No budget lines yet.
               </p>
-              <table v-else class="min-w-full text-left text-sm">
-                <thead>
-                  <tr class="text-xs uppercase tracking-wide text-gray-500">
-                    <th class="px-2 py-1 font-medium">Category</th>
-                    <th class="px-2 py-1 text-right font-medium">Amount</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                  <tr v-for="b in finance.budgets" :key="b.id">
-                    <td class="px-2 py-1.5">{{ b.category_key }}</td>
-                    <td class="px-2 py-1.5 text-right tabular-nums">
-                      {{ formatMoney(b.amount, event.currency) }}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+              <div v-else class="overflow-x-auto">
+                <table class="min-w-full text-left text-sm">
+                  <thead>
+                    <tr class="text-xs uppercase tracking-wide text-gray-500">
+                      <th class="px-2 py-1 font-medium">Category</th>
+                      <th class="px-2 py-1 font-medium">Notes</th>
+                      <th class="px-2 py-1 text-right font-medium">Amount</th>
+                      <th v-if="canWrite('budget')" class="px-2 py-1 font-medium">
+                        <span class="sr-only">Edit</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                    <tr v-for="b in finance.budgets" :key="b.id">
+                      <td class="px-2 py-1.5">{{ b.category_key }}</td>
+                      <td class="px-2 py-1.5 text-xs text-gray-500">
+                        {{ b.notes || '—' }}
+                      </td>
+                      <td class="px-2 py-1.5 text-right tabular-nums">
+                        {{ formatMoney(b.amount, event.currency) }}
+                      </td>
+                      <td v-if="canWrite('budget')" class="px-2 py-1.5 text-right">
+                        <div class="flex justify-end gap-1">
+                          <UButton
+                            size="xs"
+                            color="neutral"
+                            variant="ghost"
+                            icon="i-lucide-pencil"
+                            label="Edit"
+                            :aria-label="`Edit budget line for ${b.category_key}`"
+                            @click="openBudgetEdit(b)"
+                          />
+                          <UButton
+                            size="xs"
+                            color="neutral"
+                            variant="ghost"
+                            icon="i-lucide-trash-2"
+                            :loading="budgetDeleting === b.id"
+                            :aria-label="`Remove budget line for ${b.category_key}`"
+                            @click="removeBudgetLine(b)"
+                          />
+                        </div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
             </UCard>
             <UCard>
               <template #header><h3 class="text-sm font-semibold">Income</h3></template>
@@ -1671,6 +1928,9 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
                       <th class="px-2 py-1 font-medium">Source</th>
                       <th class="px-2 py-1 font-medium">Transaction by</th>
                       <th class="px-2 py-1 text-right font-medium">Amount</th>
+                      <th v-if="canWrite('budget')" class="px-2 py-1 font-medium">
+                        <span class="sr-only">Edit</span>
+                      </th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
@@ -1687,6 +1947,17 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
                       </td>
                       <td class="px-2 py-1.5 text-right tabular-nums">
                         {{ formatMoney(row.amount, row.currency) }}
+                      </td>
+                      <td v-if="canWrite('budget')" class="px-2 py-1.5 text-right">
+                        <UButton
+                          size="xs"
+                          color="neutral"
+                          variant="ghost"
+                          icon="i-lucide-pencil"
+                          label="Edit"
+                          :aria-label="`Edit income from ${row.source}`"
+                          @click="openIncomeEdit(row)"
+                        />
                       </td>
                     </tr>
                   </tbody>
@@ -1706,6 +1977,7 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
                   <tr class="text-xs uppercase tracking-wide text-gray-500">
                     <th class="px-2 py-1 font-medium">Date</th>
                     <th class="px-2 py-1 font-medium">Category</th>
+                    <th class="px-2 py-1 font-medium">Funded by</th>
                     <th class="px-2 py-1 font-medium">Transaction by</th>
                     <th class="px-2 py-1 font-medium">Notes</th>
                     <th class="px-2 py-1 font-medium">Receipt</th>
@@ -1724,6 +1996,7 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
                         — {{ row.category_other_label }}</span
                       >
                     </td>
+                    <td class="px-2 py-1.5 text-xs">{{ expenseFundingLabel(row) }}</td>
                     <td class="px-2 py-1.5 text-xs">
                       {{ row.transaction_by_name || row.recorded_by_name || '—' }}
                     </td>
@@ -2092,6 +2365,13 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
             <UFormField v-if="expenseForm.category === 'other'" label="Describe category">
               <UInput v-model="expenseForm.category_other_label" class="w-full" />
             </UFormField>
+            <UFormField label="Funded by">
+              <USelect
+                v-model="expenseForm.funding_source"
+                :items="sourceOptions"
+                class="w-full"
+              />
+            </UFormField>
             <UFormField label="Amount">
               <UInput
                 v-model="expenseForm.amount"
@@ -2181,6 +2461,7 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
       <UModal
         v-model:open="showExpenseEditModal"
         title="Edit expense group"
+        description="Correct any detail on this expense — group, amount, funding source, date, person, notes or receipt."
         :dismissible="false"
       >
         <template #body>
@@ -2198,12 +2479,54 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
             >
               <UInput v-model="expenseEditForm.category_other_label" class="w-full" />
             </UFormField>
+            <UFormField label="Amount">
+              <UInput
+                v-model="expenseEditForm.amount"
+                inputmode="decimal"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Currency">
+              <USelect
+                v-model="expenseEditForm.currency"
+                :items="currencyOptions"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Funded by">
+              <USelect
+                v-model="expenseEditForm.funding_source"
+                :items="sourceOptions"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Spent on">
+              <UInput v-model="expenseEditForm.spent_on" type="date" class="w-full" />
+            </UFormField>
             <UFormField label="Transaction by (person)" class="sm:col-span-2">
               <UInput
                 v-model="expenseEditForm.transaction_by_name"
                 placeholder="Who paid / did this transaction?"
                 class="w-full"
               />
+            </UFormField>
+            <UFormField label="Notes" class="sm:col-span-2">
+              <UInput v-model="expenseEditForm.notes" class="w-full" />
+            </UFormField>
+            <UFormField label="Replace receipt (optional)" class="sm:col-span-2">
+              <input
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,.webp"
+                class="w-full text-sm text-gray-500 file:mr-3 file:rounded-lg file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-gray-700 dark:file:bg-gray-800 dark:file:text-gray-200"
+                aria-label="Replace receipt"
+                @change="pickExpenseEditReceipt"
+              />
+              <p
+                v-if="expenseEditReceiptName"
+                class="mt-1 text-xs text-gray-600 dark:text-gray-300"
+              >
+                Attached: {{ expenseEditReceiptName }}
+              </p>
             </UFormField>
           </div>
           <UAlert
@@ -2305,6 +2628,134 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
               label="Save income"
               :loading="incomeSaving"
               @click="saveIncome"
+            />
+          </div>
+        </template>
+      </UModal>
+
+      <!-- EDIT INCOME MODAL -->
+      <UModal
+        v-model:open="showIncomeEditModal"
+        title="Edit income"
+        description="Correct any detail on this income receipt."
+        :dismissible="false"
+      >
+        <template #body>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <UFormField label="Source">
+              <USelect
+                v-model="incomeEditForm.source"
+                :items="sourceOptions"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField v-if="incomeEditForm.source === 'other'" label="Describe source">
+              <UInput v-model="incomeEditForm.source_other_label" class="w-full" />
+            </UFormField>
+            <UFormField label="Amount">
+              <UInput
+                v-model="incomeEditForm.amount"
+                inputmode="decimal"
+                placeholder="0.00"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Currency">
+              <USelect
+                v-model="incomeEditForm.currency"
+                :items="currencyOptions"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Received on">
+              <UInput v-model="incomeEditForm.received_on" type="date" class="w-full" />
+            </UFormField>
+            <UFormField label="Reference">
+              <UInput v-model="incomeEditForm.reference" class="w-full" />
+            </UFormField>
+            <UFormField label="Transaction by (person)" class="sm:col-span-2">
+              <UInput v-model="incomeEditForm.transaction_by_name" class="w-full" />
+            </UFormField>
+            <UFormField label="Notes" class="sm:col-span-2">
+              <UInput v-model="incomeEditForm.notes" class="w-full" />
+            </UFormField>
+          </div>
+          <UAlert
+            v-if="incomeEditError"
+            class="mt-3"
+            color="error"
+            variant="subtle"
+            title="Could not update income"
+            :description="incomeEditError"
+          />
+        </template>
+        <template #footer>
+          <div class="flex w-full justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showIncomeEditModal = false"
+            />
+            <UButton
+              icon="i-lucide-save"
+              label="Save income"
+              :loading="incomeEditSaving"
+              @click="saveIncomeEdit"
+            />
+          </div>
+        </template>
+      </UModal>
+
+      <!-- BUDGET MODAL -->
+      <UModal
+        v-model:open="showBudgetModal"
+        :title="editingBudget ? 'Edit budget line' : 'Record budget line'"
+        :dismissible="false"
+      >
+        <template #body>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <UFormField label="Category">
+              <USelect
+                v-model="budgetForm.category_key"
+                :items="categoryOptions"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Planned amount">
+              <UInput
+                v-model="budgetForm.amount"
+                inputmode="decimal"
+                placeholder="0.00"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Notes" class="sm:col-span-2">
+              <UInput v-model="budgetForm.notes" class="w-full" />
+            </UFormField>
+          </div>
+          <UAlert
+            v-if="budgetError"
+            class="mt-3"
+            color="error"
+            variant="subtle"
+            title="Could not save budget line"
+            :description="budgetError"
+          />
+        </template>
+        <template #footer>
+          <div class="flex w-full justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showBudgetModal = false"
+            />
+            <UButton
+              icon="i-lucide-save"
+              :label="editingBudget ? 'Save budget line' : 'Record budget'"
+              :loading="budgetSaving"
+              @click="saveBudget"
             />
           </div>
         </template>

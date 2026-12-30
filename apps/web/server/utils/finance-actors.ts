@@ -18,6 +18,46 @@ export interface FinanceActorUser {
   email?: string | null
 }
 
+export function hasOwn(body: Record<string, unknown>, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(body, key)
+}
+
+/** Merge an existing row with a partial PATCH body for full-schema
+ *  validation. Fields listed in blankFields normalise null/undefined to ''
+ *  so optionalText() accepts them; nullable ids stay null. */
+export function mergeEditableRow(
+  existing: Record<string, unknown>,
+  body: Record<string, unknown>,
+  fields: readonly string[],
+  blankFields: readonly string[] = [],
+): Record<string, unknown> {
+  const merged: Record<string, unknown> = {}
+  for (const field of fields) {
+    const current = existing[field]
+    merged[field] = blankFields.includes(field) ? (current ?? '') : current
+  }
+  for (const field of fields) {
+    if (!hasOwn(body, field)) continue
+    const incoming = body[field]
+    merged[field] = blankFields.includes(field) && incoming === null ? '' : incoming
+  }
+  return merged
+}
+
+export function assignParsedFields(
+  body: Record<string, unknown>,
+  data: Record<string, unknown>,
+  patch: Record<string, unknown>,
+  fields: readonly string[],
+  nullableFields: readonly string[] = [],
+): void {
+  for (const field of fields) {
+    if (!hasOwn(body, field)) continue
+    const value = data[field]
+    patch[field] = nullableFields.includes(field) ? (value ?? null) : value
+  }
+}
+
 export function financeActorFallbackName(user?: FinanceActorUser | null): string | null {
   if (!user) return null
   const first = String(user.firstName ?? '').trim()

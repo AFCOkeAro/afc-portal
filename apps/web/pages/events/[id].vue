@@ -1778,6 +1778,7 @@ const canRecordExpenses = computed(
   () =>
     canExpenses.value &&
     (permissions.can(COLLECTIONS.eventExpenses, 'create') ||
+      permissions.can(COLLECTIONS.eventExpenses, 'update') ||
       permissions.can(COLLECTIONS.events, 'update')),
 )
 const expenseAmountVisible = computed(() =>
@@ -4228,6 +4229,12 @@ const expenseEditFieldErrors = ref<Record<string, string>>({})
 const expenseEditForm = ref({
   category: 'venue',
   category_other_label: '',
+  amount: '',
+  currency: 'NGN',
+  funding_source: 'parent_church',
+  allocation_id: '',
+  spent_on: '',
+  notes: '',
   transaction_by_name: '',
 })
 
@@ -4355,6 +4362,25 @@ function pickAllocationEvidence(target: EventTarget | null): void {
 const allocationFieldErrors = ref<Record<string, string>>({})
 const savingAllocation = ref(false)
 const allocationError = ref('')
+const showAllocationEditForm = ref(false)
+const editingAllocationId = ref('')
+const allocationEditForm = ref({
+  holder_label: '',
+  amount: '',
+  currency: 'NGN',
+  purpose: '',
+  allocated_on: '',
+  reference: '',
+  notes: '',
+  transaction_by_name: '',
+})
+const allocationEditEvidenceFile = ref<File | null>(null)
+const allocationEditEvidenceName = ref('')
+const removeAllocationEvidence = ref(false)
+const existingAllocationEvidence = ref(false)
+const allocationEditFieldErrors = ref<Record<string, string>>({})
+const savingAllocationEdit = ref(false)
+const allocationEditError = ref('')
 const incomes = ref<EventIncomeRow[]>([])
 const settlements = ref<EventSettlementRow[]>([])
 const financePending = ref(false)
@@ -4372,6 +4398,21 @@ const incomeForm = ref({
 const incomeFieldErrors = ref<Record<string, string>>({})
 const savingIncome = ref(false)
 const incomeError = ref('')
+const showIncomeEditForm = ref(false)
+const editingIncomeId = ref('')
+const incomeEditForm = ref({
+  source: 'parent_church',
+  source_other_label: '',
+  amount: '',
+  currency: 'NGN',
+  received_on: '',
+  reference: '',
+  notes: '',
+  transaction_by_name: '',
+})
+const incomeEditFieldErrors = ref<Record<string, string>>({})
+const savingIncomeEdit = ref(false)
+const incomeEditError = ref('')
 const settlementForm = ref({
   retired_to: 'parent_church',
   retired_to_label: '',
@@ -4385,6 +4426,21 @@ const settlementForm = ref({
 const settlementFieldErrors = ref<Record<string, string>>({})
 const savingSettlement = ref(false)
 const settlementError = ref('')
+const showSettlementEditForm = ref(false)
+const editingSettlementId = ref('')
+const settlementEditForm = ref({
+  retired_to: 'parent_church',
+  retired_to_label: '',
+  amount: '',
+  currency: 'NGN',
+  retired_on: '',
+  reference: '',
+  notes: '',
+  transaction_by_name: '',
+})
+const settlementEditFieldErrors = ref<Record<string, string>>({})
+const savingSettlementEdit = ref(false)
+const settlementEditError = ref('')
 const currencyOptions = [
   { label: 'NGN', value: 'NGN' },
   { label: 'USD', value: 'USD' },
@@ -4565,6 +4621,60 @@ async function submitIncome(): Promise<void> {
   }
 }
 
+function openIncomeEdit(row: EventIncomeRow): void {
+  editingIncomeId.value = row.id
+  incomeEditForm.value = {
+    source: row.source,
+    source_other_label: row.source_other_label ?? '',
+    amount: row.amount === null || row.amount === undefined ? '' : String(row.amount),
+    currency: row.currency || 'NGN',
+    received_on: row.received_on ? String(row.received_on).slice(0, 10) : '',
+    reference: row.reference ?? '',
+    notes: row.notes ?? '',
+    transaction_by_name: row.transaction_by_name || row.recorded_by_name || '',
+  }
+  incomeEditError.value = ''
+  incomeEditFieldErrors.value = {}
+  showIncomeEditForm.value = true
+}
+
+async function submitIncomeEdit(): Promise<void> {
+  incomeEditError.value = ''
+  incomeEditFieldErrors.value = {}
+  if (
+    incomeEditForm.value.amount === '' ||
+    (incomeEditForm.value.source === 'other' &&
+      incomeEditForm.value.source_other_label.trim() === '')
+  ) {
+    incomeEditError.value = 'Enter the amount and describe Other when selected'
+    return
+  }
+  savingIncomeEdit.value = true
+  try {
+    await api.patch(`/api/events/${id}/income/${editingIncomeId.value}`, {
+      source: incomeEditForm.value.source,
+      ...(incomeEditForm.value.source === 'other'
+        ? { source_other_label: incomeEditForm.value.source_other_label.trim() }
+        : {}),
+      amount: incomeEditForm.value.amount,
+      currency: incomeEditForm.value.currency,
+      received_on: incomeEditForm.value.received_on,
+      reference: incomeEditForm.value.reference.trim() || null,
+      notes: incomeEditForm.value.notes.trim() || null,
+      transaction_by_name: incomeEditForm.value.transaction_by_name.trim() || null,
+    })
+    showIncomeEditForm.value = false
+    editingIncomeId.value = ''
+    await loadFinances()
+  } catch (cause) {
+    const error = cause as { message?: string; fields?: Record<string, string> }
+    incomeEditError.value = error.message ?? 'Could not update that income'
+    incomeEditFieldErrors.value = error.fields ?? {}
+  } finally {
+    savingIncomeEdit.value = false
+  }
+}
+
 const allocationSpentById = computed(() => {
   const spent = new Map<string, number>()
   for (const row of expenses.value) {
@@ -4660,6 +4770,82 @@ async function submitAllocation(): Promise<void> {
   }
 }
 
+function pickAllocationEditEvidence(target: EventTarget | null): void {
+  const files = (target as HTMLInputElement | null)?.files
+  const first = files && files.length > 0 ? files[0] : null
+  allocationEditEvidenceFile.value = first
+  allocationEditEvidenceName.value = first?.name ?? ''
+}
+
+function openAllocationEdit(row: EventAllocationRow): void {
+  editingAllocationId.value = row.id
+  allocationEditForm.value = {
+    holder_label: row.holder_label,
+    amount: row.amount === null || row.amount === undefined ? '' : String(row.amount),
+    currency: row.currency || 'NGN',
+    purpose: row.purpose,
+    allocated_on: row.allocated_on ? String(row.allocated_on).slice(0, 10) : '',
+    reference: row.reference ?? '',
+    notes: row.notes ?? '',
+    transaction_by_name: row.transaction_by_name || row.recorded_by_name || '',
+  }
+  allocationEditEvidenceFile.value = null
+  allocationEditEvidenceName.value = ''
+  removeAllocationEvidence.value = false
+  existingAllocationEvidence.value = Boolean(row.attachment_id)
+  allocationEditError.value = ''
+  allocationEditFieldErrors.value = {}
+  showAllocationEditForm.value = true
+}
+
+async function submitAllocationEdit(): Promise<void> {
+  allocationEditError.value = ''
+  allocationEditFieldErrors.value = {}
+  if (
+    allocationEditForm.value.amount === '' ||
+    allocationEditForm.value.holder_label.trim() === '' ||
+    allocationEditForm.value.purpose.trim() === ''
+  ) {
+    allocationEditError.value = 'Name the leader, purpose and amount released'
+    return
+  }
+  savingAllocationEdit.value = true
+  try {
+    let attachmentId: string | null | undefined
+    if (allocationEditEvidenceFile.value) {
+      const uploadBody = new FormData()
+      uploadBody.append('file', allocationEditEvidenceFile.value)
+      const uploaded = await api.post<{ data: { id: string } }>(
+        `/api/events/${id}/expenses/upload`,
+        uploadBody,
+      )
+      attachmentId = uploaded.data.id
+    } else if (removeAllocationEvidence.value) {
+      attachmentId = null
+    }
+    await api.patch(`/api/events/${id}/fund-allocations/${editingAllocationId.value}`, {
+      holder_label: allocationEditForm.value.holder_label,
+      amount: allocationEditForm.value.amount,
+      currency: allocationEditForm.value.currency,
+      purpose: allocationEditForm.value.purpose,
+      allocated_on: allocationEditForm.value.allocated_on,
+      reference: allocationEditForm.value.reference.trim() || null,
+      notes: allocationEditForm.value.notes.trim() || null,
+      transaction_by_name: allocationEditForm.value.transaction_by_name.trim() || null,
+      ...(attachmentId !== undefined ? { attachment_id: attachmentId } : {}),
+    })
+    showAllocationEditForm.value = false
+    editingAllocationId.value = ''
+    await loadFinances()
+  } catch (cause) {
+    const error = cause as { message?: string; fields?: Record<string, string> }
+    allocationEditError.value = error.message ?? 'Could not update those funds'
+    allocationEditFieldErrors.value = error.fields ?? {}
+  } finally {
+    savingAllocationEdit.value = false
+  }
+}
+
 async function submitSettlement(): Promise<void> {
   settlementError.value = ''
   settlementFieldErrors.value = {}
@@ -4705,6 +4891,57 @@ async function submitSettlement(): Promise<void> {
   }
 }
 
+function openSettlementEdit(row: EventSettlementRow): void {
+  editingSettlementId.value = row.id
+  settlementEditForm.value = {
+    retired_to: row.retired_to,
+    retired_to_label: row.retired_to_label ?? '',
+    amount: row.amount === null || row.amount === undefined ? '' : String(row.amount),
+    currency: row.currency || 'NGN',
+    retired_on: row.retired_on ? String(row.retired_on).slice(0, 10) : '',
+    reference: row.reference ?? '',
+    notes: row.notes ?? '',
+    transaction_by_name: row.transaction_by_name || row.recorded_by_name || '',
+  }
+  settlementEditError.value = ''
+  settlementEditFieldErrors.value = {}
+  showSettlementEditForm.value = true
+}
+
+async function submitSettlementEdit(): Promise<void> {
+  settlementEditError.value = ''
+  settlementEditFieldErrors.value = {}
+  if (
+    settlementEditForm.value.amount === '' ||
+    settlementEditForm.value.retired_to_label.trim() === ''
+  ) {
+    settlementEditError.value = 'Enter the amount and where the excess was retired'
+    return
+  }
+  savingSettlementEdit.value = true
+  try {
+    await api.patch(`/api/events/${id}/settlements/${editingSettlementId.value}`, {
+      retired_to: settlementEditForm.value.retired_to,
+      retired_to_label: settlementEditForm.value.retired_to_label,
+      amount: settlementEditForm.value.amount,
+      currency: settlementEditForm.value.currency,
+      retired_on: settlementEditForm.value.retired_on,
+      reference: settlementEditForm.value.reference.trim() || null,
+      notes: settlementEditForm.value.notes.trim() || null,
+      transaction_by_name: settlementEditForm.value.transaction_by_name.trim() || null,
+    })
+    showSettlementEditForm.value = false
+    editingSettlementId.value = ''
+    await loadFinances()
+  } catch (cause) {
+    const error = cause as { message?: string; fields?: Record<string, string> }
+    settlementEditError.value = error.message ?? 'Could not update that retirement'
+    settlementEditFieldErrors.value = error.fields ?? {}
+  } finally {
+    savingSettlementEdit.value = false
+  }
+}
+
 /* Budgets vs actual (AFC-825): latest planned line per category against
  * summed spend. Revision = new row; the route resolves latest-wins. */
 const budgets = ref<BudgetRow[]>([])
@@ -4713,9 +4950,24 @@ const budgetError = ref('')
 const budgetFieldErrors = ref<Record<string, string>>({})
 const budgetSaving = ref(false)
 const budgetForm = ref({ category_key: 'feeding', amount: '', notes: '' })
+const showBudgetEditForm = ref(false)
+const editingBudgetLineId = ref('')
+const budgetEditForm = ref({ category_key: 'feeding', amount: '', notes: '' })
+const budgetEditFieldErrors = ref<Record<string, string>>({})
+const budgetEditSaving = ref(false)
+const budgetEditError = ref('')
 const newCategory = ref({ key: '', label: '' })
 const categorySaving = ref(false)
 const categoryError = ref('')
+const categoryAdminRows = ref<
+  Array<{ key: string; label: string; sort: number; active: boolean }>
+>([])
+const categoryAdminPending = ref(false)
+const categoryRowSaving = ref<string | null>(null)
+const categoryRowError = ref('')
+const categoryRowEdits = ref<
+  Record<string, { label: string; sort: number | string; active: boolean }>
+>({})
 
 async function loadBudgets(): Promise<void> {
   if (!canExpenses.value) {
@@ -4851,6 +5103,50 @@ async function submitBudget(): Promise<void> {
   }
 }
 
+function openBudgetEdit(lineId: string | null): void {
+  if (!lineId) return
+  const row = budgets.value.find((entry: BudgetRow) => String(entry.id) === lineId)
+  if (!row) return
+  editingBudgetLineId.value = lineId
+  budgetEditForm.value = {
+    category_key: String(row.category_key),
+    amount: row.amount === null || row.amount === undefined ? '' : String(row.amount),
+    notes: row.notes ?? '',
+  }
+  budgetEditError.value = ''
+  budgetEditFieldErrors.value = {}
+  showBudgetEditForm.value = true
+}
+
+async function submitBudgetEdit(): Promise<void> {
+  budgetEditError.value = ''
+  budgetEditFieldErrors.value = {}
+  if (
+    budgetEditForm.value.category_key.trim() === '' ||
+    budgetEditForm.value.amount === ''
+  ) {
+    budgetEditError.value = 'Pick a category and enter a planned amount'
+    return
+  }
+  budgetEditSaving.value = true
+  try {
+    await api.patch(`/api/events/${id}/budgets/${editingBudgetLineId.value}`, {
+      category_key: budgetEditForm.value.category_key,
+      amount: budgetEditForm.value.amount,
+      notes: budgetEditForm.value.notes,
+    })
+    showBudgetEditForm.value = false
+    editingBudgetLineId.value = ''
+    await loadBudgets()
+  } catch (cause) {
+    const error = cause as { message?: string; fields?: Record<string, string> }
+    budgetEditError.value = error.message ?? 'Could not update that budget line'
+    budgetEditFieldErrors.value = error.fields ?? {}
+  } finally {
+    budgetEditSaving.value = false
+  }
+}
+
 async function submitCategory(): Promise<void> {
   categoryError.value = ''
   if (newCategory.value.key.trim() === '' || newCategory.value.label.trim() === '') {
@@ -4872,6 +5168,64 @@ async function submitCategory(): Promise<void> {
       cause instanceof ApiRequestError ? cause.message : 'Could not add that category'
   } finally {
     categorySaving.value = false
+  }
+}
+
+async function loadCategoryAdmin(): Promise<void> {
+  categoryAdminPending.value = true
+  categoryRowError.value = ''
+  try {
+    const result = await api.get<{
+      data: Array<{ key: string; label: string; sort: number; active: boolean }>
+    }>('/api/expense-categories?includeInactive=1')
+    categoryAdminRows.value = result.data
+    const edits: Record<
+      string,
+      { label: string; sort: number | string; active: boolean }
+    > = {}
+    for (const row of result.data) {
+      edits[row.key] = { label: row.label, sort: row.sort, active: row.active }
+    }
+    categoryRowEdits.value = edits
+  } catch (cause) {
+    categoryAdminRows.value = []
+    categoryRowError.value =
+      cause instanceof ApiRequestError ? cause.message : 'Could not load the categories.'
+  } finally {
+    categoryAdminPending.value = false
+  }
+}
+
+function openCategoryModal(): void {
+  categoryError.value = ''
+  categoryRowError.value = ''
+  showCategoryForm.value = true
+  void loadCategoryAdmin()
+}
+
+async function saveCategoryRow(key: string): Promise<void> {
+  const edit = categoryRowEdits.value[key]
+  if (!edit) return
+  categoryRowError.value = ''
+  if (edit.label.trim() === '') {
+    categoryRowError.value = 'Give every category a label'
+    return
+  }
+  categoryRowSaving.value = key
+  try {
+    await api.patch(`/api/expense-categories/${encodeURIComponent(key)}`, {
+      label: edit.label.trim(),
+      sort: Number(edit.sort) || 0,
+      active: edit.active,
+    })
+    await loadExpenseCategories()
+    await loadBudgets()
+    await loadCategoryAdmin()
+  } catch (cause) {
+    categoryRowError.value =
+      cause instanceof ApiRequestError ? cause.message : 'Could not update that category.'
+  } finally {
+    categoryRowSaving.value = null
   }
 }
 
@@ -4917,6 +5271,12 @@ function openExpenseEdit(row: ExpenseRow): void {
   expenseEditForm.value = {
     category: row.category,
     category_other_label: row.category_other_label ?? '',
+    amount: row.amount === null || row.amount === undefined ? '' : String(row.amount),
+    currency: row.currency || 'NGN',
+    funding_source: row.funding_source || 'parent_church',
+    allocation_id: row.allocation_id ? String(row.allocation_id) : '',
+    spent_on: row.spent_on ? String(row.spent_on).slice(0, 10) : '',
+    notes: row.notes ?? '',
     transaction_by_name: row.transaction_by_name || row.recorded_by_name || '',
   }
   expenseEditError.value = ''
@@ -4927,8 +5287,17 @@ function openExpenseEdit(row: ExpenseRow): void {
 async function submitExpenseEdit(): Promise<void> {
   const parsed = expenseEditSchema.safeParse({
     category: expenseEditForm.value.category,
-    category_other_label: expenseEditForm.value.category_other_label || undefined,
-    transaction_by_name: expenseEditForm.value.transaction_by_name.trim() || null,
+    category_other_label:
+      expenseEditForm.value.category === 'other'
+        ? expenseEditForm.value.category_other_label
+        : null,
+    amount: expenseEditForm.value.amount,
+    currency: expenseEditForm.value.currency,
+    funding_source: expenseEditForm.value.funding_source,
+    allocation_id: expenseEditForm.value.allocation_id || null,
+    spent_on: expenseEditForm.value.spent_on,
+    notes: expenseEditForm.value.notes,
+    transaction_by_name: expenseEditForm.value.transaction_by_name,
   })
   if (!parsed.success) {
     const errors: Record<string, string> = {}
@@ -4949,11 +5318,18 @@ async function submitExpenseEdit(): Promise<void> {
       ...(parsed.data.category === 'other'
         ? { category_other_label: parsed.data.category_other_label ?? '' }
         : {}),
+      amount: parsed.data.amount,
+      currency: parsed.data.currency,
+      funding_source: parsed.data.funding_source,
+      allocation_id: parsed.data.allocation_id ?? null,
+      spent_on: parsed.data.spent_on,
+      notes: parsed.data.notes ?? null,
       transaction_by_name: parsed.data.transaction_by_name ?? null,
     })
     showExpenseEditForm.value = false
     editingExpenseId.value = ''
     await loadExpenses()
+    void loadFinances()
   } catch (cause) {
     const error = cause as { message?: string; fields?: Record<string, string> }
     expenseEditError.value = error.message ?? 'Could not update that expense'
@@ -5007,6 +5383,7 @@ async function submitExpense(): Promise<void> {
     category_other_label: expenseForm.value.category_other_label || undefined,
     amount: expenseForm.value.amount,
     currency: expenseForm.value.currency,
+    funding_source: expenseForm.value.funding_source,
     allocation_id: expenseForm.value.allocation_id || undefined,
     spent_on: expenseForm.value.spent_on,
     notes: expenseForm.value.notes || undefined,
@@ -5051,6 +5428,7 @@ async function submitExpense(): Promise<void> {
         : {}),
       amount: parsed.data.amount,
       currency: parsed.data.currency,
+      funding_source: parsed.data.funding_source,
       ...(parsed.data.allocation_id ? { allocation_id: parsed.data.allocation_id } : {}),
       spent_on: parsed.data.spent_on,
       ...(parsed.data.notes ? { notes: parsed.data.notes } : {}),
@@ -10098,7 +10476,7 @@ watch(
             variant="outline"
             label="Add category"
             icon="i-lucide-tag"
-            @click="showCategoryForm = true"
+            @click="openCategoryModal()"
           />
         </div>
 
@@ -10279,6 +10657,9 @@ watch(
                   <th class="px-3 py-2 font-medium">Allocated</th>
                   <th class="px-3 py-2 font-medium">Spent</th>
                   <th class="px-3 py-2 font-medium">Left</th>
+                  <th v-if="canRecordExpenses" class="px-3 py-2 font-medium">
+                    <span class="sr-only">Edit</span>
+                  </th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
@@ -10318,6 +10699,17 @@ watch(
                         :style="{ width: `${row.pct}%` }"
                       />
                     </span>
+                  </td>
+                  <td v-if="canRecordExpenses" class="px-3 py-2 text-right">
+                    <UButton
+                      size="xs"
+                      color="neutral"
+                      variant="ghost"
+                      icon="i-lucide-pencil"
+                      label="Edit"
+                      :aria-label="`Edit funds released to ${row.holder_label}`"
+                      @click="openAllocationEdit(row)"
+                    />
                   </td>
                 </tr>
               </tbody>
@@ -10413,6 +10805,9 @@ watch(
                     <th class="px-3 py-2 font-medium">Reference</th>
                     <th class="px-3 py-2 font-medium">Transaction by</th>
                     <th class="px-3 py-2 font-medium">Amount</th>
+                    <th class="px-3 py-2 font-medium">
+                      <span class="sr-only">Edit</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
@@ -10435,6 +10830,17 @@ watch(
                     </td>
                     <td class="px-3 py-2 tabular-nums">
                       {{ expenseAmountVisible ? formatExpenseAmount(row) : '—' }}
+                    </td>
+                    <td class="px-3 py-2 text-right">
+                      <UButton
+                        size="xs"
+                        color="neutral"
+                        variant="ghost"
+                        icon="i-lucide-pencil"
+                        label="Edit"
+                        :aria-label="`Edit income from ${sourceLabelOf(String(row.source), row.source_other_label)}`"
+                        @click="openIncomeEdit(row)"
+                      />
                     </td>
                   </tr>
                 </tbody>
@@ -10512,6 +10918,9 @@ watch(
                   class="w-full"
                 />
               </UFormField>
+              <UFormField label="Notes" :error="settlementFieldErrors.notes">
+                <UInput v-model="settlementForm.notes" class="w-full" />
+              </UFormField>
             </div>
             <div class="mt-2 flex justify-end">
               <UButton
@@ -10544,6 +10953,9 @@ watch(
                     <th class="px-3 py-2 font-medium">Reference</th>
                     <th class="px-3 py-2 font-medium">Transaction by</th>
                     <th class="px-3 py-2 font-medium">Amount</th>
+                    <th class="px-3 py-2 font-medium">
+                      <span class="sr-only">Edit</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
@@ -10560,6 +10972,17 @@ watch(
                     </td>
                     <td class="px-3 py-2 tabular-nums">
                       {{ expenseAmountVisible ? formatExpenseAmount(row) : '—' }}
+                    </td>
+                    <td class="px-3 py-2 text-right">
+                      <UButton
+                        size="xs"
+                        color="neutral"
+                        variant="ghost"
+                        icon="i-lucide-pencil"
+                        label="Edit"
+                        :aria-label="`Edit retirement to ${row.retired_to_label}`"
+                        @click="openSettlementEdit(row)"
+                      />
                     </td>
                   </tr>
                 </tbody>
@@ -10660,8 +11083,8 @@ watch(
           </div>
 
           <table
-            v-else-if="!budgetError && !budgetsPending"
-            class="mt-2 w-full text-left text-sm"
+            v-if="!budgetError && !budgetsPending"
+            class="mt-4 w-full text-left text-sm"
           >
             <thead>
               <tr
@@ -10712,6 +11135,16 @@ watch(
                         :style="{ width: `${line.pct}%` }"
                       />
                     </div>
+                    <UButton
+                      v-if="line.lineId && canRecordExpenses"
+                      size="xs"
+                      color="neutral"
+                      variant="ghost"
+                      icon="i-lucide-pencil"
+                      :aria-label="`Edit budget line for ${line.label}`"
+                      title="Edit this budget line"
+                      @click="openBudgetEdit(line.lineId)"
+                    />
                     <UButton
                       v-if="line.lineId"
                       size="xs"
@@ -10807,6 +11240,52 @@ watch(
         </UModal>
 
         <UModal
+          v-if="canRecordExpenses"
+          v-model:open="showBudgetEditForm"
+          title="Edit budget line"
+        >
+          <template #body>
+            <p v-if="budgetEditError" class="mt-1 text-xs text-red-600 dark:text-red-400">
+              {{ budgetEditError }}
+            </p>
+            <div class="mt-2 grid gap-2 sm:grid-cols-3">
+              <UFormField label="Category" :error="budgetEditFieldErrors.category_key">
+                <USelect
+                  v-model="budgetEditForm.category_key"
+                  :items="expenseCategoryOptions"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField label="Planned amount" :error="budgetEditFieldErrors.amount">
+                <UInput
+                  v-model="budgetEditForm.amount"
+                  inputmode="decimal"
+                  placeholder="0.00"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField label="Notes" :error="budgetEditFieldErrors.notes">
+                <UInput v-model="budgetEditForm.notes" class="w-full" />
+              </UFormField>
+            </div>
+            <div class="mt-3 flex justify-end gap-2">
+              <UButton
+                color="neutral"
+                variant="ghost"
+                label="Cancel"
+                @click="showBudgetEditForm = false"
+              />
+              <UButton
+                size="sm"
+                label="Save budget line"
+                :loading="budgetEditSaving"
+                @click="submitBudgetEdit()"
+              />
+            </div>
+          </template>
+        </UModal>
+
+        <UModal
           v-if="canManageCategories"
           v-model:open="showCategoryForm"
           title="Add a spend category"
@@ -10838,6 +11317,54 @@ watch(
                   :loading="categorySaving"
                   @click="submitCategory()"
                 />
+              </div>
+            </div>
+
+            <div class="mt-4 border-t border-gray-200 pt-3 dark:border-gray-800">
+              <h4 class="text-sm font-semibold">Existing categories</h4>
+              <p class="mt-1 text-xs text-gray-500">
+                Rename, reorder or retire a category. Retired categories leave the forms
+                but stay on existing records.
+              </p>
+              <p
+                v-if="categoryRowError"
+                class="mt-1 text-xs text-red-600 dark:text-red-400"
+              >
+                {{ categoryRowError }}
+              </p>
+              <div v-if="categoryAdminPending" class="flex justify-center py-3">
+                <UIcon
+                  name="i-lucide-loader-circle"
+                  class="size-5 animate-spin text-gray-400"
+                />
+              </div>
+              <div v-else class="mt-2 space-y-2">
+                <div
+                  v-for="row in categoryAdminRows"
+                  :key="row.key"
+                  class="grid grid-cols-[6rem_1fr_4.5rem_4.5rem_auto] items-center gap-2"
+                >
+                  <code class="truncate text-xs text-gray-500">{{ row.key }}</code>
+                  <UInput
+                    v-model="categoryRowEdits[row.key]!.label"
+                    size="xs"
+                    class="w-full"
+                    :aria-label="`Label for ${row.key}`"
+                  />
+                  <UInput
+                    v-model="categoryRowEdits[row.key]!.sort"
+                    size="xs"
+                    type="number"
+                    :aria-label="`Sort order for ${row.key}`"
+                  />
+                  <UCheckbox v-model="categoryRowEdits[row.key]!.active" label="Active" />
+                  <UButton
+                    size="xs"
+                    label="Save"
+                    :loading="categoryRowSaving === row.key"
+                    @click="saveCategoryRow(row.key)"
+                  />
+                </div>
               </div>
             </div>
           </template>
@@ -10923,6 +11450,9 @@ watch(
                   class="w-full"
                 />
               </UFormField>
+              <UFormField label="Notes" :error="allocationFieldErrors.notes">
+                <UInput v-model="allocationForm.notes" class="w-full" />
+              </UFormField>
             </div>
             <div class="mt-3 flex justify-end gap-2">
               <UButton
@@ -10969,6 +11499,7 @@ watch(
                 <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
                   <th class="px-3 py-2 font-medium">Date</th>
                   <th class="px-3 py-2 font-medium">Group</th>
+                  <th class="px-3 py-2 font-medium">Funded by</th>
                   <th class="px-3 py-2 font-medium">Amount</th>
                   <th class="px-3 py-2 font-medium">Transaction by</th>
                   <th class="px-3 py-2 font-medium">Notes</th>
@@ -10985,6 +11516,9 @@ watch(
                   </td>
                   <td class="px-3 py-3 font-medium capitalize">
                     {{ expenseCategoryLabel(row) }}
+                  </td>
+                  <td class="px-3 py-3 text-xs text-gray-600 dark:text-gray-300">
+                    {{ expenseFundingLabel(row) }}
                   </td>
                   <td class="px-3 py-3 tabular-nums">
                     {{ formatExpenseAmount(row) }}
@@ -11036,6 +11570,7 @@ watch(
                 </tr>
                 <tr class="font-medium">
                   <td class="px-3 py-2">Total</td>
+                  <td class="px-3 py-2" />
                   <td class="px-3 py-2" />
                   <td class="px-3 py-2 tabular-nums">
                     {{
@@ -11505,6 +12040,26 @@ watch(
             >
               <UInput v-model="expenseForm.category_other_label" class="w-full" />
             </UFormField>
+            <div class="grid gap-4 sm:grid-cols-2">
+              <UFormField
+                label="Funded by"
+                required
+                :error="expenseFieldErrors.funding_source"
+              >
+                <USelect
+                  v-model="expenseForm.funding_source"
+                  :items="expenseFundingOptions"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField label="Currency" :error="expenseFieldErrors.currency">
+                <USelect
+                  v-model="expenseForm.currency"
+                  :items="currencyOptions"
+                  class="w-full"
+                />
+              </UFormField>
+            </div>
             <UFormField
               label="Drawn from allocation (optional)"
               hint="Team-leader funds released below — the spend cannot exceed what is left."
@@ -11587,7 +12142,7 @@ watch(
         :dismissible="false"
         v-model:open="showExpenseEditForm"
         title="Edit expense group"
-        description="Move this expense to another group or correct the person who did the transaction."
+        description="Correct any detail on this expense — group, amount, funding source, allocation, date, person, notes — or replace its receipt in the table."
       >
         <template #body>
           <form class="space-y-4" novalidate @submit.prevent="submitExpenseEdit()">
@@ -11616,6 +12171,52 @@ watch(
             >
               <UInput v-model="expenseEditForm.category_other_label" class="w-full" />
             </UFormField>
+            <div class="grid gap-4 sm:grid-cols-2">
+              <UFormField label="Amount" required :error="expenseEditFieldErrors.amount">
+                <UInput
+                  v-model="expenseEditForm.amount"
+                  inputmode="decimal"
+                  placeholder="0.00"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField
+                label="Date spent"
+                required
+                :error="expenseEditFieldErrors.spent_on"
+              >
+                <UInput v-model="expenseEditForm.spent_on" type="date" class="w-full" />
+              </UFormField>
+              <UFormField label="Currency" :error="expenseEditFieldErrors.currency">
+                <USelect
+                  v-model="expenseEditForm.currency"
+                  :items="currencyOptions"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField
+                label="Funded by"
+                required
+                :error="expenseEditFieldErrors.funding_source"
+              >
+                <USelect
+                  v-model="expenseEditForm.funding_source"
+                  :items="expenseFundingOptions"
+                  class="w-full"
+                />
+              </UFormField>
+            </div>
+            <UFormField
+              label="Drawn from allocation (optional)"
+              hint="Team-leader funds released on this event — spend cannot exceed what is left."
+              :error="expenseEditFieldErrors.allocation_id"
+            >
+              <USelect
+                v-model="expenseEditForm.allocation_id"
+                :items="allocationOptions"
+                class="w-full"
+              />
+            </UFormField>
             <UFormField
               label="Transaction by (person)"
               hint="Who actually paid / did this transaction?"
@@ -11627,6 +12228,9 @@ watch(
                 class="w-full"
               />
             </UFormField>
+            <UFormField label="Notes" :error="expenseEditFieldErrors.notes">
+              <UTextarea v-model="expenseEditForm.notes" class="w-full" :rows="3" />
+            </UFormField>
             <div class="flex justify-end gap-2">
               <UButton
                 color="neutral"
@@ -11637,6 +12241,261 @@ watch(
               <UButton type="submit" label="Save changes" :loading="savingExpenseEdit" />
             </div>
           </form>
+        </template>
+      </UModal>
+
+      <UModal
+        v-if="canRecordExpenses"
+        v-model:open="showIncomeEditForm"
+        title="Edit income"
+        description="Correct any detail on this income receipt."
+      >
+        <template #body>
+          <p v-if="incomeEditError" class="mt-1 text-xs text-red-600 dark:text-red-400">
+            {{ incomeEditError }}
+          </p>
+          <div class="mt-2 grid gap-3 sm:grid-cols-3">
+            <UFormField label="Source" :error="incomeEditFieldErrors.source">
+              <USelect
+                v-model="incomeEditForm.source"
+                :items="expenseFundingOptions"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              v-if="incomeEditForm.source === 'other'"
+              label="Describe the source"
+              required
+              :error="incomeEditFieldErrors.source_other_label"
+            >
+              <UInput v-model="incomeEditForm.source_other_label" class="w-full" />
+            </UFormField>
+            <UFormField label="Amount received" :error="incomeEditFieldErrors.amount">
+              <UInput
+                v-model="incomeEditForm.amount"
+                inputmode="decimal"
+                placeholder="0.00"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Currency" :error="incomeEditFieldErrors.currency">
+              <USelect
+                v-model="incomeEditForm.currency"
+                :items="currencyOptions"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Date received" :error="incomeEditFieldErrors.received_on">
+              <UInput v-model="incomeEditForm.received_on" type="date" class="w-full" />
+            </UFormField>
+            <UFormField label="Reference" :error="incomeEditFieldErrors.reference">
+              <UInput v-model="incomeEditForm.reference" class="w-full" />
+            </UFormField>
+            <UFormField
+              label="Transaction by (person)"
+              :error="incomeEditFieldErrors.transaction_by_name"
+            >
+              <UInput v-model="incomeEditForm.transaction_by_name" class="w-full" />
+            </UFormField>
+            <UFormField label="Notes" :error="incomeEditFieldErrors.notes">
+              <UInput v-model="incomeEditForm.notes" class="w-full" />
+            </UFormField>
+          </div>
+          <div class="mt-3 flex justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showIncomeEditForm = false"
+            />
+            <UButton
+              size="sm"
+              label="Save income"
+              :loading="savingIncomeEdit"
+              @click="submitIncomeEdit()"
+            />
+          </div>
+        </template>
+      </UModal>
+
+      <UModal
+        v-if="canRecordExpenses"
+        v-model:open="showSettlementEditForm"
+        title="Edit excess retirement"
+        description="Correct where the excess went, the amount, date or person."
+      >
+        <template #body>
+          <p
+            v-if="settlementEditError"
+            class="mt-1 text-xs text-red-600 dark:text-red-400"
+          >
+            {{ settlementEditError }}
+          </p>
+          <div class="mt-2 grid gap-3 sm:grid-cols-3">
+            <UFormField label="Retired to" :error="settlementEditFieldErrors.retired_to">
+              <USelect
+                v-model="settlementEditForm.retired_to"
+                :items="settlementDestinationOptions"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              label="Destination (account / office)"
+              required
+              :error="settlementEditFieldErrors.retired_to_label"
+            >
+              <UInput v-model="settlementEditForm.retired_to_label" class="w-full" />
+            </UFormField>
+            <UFormField label="Amount retired" :error="settlementEditFieldErrors.amount">
+              <UInput
+                v-model="settlementEditForm.amount"
+                inputmode="decimal"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Currency" :error="settlementEditFieldErrors.currency">
+              <USelect
+                v-model="settlementEditForm.currency"
+                :items="currencyOptions"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              label="Date retired"
+              :error="settlementEditFieldErrors.retired_on"
+            >
+              <UInput
+                v-model="settlementEditForm.retired_on"
+                type="date"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Reference" :error="settlementEditFieldErrors.reference">
+              <UInput v-model="settlementEditForm.reference" class="w-full" />
+            </UFormField>
+            <UFormField
+              label="Transaction by (person)"
+              :error="settlementEditFieldErrors.transaction_by_name"
+            >
+              <UInput v-model="settlementEditForm.transaction_by_name" class="w-full" />
+            </UFormField>
+            <UFormField label="Notes" :error="settlementEditFieldErrors.notes">
+              <UInput v-model="settlementEditForm.notes" class="w-full" />
+            </UFormField>
+          </div>
+          <div class="mt-3 flex justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showSettlementEditForm = false"
+            />
+            <UButton
+              size="sm"
+              label="Save retirement"
+              :loading="savingSettlementEdit"
+              @click="submitSettlementEdit()"
+            />
+          </div>
+        </template>
+      </UModal>
+
+      <UModal
+        v-if="canRecordExpenses"
+        v-model:open="showAllocationEditForm"
+        title="Edit released funds"
+        description="Correct the team leader, amount, purpose, date, evidence or transaction person."
+      >
+        <template #body>
+          <p v-if="allocationEditError" class="text-xs text-red-600 dark:text-red-400">
+            {{ allocationEditError }}
+          </p>
+          <div class="mt-2 grid gap-3 sm:grid-cols-2">
+            <UFormField
+              label="Team leader name"
+              required
+              :error="allocationEditFieldErrors.holder_label"
+            >
+              <UInput v-model="allocationEditForm.holder_label" class="w-full" />
+            </UFormField>
+            <UFormField label="Amount released" :error="allocationEditFieldErrors.amount">
+              <UInput
+                v-model="allocationEditForm.amount"
+                inputmode="decimal"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Currency" :error="allocationEditFieldErrors.currency">
+              <USelect
+                v-model="allocationEditForm.currency"
+                :items="currencyOptions"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              label="Date released"
+              :error="allocationEditFieldErrors.allocated_on"
+            >
+              <UInput
+                v-model="allocationEditForm.allocated_on"
+                type="date"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              label="Purpose"
+              required
+              :error="allocationEditFieldErrors.purpose"
+            >
+              <UInput v-model="allocationEditForm.purpose" class="w-full" />
+            </UFormField>
+            <UFormField label="Reference" :error="allocationEditFieldErrors.reference">
+              <UInput v-model="allocationEditForm.reference" class="w-full" />
+            </UFormField>
+            <UFormField
+              label="Transaction by (person)"
+              :error="allocationEditFieldErrors.transaction_by_name"
+            >
+              <UInput v-model="allocationEditForm.transaction_by_name" class="w-full" />
+            </UFormField>
+            <UFormField label="Notes" :error="allocationEditFieldErrors.notes">
+              <UInput v-model="allocationEditForm.notes" class="w-full" />
+            </UFormField>
+            <UFormField
+              label="Replace evidence (optional)"
+              :error="allocationEditFieldErrors.attachment_id"
+            >
+              <UInput
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,.webp"
+                class="w-full"
+                @change="pickAllocationEditEvidence($event.target)"
+              />
+              <p v-if="allocationEditEvidenceName" class="mt-1 text-xs text-gray-500">
+                Attached: {{ allocationEditEvidenceName }}
+              </p>
+              <UCheckbox
+                v-if="existingAllocationEvidence && !allocationEditEvidenceName"
+                v-model="removeAllocationEvidence"
+                class="mt-2"
+                label="Remove attached evidence"
+              />
+            </UFormField>
+          </div>
+          <div class="mt-3 flex justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showAllocationEditForm = false"
+            />
+            <UButton
+              size="sm"
+              label="Save released funds"
+              :loading="savingAllocationEdit"
+              @click="submitAllocationEdit()"
+            />
+          </div>
         </template>
       </UModal>
       <BlessingFormModal
