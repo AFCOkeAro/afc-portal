@@ -30,6 +30,71 @@ const form = reactive({
   victories: '',
   notes: '',
 })
+interface SecretarySuggestion {
+  id: string
+  name: string
+  role_label: string
+  branch_name: string | null
+}
+const secretarySuggestions = ref<SecretarySuggestion[]>([])
+const secretarySearchOpen = ref(false)
+const secretarySearchPending = ref(false)
+const secretarySearchDone = ref(false)
+let secretaryTimer: ReturnType<typeof setTimeout> | undefined
+let secretaryRequestId = 0
+
+async function searchSecretaries(query: string): Promise<void> {
+  const requestId = ++secretaryRequestId
+  secretarySearchPending.value = true
+  try {
+    const response = await fetch(
+      `/api/public/avs-secretary-search?q=${encodeURIComponent(query)}`,
+    )
+    if (!response.ok) throw new Error('search unavailable')
+    const payload = (await response.json()) as { data?: SecretarySuggestion[] }
+    if (requestId !== secretaryRequestId) return
+    secretarySuggestions.value = Array.isArray(payload.data) ? payload.data : []
+    secretarySearchDone.value = true
+  } catch {
+    if (requestId === secretaryRequestId) {
+      secretarySuggestions.value = []
+      secretarySearchDone.value = true
+    }
+  } finally {
+    if (requestId === secretaryRequestId) secretarySearchPending.value = false
+  }
+}
+
+function onSecretaryInput(value: unknown): void {
+  const text = String(value ?? '')
+  form.secretary_name = text
+  secretarySearchOpen.value = true
+  if (secretaryTimer) clearTimeout(secretaryTimer)
+  const query = text.trim()
+  if (query.length < 2) {
+    secretarySuggestions.value = []
+    secretarySearchDone.value = false
+    secretarySearchPending.value = false
+    return
+  }
+  secretarySearchPending.value = true
+  secretaryTimer = setTimeout(() => void searchSecretaries(query), 250)
+}
+
+function pickSecretary(suggestion: SecretarySuggestion): void {
+  if (secretaryTimer) clearTimeout(secretaryTimer)
+  secretaryRequestId += 1
+  form.secretary_name = suggestion.name
+  secretarySuggestions.value = []
+  secretarySearchDone.value = false
+  secretarySearchPending.value = false
+  secretarySearchOpen.value = false
+}
+
+function onSecretaryFocus(): void {
+  secretarySearchOpen.value = true
+  if (form.secretary_name.trim().length >= 2) onSecretaryInput(form.secretary_name)
+}
 
 const locationItems = computed<Array<{ label: string; value: string }>>(() =>
   locations.value.map((row: LocationOption) => ({
@@ -330,7 +395,55 @@ function submitAnother(): void {
           </UFormField>
         </div>
         <UFormField label="Secretary name (optional)" :error="fieldErrors.secretary_name">
-          <UInput v-model="form.secretary_name" class="w-full" placeholder="Your name" />
+          <div class="relative">
+            <UInput
+              :model-value="form.secretary_name"
+              class="w-full"
+              placeholder="Type at least 2 letters of your name"
+              autocomplete="off"
+              aria-label="Secretary name"
+              @update:model-value="onSecretaryInput"
+              @focus="onSecretaryFocus"
+              @blur="secretarySearchOpen = false"
+            />
+            <div
+              v-if="
+                secretarySearchOpen &&
+                form.secretary_name.trim().length >= 2 &&
+                (secretarySearchPending ||
+                  secretarySearchDone ||
+                  secretarySuggestions.length > 0)
+              "
+              class="absolute z-20 mt-1 w-full overflow-hidden rounded-lg border border-gray-200 bg-white shadow-lg dark:border-gray-700 dark:bg-gray-900"
+            >
+              <p v-if="secretarySearchPending" class="px-3 py-2 text-xs text-gray-500">
+                Searching…
+              </p>
+              <p
+                v-else-if="secretarySuggestions.length === 0"
+                class="px-3 py-2 text-xs text-gray-500"
+              >
+                No matching secretary, teacher, minister or pastor.
+              </p>
+              <ul v-else class="max-h-64 overflow-y-auto">
+                <li v-for="suggestion in secretarySuggestions" :key="suggestion.id">
+                  <button
+                    type="button"
+                    class="flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left text-sm hover:bg-gray-100 dark:hover:bg-gray-800"
+                    @mousedown.prevent="pickSecretary(suggestion)"
+                  >
+                    <span class="font-medium">{{ suggestion.name }}</span>
+                    <span class="text-xs text-gray-500">
+                      {{ suggestion.role_label
+                      }}<template v-if="suggestion.branch_name">
+                        · {{ suggestion.branch_name }}</template
+                      >
+                    </span>
+                  </button>
+                </li>
+              </ul>
+            </div>
+          </div>
         </UFormField>
         <div class="grid gap-2 sm:grid-cols-2">
           <label class="flex items-center gap-2 text-sm">

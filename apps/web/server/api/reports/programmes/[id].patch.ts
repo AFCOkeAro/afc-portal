@@ -11,6 +11,7 @@ import {
   throwValidation,
 } from '../../../utils/portal'
 import { directusAdminToken } from '../../../utils/directus-admin'
+import { listAreaBranchIds, resolveBranchAreaId } from '../../../utils/branch-area'
 import { directusFetch } from '../../../utils/directus'
 
 const ADMIN_ROLES = ['super_admin', 'area_admin', 'branch_admin', 'zone_admin']
@@ -188,33 +189,9 @@ export default defineEventHandler(async (event) => {
 
   let areaBranchIds: string[] | null = null
   if (['wedding', 'funeral'].includes(String(programme)) && existing.branch) {
-    try {
-      const branchRow = await directusFetch<{
-        data: { area?: string | null } | null
-      }>(event, `/items/branches/${encodeURIComponent(existing.branch)}`, {
-        accessToken: token,
-        query: { fields: 'area' },
-      })
-      const areaId = branchRow.data?.area ? String(branchRow.data.area) : ''
-      if (areaId) {
-        const rows = await directusFetch<{
-          data: Array<{ id: string; status?: string | null }>
-        }>(event, '/items/branches', {
-          accessToken: token,
-          query: {
-            filter: { area: { _eq: areaId } },
-            fields: 'id,status',
-            limit: -1,
-          },
-        })
-        const ids = (rows.data ?? [])
-          .filter((row) => !row.status || String(row.status) === 'active')
-          .map((row) => String(row.id))
-        areaBranchIds = ids.length > 0 ? ids : null
-      }
-    } catch {
-      areaBranchIds = null
-    }
+    const areaId = await resolveBranchAreaId(event, token, String(existing.branch))
+    const ids = await listAreaBranchIds(event, token, areaId)
+    areaBranchIds = ids.length > 0 ? ids : null
   }
   async function loadScopedPerson(
     personId: string | null,

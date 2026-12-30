@@ -730,6 +730,13 @@ watch(secretaryLocationId, (id: string) => {
     >
       <template #actions>
         <UButton
+          to="/avs-weekly-report"
+          target="_blank"
+          size="sm"
+          icon="i-lucide-clipboard-check"
+          label="Record weekly report"
+        />
+        <UButton
           to="/reports/outreach"
           color="neutral"
           variant="outline"

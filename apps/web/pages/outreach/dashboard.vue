@@ -82,7 +82,17 @@ const { data: recentLocations } = await useAsyncData(
     <PageHeader
       title="Outreach dashboard"
       description="Mission fields and secretaries — the AVS lists stay one tab away."
-    />
+    >
+      <template #actions>
+        <UButton
+          to="/avs-weekly-report"
+          target="_blank"
+          size="sm"
+          icon="i-lucide-clipboard-check"
+          label="Record weekly report"
+        />
+      </template>
+    </PageHeader>
     <SectionHubTabs group="outreach" active="dashboard" />
 
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
