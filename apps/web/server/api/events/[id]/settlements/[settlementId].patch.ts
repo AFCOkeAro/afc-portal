@@ -13,13 +13,17 @@ import {
   type PortalScope,
 } from '../../../../utils/portal'
 import { hasOwn, mergeEditableRow } from '../../../../utils/finance-actors'
-import { requireFinanceEditor } from '../../../../utils/event-access'
+import {
+  requireActiveCategory,
+  requireFinanceEditor,
+} from '../../../../utils/event-access'
 
 type FinanceEvent = Parameters<typeof findScopedItem>[0]
 
 const EDITABLE_KEYS = [
   'retired_to',
   'retired_to_label',
+  'category_key',
   'amount',
   'currency',
   'retired_on',
@@ -37,6 +41,7 @@ function settlementPayload(form: Record<string, unknown>): Record<string, unknow
   return {
     retired_to: form.retired_to,
     retired_to_label: form.retired_to_label,
+    category_key: form.category_key ?? null,
     amount: form.amount,
     currency: form.currency,
     retired_on: form.retired_on,
@@ -171,6 +176,9 @@ export default defineEventHandler(async (event) => {
     const parsed = settlementFormSchema.safeParse(merged)
     if (!parsed.success) throwValidation(parsed.error)
     const form = parsed.data
+    if (form.category_key) {
+      await requireActiveCategory(event, scope, form.category_key, 'category_key')
+    }
     await assertSettlementFitsExcess(event, scope, id, settlementId, Number(form.amount))
     const updated = await updateItem<Record<string, unknown>>(
       event,
