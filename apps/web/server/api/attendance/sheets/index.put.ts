@@ -20,6 +20,7 @@ import { throwStoreUnavailable, throwValidation } from '../../../utils/portal'
 import { notifyBranchSubmission } from '../../../utils/telegram-notify'
 import { directusFetch } from '../../../utils/directus'
 import { directusAdminToken } from '../../../utils/directus-admin'
+import { listAreaBranchIds, resolveBranchAreaId } from '../../../utils/branch-area'
 import { checkCrossBranchVisit } from '../../../utils/member-check'
 import { fetchTransferredOutIds } from '../../../utils/worker-availability'
 import { applySpecialProgrammePeople } from '../../../utils/special-programme-people'
@@ -215,29 +216,14 @@ export default defineEventHandler(async (event) => {
       }>,
     }))
     let allowedSpecialBranchIds = [form.branch]
-    const branchAreaId = branchRow.data[0]?.area ? String(branchRow.data[0].area) : ''
     if (
       form.kind === 'special' &&
-      ['wedding', 'funeral'].includes(String(form.special_program ?? '')) &&
-      branchAreaId
+      ['wedding', 'funeral'].includes(String(form.special_program ?? ''))
     ) {
-      try {
-        const areaBranches = await weeklyFetch<{
-          data: Array<{ id: string | number; status?: string | null }>
-        }>(event, token, '/items/branches', {
-          query: {
-            filter: { area: { _eq: branchAreaId } },
-            fields: 'id,status',
-            limit: -1,
-          },
-        })
-        const ids = (areaBranches.data ?? [])
-          .filter((row) => !row.status || String(row.status) === 'active')
-          .map((row) => String(row.id))
-        if (ids.length > 0) allowedSpecialBranchIds = ids
-      } catch {
-        // Branch-only fallback if area branches cannot be read.
-      }
+      const areaLookupToken = await directusAdminToken(event).catch(() => token)
+      const branchAreaId = await resolveBranchAreaId(event, areaLookupToken, form.branch)
+      const ids = await listAreaBranchIds(event, areaLookupToken, branchAreaId)
+      if (ids.length > 0) allowedSpecialBranchIds = ids
     }
     if (!sheetZone) sheetZone = branchRow.data[0]?.zone ?? null
     if (branchRow.data[0]) {

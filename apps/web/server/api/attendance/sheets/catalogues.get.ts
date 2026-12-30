@@ -4,6 +4,8 @@ import {
   weeklyFetch,
 } from '../../../utils/attendance-weekly'
 import { mergeFilters, throwStoreUnavailable } from '../../../utils/portal'
+import { directusAdminToken } from '../../../utils/directus-admin'
+import { resolveBranchAreaId } from '../../../utils/branch-area'
 import { resolvePrayerRoomTimes } from '@afc/shared'
 
 function mapMemberRows(
@@ -95,6 +97,7 @@ export default defineEventHandler(async (event) => {
   await assertWeeklyViewAccess(event, access, branch)
 
   const token = access.token
+  const lookupToken = await directusAdminToken(event).catch(() => token)
   try {
     const [cls, bscs, centres, branchRow, membersRes] = await Promise.all([
       weeklyFetch<{
@@ -151,15 +154,17 @@ export default defineEventHandler(async (event) => {
         data: {
           name: string
           area?: string | null
+          zone?: string | null
           prayer_room_time_1?: string | null
           prayer_room_time_2?: string | null
         }
-      }>(event, token, `/items/branches/${branch}`, {
-        query: { fields: 'name,area,prayer_room_time_1,prayer_room_time_2' },
+      }>(event, lookupToken, `/items/branches/${branch}`, {
+        query: { fields: 'name,area,zone,prayer_room_time_1,prayer_room_time_2' },
       }).catch(() => ({
         data: {
           name: '',
           area: null,
+          zone: null,
           prayer_room_time_1: null,
           prayer_room_time_2: null,
         },
@@ -170,7 +175,7 @@ export default defineEventHandler(async (event) => {
           first_name?: string | null
           last_name?: string | null
         }>
-      }>(event, token, '/items/people', {
+      }>(event, lookupToken, '/items/people', {
         query: {
           filter: {
             _and: [{ branch: { _eq: branch } }, { status: { _eq: 'active' } }],
@@ -189,12 +194,8 @@ export default defineEventHandler(async (event) => {
     ])
     const branchName = branchRow.data?.name ?? ''
     const members = mapMemberRows(membersRes.data ?? [])
-    const areaMembers = await loadAreaMembers(
-      event,
-      token,
-      branchRow.data?.area ? String(branchRow.data.area) : '',
-      members,
-    )
+    const areaId = await resolveBranchAreaId(event, lookupToken, branch)
+    const areaMembers = await loadAreaMembers(event, lookupToken, areaId, members)
     return {
       data: {
         ssClasses: cls.data.map((c) => ({
