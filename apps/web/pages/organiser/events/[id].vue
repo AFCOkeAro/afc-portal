@@ -1916,7 +1916,7 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
               </p>
             </UCard>
             <UCard>
-              <p class="text-xs uppercase tracking-wide text-gray-500">Spent</p>
+              <p class="text-xs uppercase tracking-wide text-gray-500">Gross spent</p>
               <p class="mt-1 text-xl font-bold tabular-nums">
                 {{ formatMoney(expenseTotal, event.currency) }}
               </p>
@@ -1928,7 +1928,9 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
               </p>
             </UCard>
             <UCard>
-              <p class="text-xs uppercase tracking-wide text-gray-500">Balance</p>
+              <p class="text-xs uppercase tracking-wide text-gray-500">
+                Balance (income − gross spent)
+              </p>
               <p class="mt-1 text-xl font-bold tabular-nums">
                 {{ formatMoney(incomeTotal - expenseTotal, event.currency) }}
               </p>
@@ -2029,7 +2031,7 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
                             color="neutral"
                             variant="ghost"
                             icon="i-lucide-pencil"
-                            label="Edit"
+                            title="Edit budget line"
                             :aria-label="`Edit budget line for ${b.category_key}`"
                             @click="openBudgetEdit(b)"
                           />
@@ -2123,7 +2125,7 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
                             color="neutral"
                             variant="ghost"
                             icon="i-lucide-pencil"
-                            label="Edit"
+                            title="Edit income"
                             :aria-label="`Edit income from ${row.source}`"
                             @click="openIncomeEdit(row)"
                           />
@@ -2132,7 +2134,7 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
                             color="error"
                             variant="ghost"
                             icon="i-lucide-trash-2"
-                            label="Void"
+                            title="Void income"
                             :aria-label="`Void income from ${row.source}`"
                             @click="openIncomeVoid(row)"
                           />
@@ -2203,7 +2205,7 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
                         color="neutral"
                         variant="ghost"
                         icon="i-lucide-pencil"
-                        label="Edit"
+                        title="Edit expense"
                         :aria-label="`Edit expense group and person for ${row.category}`"
                         @click="openExpenseEdit(row)"
                       />

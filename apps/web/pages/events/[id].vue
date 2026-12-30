@@ -3630,7 +3630,7 @@ const combinedReportText = computed(() => {
   )
   if (canExpenses.value) {
     lines.push(
-      `Finance: income ${formatMoney(incomeTotal.value)} · spent ${formatMoney(spentTotal.value)} · balance ${formatMoney(financeBalance.value)} · budget planned ${formatMoney(budgetTotals.value.planned)}`,
+      `Finance: income ${formatMoney(incomeTotal.value)} · gross spent ${formatMoney(spentTotal.value)} · departmental returns ${formatMoney(departmentalReturnTotal.value)} · net actual ${formatMoney(netActualTotal.value)} · balance ${formatMoney(financeBalance.value)} · budget planned ${formatMoney(budgetTotals.value.planned)}`,
     )
   }
   lines.push('')
@@ -4621,6 +4621,8 @@ const departmentalReturnTotal = computed(() =>
     0,
   ),
 )
+/** Net actual = recorded gross expenses less departmental returns. */
+const netActualTotal = computed(() => spentTotal.value - departmentalReturnTotal.value)
 
 const departmentalReturnByCategory = computed(() => {
   const totals = new Map<string, number>()
@@ -5504,13 +5506,19 @@ async function loadBudgets(): Promise<void> {
 
 const budgetTotals = computed(() => {
   let planned = 0
+  let grossActual = 0
+  let returned = 0
   let actual = 0
   for (const line of budgetVariance.value) {
     planned += Number(line.budget ?? 0)
+    grossActual += Number(line.grossActual ?? 0)
+    returned += Number(line.returned ?? 0)
     actual += Number(line.actual ?? 0)
   }
   return {
     planned,
+    grossActual,
+    returned,
     actual,
     left: planned - actual,
     pct: planned > 0 ? Math.round((actual / planned) * 100) : actual > 0 ? 100 : 0,
@@ -5553,6 +5561,7 @@ const budgetVariance = computed(() => {
         label: cat.label,
         lineId: planned ? String(planned.id) : null,
         budget,
+        grossActual,
         actual,
         returned,
         left: budget === null ? null : budget - actual,
@@ -5565,9 +5574,16 @@ const budgetVariance = computed(() => {
       }
     })
     .filter(
-      (line: { key: string; budget: number | null; actual: number; returned: number }) =>
+      (line: {
+        key: string
+        budget: number | null
+        grossActual: number
+        actual: number
+        returned: number
+      }) =>
         ['feeding', 'publicity', 'transport'].includes(line.key) ||
         line.budget !== null ||
+        line.grossActual > 0 ||
         line.actual > 0 ||
         line.returned > 0,
     )
@@ -9397,28 +9413,62 @@ watch(
 
               <div
                 v-if="canExpenses"
-                class="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+                class="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-5"
               >
-                <div class="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
-                  <p class="text-xs uppercase tracking-wide text-gray-500">Income</p>
+                <div
+                  class="rounded-xl border border-emerald-200 bg-emerald-50 p-3 dark:border-emerald-900 dark:bg-emerald-950/40"
+                >
+                  <p
+                    class="text-xs uppercase tracking-wide text-emerald-700 dark:text-emerald-300"
+                  >
+                    Income
+                  </p>
                   <p class="mt-1 text-lg font-bold tabular-nums">
                     {{ formatMoney(incomeTotal) }}
                   </p>
                 </div>
-                <div class="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
-                  <p class="text-xs uppercase tracking-wide text-gray-500">Spent</p>
+                <div
+                  class="rounded-xl border border-rose-200 bg-rose-50 p-3 dark:border-rose-900 dark:bg-rose-950/40"
+                >
+                  <p
+                    class="text-xs uppercase tracking-wide text-rose-700 dark:text-rose-300"
+                  >
+                    Gross spent
+                  </p>
                   <p class="mt-1 text-lg font-bold tabular-nums">
                     {{ formatMoney(spentTotal) }}
                   </p>
                 </div>
-                <div class="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
-                  <p class="text-xs uppercase tracking-wide text-gray-500">Balance</p>
+                <div
+                  class="rounded-xl border border-violet-300 bg-violet-100 p-3 ring-1 ring-violet-300 dark:border-violet-700 dark:bg-violet-950/60 dark:ring-violet-700"
+                >
+                  <p
+                    class="text-xs uppercase tracking-wide text-violet-700 dark:text-violet-200"
+                  >
+                    Net actual
+                  </p>
+                  <p class="mt-1 text-lg font-bold tabular-nums">
+                    {{ formatMoney(netActualTotal) }}
+                  </p>
+                </div>
+                <div
+                  class="rounded-xl border border-sky-200 bg-sky-50 p-3 dark:border-sky-900 dark:bg-sky-950/40"
+                >
+                  <p
+                    class="text-xs uppercase tracking-wide text-sky-700 dark:text-sky-300"
+                  >
+                    Balance
+                  </p>
                   <p class="mt-1 text-lg font-bold tabular-nums">
                     {{ formatMoney(financeBalance) }}
                   </p>
                 </div>
-                <div class="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
-                  <p class="text-xs uppercase tracking-wide text-gray-500">
+                <div
+                  class="rounded-xl border border-indigo-200 bg-indigo-50 p-3 dark:border-indigo-900 dark:bg-indigo-950/40"
+                >
+                  <p
+                    class="text-xs uppercase tracking-wide text-indigo-700 dark:text-indigo-300"
+                  >
                     Budget planned
                   </p>
                   <p class="mt-1 text-lg font-bold tabular-nums">
@@ -10367,7 +10417,7 @@ watch(
             <div
               v-if="dash"
               id="event-summary-kpis"
-              class="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6"
+              class="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-7"
             >
               <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
                 <p class="text-xl font-bold tabular-nums">
@@ -10391,29 +10441,55 @@ watch(
                 </p>
                 <p class="text-xs text-gray-500">Checked in</p>
               </div>
-              <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+              <div
+                class="rounded-xl border border-emerald-200 bg-emerald-50 p-3 dark:border-emerald-900 dark:bg-emerald-950/40"
+              >
                 <p class="text-xl font-bold tabular-nums">
                   {{ formatMoney(incomeTotal) }}
                 </p>
-                <p class="text-xs text-gray-500">Income received</p>
+                <p class="text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                  Income received
+                </p>
               </div>
-              <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+              <div
+                class="rounded-xl border border-indigo-200 bg-indigo-50 p-3 dark:border-indigo-900 dark:bg-indigo-950/40"
+              >
                 <p class="text-xl font-bold tabular-nums">
                   {{ formatMoney(budgetTotals.planned) }}
                 </p>
-                <p class="text-xs text-gray-500">Budget planned</p>
+                <p class="text-xs font-medium text-indigo-700 dark:text-indigo-300">
+                  Budget planned
+                </p>
               </div>
-              <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+              <div
+                class="rounded-xl border border-rose-200 bg-rose-50 p-3 dark:border-rose-900 dark:bg-rose-950/40"
+              >
                 <p class="text-xl font-bold tabular-nums">
                   {{ formatMoney(spentTotal) }}
                 </p>
-                <p class="text-xs text-gray-500">Spent</p>
+                <p class="text-xs font-medium text-rose-700 dark:text-rose-300">
+                  Gross spent
+                </p>
               </div>
-              <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+              <div
+                class="rounded-xl border border-violet-300 bg-violet-100 p-3 ring-1 ring-violet-300 dark:border-violet-700 dark:bg-violet-950/60 dark:ring-violet-700"
+              >
+                <p class="text-xl font-bold tabular-nums">
+                  {{ formatMoney(netActualTotal) }}
+                </p>
+                <p class="text-xs font-semibold text-violet-700 dark:text-violet-200">
+                  Net actual
+                </p>
+              </div>
+              <div
+                class="rounded-xl border border-sky-200 bg-sky-50 p-3 dark:border-sky-900 dark:bg-sky-950/40"
+              >
                 <p class="text-xl font-bold tabular-nums">
                   {{ formatMoney(financeBalance) }}
                 </p>
-                <p class="text-xs text-gray-500">Balance (in − out)</p>
+                <p class="text-xs font-medium text-sky-700 dark:text-sky-300">
+                  Balance (income − gross spent)
+                </p>
               </div>
             </div>
             <div v-if="dash" class="mt-2 flex justify-end">
@@ -11019,44 +11095,94 @@ watch(
               file-name="money-overview.png"
             />
           </div>
-          <div class="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
-            <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+          <p class="mt-1 text-xs text-gray-500">
+            Gross spent is every recorded expense. Net actual subtracts departmental
+            returns from the categories they belong to.
+          </p>
+          <div class="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div
+              class="rounded-xl border border-emerald-200 bg-emerald-50 p-3 dark:border-emerald-900 dark:bg-emerald-950/40"
+            >
               <p class="text-xl font-bold tabular-nums">{{ formatMoney(incomeTotal) }}</p>
-              <p class="text-xs text-gray-500">Income received</p>
+              <p class="text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                Income received
+              </p>
             </div>
-            <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+            <div
+              class="rounded-xl border border-indigo-200 bg-indigo-50 p-3 dark:border-indigo-900 dark:bg-indigo-950/40"
+            >
               <p class="text-xl font-bold tabular-nums">
                 {{ formatMoney(budgetTotals.planned) }}
               </p>
-              <p class="text-xs text-gray-500">Total budget planned</p>
+              <p class="text-xs font-medium text-indigo-700 dark:text-indigo-300">
+                Total budget planned
+              </p>
             </div>
-            <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+            <div
+              class="rounded-xl border border-rose-200 bg-rose-50 p-3 dark:border-rose-900 dark:bg-rose-950/40"
+            >
               <p class="text-xl font-bold tabular-nums">{{ formatMoney(spentTotal) }}</p>
-              <p class="text-xs text-gray-500">Spent</p>
+              <p class="text-xs font-medium text-rose-700 dark:text-rose-300">
+                Gross spent
+              </p>
             </div>
-            <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+            <div
+              class="rounded-xl border border-cyan-200 bg-cyan-50 p-3 dark:border-cyan-900 dark:bg-cyan-950/40"
+            >
+              <p class="text-xl font-bold tabular-nums">
+                {{ formatMoney(departmentalReturnTotal) }}
+              </p>
+              <p class="text-xs font-medium text-cyan-700 dark:text-cyan-300">
+                Departmental returns
+              </p>
+            </div>
+            <div
+              class="rounded-xl border border-violet-300 bg-violet-100 p-3 ring-1 ring-violet-300 dark:border-violet-700 dark:bg-violet-950/60 dark:ring-violet-700"
+            >
+              <p
+                class="text-xl font-bold tabular-nums text-violet-900 dark:text-violet-50"
+              >
+                {{ formatMoney(netActualTotal) }}
+              </p>
+              <p class="text-xs font-semibold text-violet-700 dark:text-violet-200">
+                Net actual (gross spent − returns)
+              </p>
+            </div>
+            <div
+              class="rounded-xl border border-sky-200 bg-sky-50 p-3 dark:border-sky-900 dark:bg-sky-950/40"
+            >
               <p
                 class="text-xl font-bold tabular-nums"
                 :class="financeBalance < 0 ? 'text-red-600 dark:text-red-400' : ''"
               >
                 {{ formatMoney(financeBalance) }}
               </p>
-              <p class="text-xs text-gray-500">Balance (in − out)</p>
+              <p class="text-xs font-medium text-sky-700 dark:text-sky-300">
+                Balance (income − gross spent)
+              </p>
             </div>
-            <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+            <div
+              class="rounded-xl border border-teal-200 bg-teal-50 p-3 dark:border-teal-900 dark:bg-teal-950/40"
+            >
               <p class="text-xl font-bold tabular-nums">
                 {{ formatMoney(settledTotal) }}
               </p>
-              <p class="text-xs text-gray-500">Retired (returned)</p>
+              <p class="text-xs font-medium text-teal-700 dark:text-teal-300">
+                Retired (returned)
+              </p>
             </div>
-            <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+            <div
+              class="rounded-xl border border-amber-200 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/40"
+            >
               <p
                 class="text-xl font-bold tabular-nums"
                 :class="outstandingExcess < 0 ? 'text-red-600 dark:text-red-400' : ''"
               >
                 {{ formatMoney(outstandingExcess) }}
               </p>
-              <p class="text-xs text-gray-500">Excess still to retire</p>
+              <p class="text-xs font-medium text-amber-700 dark:text-amber-300">
+                Excess still to retire
+              </p>
             </div>
           </div>
           <p
@@ -11243,7 +11369,7 @@ watch(
                           color="neutral"
                           variant="ghost"
                           icon="i-lucide-pencil"
-                          label="Edit"
+                          title="Edit income"
                           :aria-label="`Edit income from ${sourceLabelOf(String(row.source), row.source_other_label)}`"
                           @click="openIncomeEdit(row)"
                         />
@@ -11252,7 +11378,7 @@ watch(
                           color="error"
                           variant="ghost"
                           icon="i-lucide-trash-2"
-                          label="Void"
+                          title="Void income"
                           :aria-label="`Void income from ${sourceLabelOf(String(row.source), row.source_other_label)}`"
                           @click="openIncomeVoid(row)"
                         />
@@ -11313,7 +11439,7 @@ watch(
                           color="neutral"
                           variant="ghost"
                           icon="i-lucide-pencil"
-                          label="Edit"
+                          title="Edit retirement"
                           :aria-label="`Edit retirement to ${row.retired_to_label}`"
                           @click="openSettlementEdit(row)"
                         />
@@ -11322,7 +11448,7 @@ watch(
                           color="error"
                           variant="ghost"
                           icon="i-lucide-trash-2"
-                          label="Delete"
+                          title="Delete retirement"
                           :aria-label="`Delete retirement to ${row.retired_to_label}`"
                           @click="openSettlementDelete(row)"
                         />
@@ -11443,7 +11569,7 @@ watch(
                         color="neutral"
                         variant="ghost"
                         icon="i-lucide-pencil"
-                        label="Edit"
+                        title="Edit departmental return"
                         :aria-label="`Edit departmental return from ${row.department_label}`"
                         @click="openDepartmentalReturnEdit(row)"
                       />
@@ -11452,7 +11578,7 @@ watch(
                         color="error"
                         variant="ghost"
                         icon="i-lucide-trash-2"
-                        label="Delete"
+                        title="Delete departmental return"
                         :aria-label="`Delete departmental return from ${row.department_label}`"
                         @click="openDepartmentalReturnDelete(row)"
                       />
@@ -11539,7 +11665,7 @@ watch(
                       color="neutral"
                       variant="ghost"
                       icon="i-lucide-pencil"
-                      label="Edit"
+                      title="Edit released funds"
                       :aria-label="`Edit funds released to ${row.holder_label}`"
                       @click="openAllocationEdit(row)"
                     />
@@ -11761,7 +11887,7 @@ watch(
         </UModal>
 
         <!-- Budget vs actual (AFC-825): per-category plan against summed
-          spend. Bars read actual/budget; revision = record again. -->
+          gross spend, with departmental returns shown so net actual is clear. -->
         <UCard class="mb-3" id="budget-vs-actual">
           <div class="flex items-start justify-between gap-2">
             <h3 class="text-sm font-semibold">Budget vs actual</h3>
@@ -11772,8 +11898,8 @@ watch(
           </div>
           <p class="mt-1 text-xs text-gray-500">
             Feeding, Publicity and Transportation are the default lines. Pick another
-            category in the form below to add it. Departmental returns reduce that
-            category's net actual spend here.
+            category in the form below to add it. Gross spent is the sum of recorded
+            expenses; net actual subtracts each category's departmental returns.
           </p>
           <p v-if="budgetError" class="mt-1 text-xs text-red-600 dark:text-red-400">
             {{ budgetError }}
@@ -11844,7 +11970,8 @@ watch(
                 <span class="inline-block size-2 rounded-full bg-sky-500" /> Budget
               </span>
               <span class="flex items-center gap-1">
-                <span class="inline-block size-2 rounded-full bg-primary-500" /> Actual
+                <span class="inline-block size-2 rounded-full bg-primary-500" /> Net
+                actual
               </span>
               <span class="flex items-center gap-1">
                 <span class="inline-block size-2 rounded-full bg-red-500" /> Over budget
@@ -11852,117 +11979,153 @@ watch(
             </div>
           </div>
 
-          <table
-            v-if="!budgetError && !budgetsPending"
-            class="mt-4 w-full text-left text-sm"
-          >
-            <thead>
-              <tr
-                class="border-b border-gray-200 text-xs uppercase tracking-wide text-gray-500 dark:border-gray-800"
-              >
-                <th class="py-2 pr-2 font-medium">Category</th>
-                <th class="py-2 pr-2 text-right font-medium">Budget</th>
-                <th class="py-2 pr-2 text-right font-medium">Actual</th>
-                <th class="py-2 pr-2 text-right font-medium">Left</th>
-                <th class="py-2 font-medium">Spend</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="line in budgetVariance"
-                :key="line.key"
-                class="border-b border-gray-100 dark:border-gray-800"
-              >
-                <td class="py-2 pr-2 font-medium capitalize">{{ line.label }}</td>
-                <td class="py-2 pr-2 text-right tabular-nums">
-                  {{ line.budget === null ? '—' : line.budget.toFixed(2) }}
-                </td>
-                <td class="py-2 pr-2 text-right tabular-nums">
-                  {{ line.actual.toFixed(2) }}
-                </td>
-                <td
-                  class="py-2 pr-2 text-right tabular-nums"
-                  :class="
-                    line.left !== null && line.left < 0
-                      ? 'text-red-600 dark:text-red-400'
-                      : ''
-                  "
+          <div class="mt-4 overflow-x-auto">
+            <table
+              v-if="!budgetError && !budgetsPending"
+              class="w-full min-w-[760px] text-left text-sm"
+            >
+              <thead>
+                <tr
+                  class="border-b border-gray-200 text-xs uppercase tracking-wide text-gray-500 dark:border-gray-800"
                 >
-                  {{ line.left === null ? '—' : line.left.toFixed(2) }}
-                </td>
-                <td class="py-2">
-                  <div class="flex items-center gap-2">
+                  <th class="py-2 pr-2 font-medium">Category</th>
+                  <th class="py-2 pr-2 text-right font-medium">Budget</th>
+                  <th class="py-2 pr-2 text-right font-medium">Gross spent</th>
+                  <th class="py-2 pr-2 text-right font-medium">Returns</th>
+                  <th
+                    class="py-2 pr-2 text-right font-medium text-violet-700 dark:text-violet-300"
+                  >
+                    Net actual
+                  </th>
+                  <th class="py-2 pr-2 text-right font-medium">Left</th>
+                  <th class="py-2 font-medium">Spend</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="line in budgetVariance"
+                  :key="line.key"
+                  class="border-b border-gray-100 dark:border-gray-800"
+                >
+                  <td class="py-2 pr-2 font-medium capitalize">{{ line.label }}</td>
+                  <td class="py-2 pr-2 text-right tabular-nums">
+                    {{ line.budget === null ? '—' : line.budget.toFixed(2) }}
+                  </td>
+                  <td
+                    class="py-2 pr-2 text-right tabular-nums text-rose-700 dark:text-rose-300"
+                  >
+                    {{ line.grossActual.toFixed(2) }}
+                  </td>
+                  <td
+                    class="py-2 pr-2 text-right tabular-nums text-cyan-700 dark:text-cyan-300"
+                  >
+                    {{ line.returned > 0 ? `−${line.returned.toFixed(2)}` : '—' }}
+                  </td>
+                  <td
+                    class="py-2 pr-2 text-right font-medium tabular-nums text-violet-700 dark:text-violet-300"
+                  >
+                    {{ line.actual.toFixed(2) }}
+                  </td>
+                  <td
+                    class="py-2 pr-2 text-right tabular-nums"
+                    :class="
+                      line.left !== null && line.left < 0
+                        ? 'text-red-600 dark:text-red-400'
+                        : ''
+                    "
+                  >
+                    {{ line.left === null ? '—' : line.left.toFixed(2) }}
+                  </td>
+                  <td class="py-2">
+                    <div class="flex items-center gap-2">
+                      <div
+                        class="h-2 min-w-16 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800"
+                      >
+                        <div
+                          class="h-full rounded-full"
+                          :class="
+                            line.left !== null && line.left < 0
+                              ? 'bg-red-500'
+                              : 'bg-primary-500'
+                          "
+                          :style="{ width: `${line.pct}%` }"
+                        />
+                      </div>
+                      <UButton
+                        v-if="line.lineId && canRecordExpenses"
+                        size="xs"
+                        color="neutral"
+                        variant="ghost"
+                        icon="i-lucide-pencil"
+                        :aria-label="`Edit budget line for ${line.label}`"
+                        title="Edit this budget line"
+                        @click="openBudgetEdit(line.lineId)"
+                      />
+                      <UButton
+                        v-if="line.lineId"
+                        size="xs"
+                        color="neutral"
+                        variant="ghost"
+                        icon="i-lucide-trash-2"
+                        :loading="budgetDeleting === line.lineId"
+                        :aria-label="`Remove budget line for ${line.label}`"
+                        title="Remove this budget line"
+                        @click="removeBudgetLine(line.lineId)"
+                      />
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr class="border-t-2 border-gray-300 font-semibold dark:border-gray-700">
+                  <td class="py-2 pr-2">Total</td>
+                  <td class="py-2 pr-2 text-right tabular-nums">
+                    {{ budgetTotals.planned.toFixed(2) }}
+                  </td>
+                  <td
+                    class="py-2 pr-2 text-right tabular-nums text-rose-700 dark:text-rose-300"
+                  >
+                    {{ budgetTotals.grossActual.toFixed(2) }}
+                  </td>
+                  <td
+                    class="py-2 pr-2 text-right tabular-nums text-cyan-700 dark:text-cyan-300"
+                  >
+                    {{
+                      budgetTotals.returned > 0
+                        ? `−${budgetTotals.returned.toFixed(2)}`
+                        : '—'
+                    }}
+                  </td>
+                  <td
+                    class="py-2 pr-2 text-right tabular-nums text-violet-700 dark:text-violet-300"
+                  >
+                    {{ budgetTotals.actual.toFixed(2) }}
+                  </td>
+                  <td
+                    class="py-2 pr-2 text-right tabular-nums"
+                    :class="
+                      budgetTotals.left < 0
+                        ? 'text-red-600 dark:text-red-400'
+                        : 'text-green-600'
+                    "
+                  >
+                    {{ budgetTotals.left.toFixed(2) }}
+                  </td>
+                  <td class="py-2">
                     <div
-                      class="h-2 min-w-16 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800"
+                      class="h-2 min-w-16 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800"
                     >
                       <div
                         class="h-full rounded-full"
-                        :class="
-                          line.left !== null && line.left < 0
-                            ? 'bg-red-500'
-                            : 'bg-primary-500'
-                        "
-                        :style="{ width: `${line.pct}%` }"
+                        :class="budgetTotals.left < 0 ? 'bg-red-500' : 'bg-primary-500'"
+                        :style="{ width: `${Math.min(100, budgetTotals.pct)}%` }"
                       />
                     </div>
-                    <UButton
-                      v-if="line.lineId && canRecordExpenses"
-                      size="xs"
-                      color="neutral"
-                      variant="ghost"
-                      icon="i-lucide-pencil"
-                      :aria-label="`Edit budget line for ${line.label}`"
-                      title="Edit this budget line"
-                      @click="openBudgetEdit(line.lineId)"
-                    />
-                    <UButton
-                      v-if="line.lineId"
-                      size="xs"
-                      color="neutral"
-                      variant="ghost"
-                      icon="i-lucide-trash-2"
-                      :loading="budgetDeleting === line.lineId"
-                      :aria-label="`Remove budget line for ${line.label}`"
-                      title="Remove this budget line"
-                      @click="removeBudgetLine(line.lineId)"
-                    />
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-            <tfoot>
-              <tr class="border-t-2 border-gray-300 font-semibold dark:border-gray-700">
-                <td class="py-2 pr-2">Total</td>
-                <td class="py-2 pr-2 text-right tabular-nums">
-                  {{ budgetTotals.planned.toFixed(2) }}
-                </td>
-                <td class="py-2 pr-2 text-right tabular-nums">
-                  {{ budgetTotals.actual.toFixed(2) }}
-                </td>
-                <td
-                  class="py-2 pr-2 text-right tabular-nums"
-                  :class="
-                    budgetTotals.left < 0
-                      ? 'text-red-600 dark:text-red-400'
-                      : 'text-green-600'
-                  "
-                >
-                  {{ budgetTotals.left.toFixed(2) }}
-                </td>
-                <td class="py-2">
-                  <div
-                    class="h-2 min-w-16 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800"
-                  >
-                    <div
-                      class="h-full rounded-full"
-                      :class="budgetTotals.left < 0 ? 'bg-red-500' : 'bg-primary-500'"
-                      :style="{ width: `${Math.min(100, budgetTotals.pct)}%` }"
-                    />
-                  </div>
-                </td>
-              </tr>
-            </tfoot>
-          </table>
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
           <p
             v-if="budgetTotals.actual > budgetTotals.planned && budgetTotals.planned > 0"
             class="mt-2 text-xs font-medium text-red-600 dark:text-red-400"
@@ -12332,14 +12495,14 @@ watch(
                       color="neutral"
                       variant="ghost"
                       icon="i-lucide-pencil"
-                      label="Edit"
+                      title="Edit expense"
                       :aria-label="`Edit expense group and person for ${expenseCategoryLabel(row)}`"
                       @click="openExpenseEdit(row)"
                     />
                   </td>
                 </tr>
                 <tr class="font-medium">
-                  <td class="px-3 py-2">Total</td>
+                  <td class="px-3 py-2">Gross expenses total</td>
                   <td class="px-3 py-2" />
                   <td class="px-3 py-2" />
                   <td class="px-3 py-2 tabular-nums">
@@ -12357,6 +12520,10 @@ watch(
               </tbody>
             </table>
           </div>
+          <p class="mt-2 text-xs text-gray-500">
+            Gross expenses total is the sum of recorded spend. Departmental returns and
+            net actual are shown in Money overview and Budget vs actual.
+          </p>
         </UCard>
       </section>
 
