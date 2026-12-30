@@ -4413,6 +4413,11 @@ const incomeEditForm = ref({
 const incomeEditFieldErrors = ref<Record<string, string>>({})
 const savingIncomeEdit = ref(false)
 const incomeEditError = ref('')
+const showIncomeVoidForm = ref(false)
+const voidingIncome = ref<EventIncomeRow | null>(null)
+const incomeVoidReason = ref('')
+const incomeVoidError = ref('')
+const savingIncomeVoid = ref(false)
 const settlementForm = ref({
   retired_to: 'parent_church',
   retired_to_label: '',
@@ -4672,6 +4677,38 @@ async function submitIncomeEdit(): Promise<void> {
     incomeEditFieldErrors.value = error.fields ?? {}
   } finally {
     savingIncomeEdit.value = false
+  }
+}
+
+function openIncomeVoid(row: EventIncomeRow): void {
+  voidingIncome.value = row
+  incomeVoidReason.value = ''
+  incomeVoidError.value = ''
+  showIncomeVoidForm.value = true
+}
+
+async function submitIncomeVoid(): Promise<void> {
+  const row = voidingIncome.value
+  if (!row) return
+  incomeVoidError.value = ''
+  if (incomeVoidReason.value.trim() === '') {
+    incomeVoidError.value = 'Give a reason for voiding this income'
+    return
+  }
+  savingIncomeVoid.value = true
+  try {
+    await api.remove(`/api/events/${id}/income/${row.id}`, {
+      body: { reason: incomeVoidReason.value.trim() },
+    })
+    showIncomeVoidForm.value = false
+    voidingIncome.value = null
+    incomeVoidReason.value = ''
+    await loadFinances()
+  } catch (cause) {
+    incomeVoidError.value =
+      (cause as { message?: string }).message ?? 'Could not void that income'
+  } finally {
+    savingIncomeVoid.value = false
   }
 }
 
@@ -10832,15 +10869,26 @@ watch(
                       {{ expenseAmountVisible ? formatExpenseAmount(row) : '—' }}
                     </td>
                     <td class="px-3 py-2 text-right">
-                      <UButton
-                        size="xs"
-                        color="neutral"
-                        variant="ghost"
-                        icon="i-lucide-pencil"
-                        label="Edit"
-                        :aria-label="`Edit income from ${sourceLabelOf(String(row.source), row.source_other_label)}`"
-                        @click="openIncomeEdit(row)"
-                      />
+                      <div class="flex justify-end gap-1">
+                        <UButton
+                          size="xs"
+                          color="neutral"
+                          variant="ghost"
+                          icon="i-lucide-pencil"
+                          label="Edit"
+                          :aria-label="`Edit income from ${sourceLabelOf(String(row.source), row.source_other_label)}`"
+                          @click="openIncomeEdit(row)"
+                        />
+                        <UButton
+                          size="xs"
+                          color="error"
+                          variant="ghost"
+                          icon="i-lucide-trash-2"
+                          label="Void"
+                          :aria-label="`Void income from ${sourceLabelOf(String(row.source), row.source_other_label)}`"
+                          @click="openIncomeVoid(row)"
+                        />
+                      </div>
                     </td>
                   </tr>
                 </tbody>
@@ -12313,6 +12361,55 @@ watch(
               label="Save income"
               :loading="savingIncomeEdit"
               @click="submitIncomeEdit()"
+            />
+          </div>
+        </template>
+      </UModal>
+
+      <UModal
+        v-if="canRecordExpenses"
+        v-model:open="showIncomeVoidForm"
+        title="Void income"
+        description="This removes the income from balances, lists and reports, but keeps an audit record of who voided it, when and why."
+      >
+        <template #body>
+          <p v-if="incomeVoidError" class="mt-1 text-xs text-red-600 dark:text-red-400">
+            {{ incomeVoidError }}
+          </p>
+          <p v-if="voidingIncome" class="mt-1 text-sm text-gray-600 dark:text-gray-300">
+            Voiding
+            <strong>
+              {{
+                sourceLabelOf(
+                  String(voidingIncome.source),
+                  voidingIncome.source_other_label,
+                )
+              }}
+            </strong>
+            — {{ formatExpenseAmount(voidingIncome) }} on
+            {{ formatDay(voidingIncome.received_on) }}.
+          </p>
+          <UFormField label="Reason for voiding" required class="mt-3">
+            <UTextarea
+              v-model="incomeVoidReason"
+              class="w-full"
+              :rows="3"
+              placeholder="e.g. Duplicate entry"
+            />
+          </UFormField>
+          <div class="mt-3 flex justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showIncomeVoidForm = false"
+            />
+            <UButton
+              color="error"
+              size="sm"
+              label="Void income"
+              :loading="savingIncomeVoid"
+              @click="submitIncomeVoid()"
             />
           </div>
         </template>

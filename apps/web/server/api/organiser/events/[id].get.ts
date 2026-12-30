@@ -232,7 +232,7 @@ export default defineEventHandler(async (event) => {
         '/items/event_income',
         {
           query: {
-            filter: { event: { _eq: id } },
+            filter: { _and: [{ event: { _eq: id } }, { voided_at: { _null: true } }] },
             fields:
               'id,event,source,source_other_label,amount,currency,received_on,reference,notes,transaction_by_name,recorded_by,created_at',
             sort: '-received_on',

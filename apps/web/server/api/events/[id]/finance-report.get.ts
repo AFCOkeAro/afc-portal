@@ -120,7 +120,7 @@ export default defineEventHandler(async (event) => {
     )
     const [income, expenses, budgets, settlements, allocations] = await Promise.all([
       listItems<Row>(event, scope, 'event_income', {
-        filter: predicate,
+        filter: mergeFilters(predicate, { voided_at: { _null: true } }),
         fields: [
           'source',
           'source_other_label',
