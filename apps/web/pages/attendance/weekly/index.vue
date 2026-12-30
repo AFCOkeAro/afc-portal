@@ -333,18 +333,17 @@ function initialSpecialProgram(): string {
     typeof route.query.special_program === 'string' ? route.query.special_program : ''
   if ((ATTENDANCE_SPECIAL_PROGRAMS as readonly string[]).includes(raw)) return raw
   if (route.query.mode === 'special') return 'wedding'
-  return 'easter_retreat'
+  return 'wedding'
 }
 const specialProgram = ref(initialSpecialProgram())
-const specialProgramOptions = computed(() => {
-  const ordered = isRetreatRallyProgramme(specialProgram.value)
-    ? RETREAT_RALLY_KEYS
-    : ATTENDANCE_SPECIAL_PROGRAMS.filter((value) => !RETREAT_RALLY_KEYS.includes(value))
-  return [...new Set(ordered)].map((value) => ({
+const specialProgramOptions = computed(() =>
+  ATTENDANCE_SPECIAL_PROGRAMS.filter(
+    (value, index, list) => list.indexOf(value) === index,
+  ).map((value) => ({
     value,
     label: ATTENDANCE_SPECIAL_PROGRAM_LABELS[value] ?? value,
-  }))
-})
+  })),
+)
 const specialNote = ref('')
 const costBreakdown = ref<Record<string, string>>(
   Object.fromEntries(ATTENDANCE_COST_BREAKDOWN_KEYS.map((key) => [key, ''])),
@@ -2110,24 +2109,29 @@ watch(kind, async (next: SheetKind) => {
 
 watch(
   () => [route.query.kind, route.query.special_program] as const,
-  ([nextKind, nextProgram]: readonly [unknown, unknown]) => {
+  async ([nextKind, nextProgram]: readonly [unknown, unknown]) => {
     if (skipKindReset.value) return
-    if (
+    const kindChanged =
       typeof nextKind === 'string' &&
       ['sunday', 'bible_study', 'special', 'conference_centre'].includes(nextKind) &&
       nextKind !== kind.value
-    ) {
-      kind.value = nextKind as SheetKind
+    const targetKind = kindChanged ? (nextKind as SheetKind) : kind.value
+    const validProgram =
+      typeof nextProgram === 'string' &&
+      (ATTENDANCE_SPECIAL_PROGRAMS as readonly string[]).includes(nextProgram)
+    const programChanged =
+      targetKind === 'special' && validProgram && nextProgram !== specialProgram.value
+    if (!kindChanged && !programChanged) return
+    if (kindChanged && programChanged) {
+      specialReloadLock = true
+      kind.value = targetKind
+      specialProgram.value = String(nextProgram)
+      await nextTick()
+      specialReloadLock = false
       return
     }
-    if (
-      kind.value === 'special' &&
-      typeof nextProgram === 'string' &&
-      (ATTENDANCE_SPECIAL_PROGRAMS as readonly string[]).includes(nextProgram) &&
-      nextProgram !== specialProgram.value
-    ) {
-      specialProgram.value = nextProgram
-    }
+    if (kindChanged) kind.value = targetKind
+    if (programChanged) specialProgram.value = String(nextProgram)
   },
 )
 </script>
