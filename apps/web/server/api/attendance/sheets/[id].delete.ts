@@ -14,9 +14,10 @@ interface SheetRow {
  * DELETE /api/attendance/sheets/:id — super-admin removal of a saved sheet
  * (for example an erroneous special-program attendance record).
  *
- * Deletes the sheet's linked sessions first (which cascades attendance
- * counts, records, speakers and session activities) and then the sheet
- * itself (which cascades conference roster marks).
+ * Deletes the sheet first (so a failed sheet delete never strands a sheet
+ * with its sessions already gone), then deletes the captured linked sessions
+ * (which cascades attendance counts, records, speakers and session
+ * activities). Conference roster marks cascade from the sheet delete.
  */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
@@ -64,6 +65,18 @@ export default defineEventHandler(async (event) => {
       },
     },
   ).catch(() => ({ data: [] as Array<{ id: string }> }))
+  const rosterMarks = await directusFetch<{ data: Array<{ id: string }> }>(
+    event,
+    '/items/conference_roster_marks',
+    {
+      accessToken: token,
+      query: { filter: { sheet: { _eq: id } }, fields: 'id', limit: -1 },
+    },
+  ).catch(() => ({ data: [] as Array<{ id: string }> }))
+  await directusFetch(event, `/items/attendance_sheets/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    accessToken: token,
+  })
   let sessionsDeleted = 0
   for (const session of sessions.data ?? []) {
     await directusFetch(
@@ -76,26 +89,6 @@ export default defineEventHandler(async (event) => {
     )
     sessionsDeleted += 1
   }
-  // Remove any sessionless roster marks explicitly (also covered by FK cascade).
-  const rosterMarks = await directusFetch<{ data: Array<{ id: string }> }>(
-    event,
-    '/items/conference_roster_marks',
-    {
-      accessToken: token,
-      query: { filter: { sheet: { _eq: id } }, fields: 'id', limit: -1 },
-    },
-  ).catch(() => ({ data: [] as Array<{ id: string }> }))
-  for (const mark of rosterMarks.data ?? []) {
-    await directusFetch(
-      event,
-      `/items/conference_roster_marks/${encodeURIComponent(String(mark.id))}`,
-      { method: 'DELETE', accessToken: token },
-    ).catch(() => null)
-  }
-  await directusFetch(event, `/items/attendance_sheets/${encodeURIComponent(id)}`, {
-    method: 'DELETE',
-    accessToken: token,
-  })
   return {
     data: {
       deleted: true,
