@@ -132,75 +132,91 @@ export default defineEventHandler(async (event) => {
           ? zoneScopeFilter(scope)
           : scopeFilter(scope),
     )
-    const [income, expenses, budgets, settlements, allocations] = await Promise.all([
-      listItems<Row>(event, scope, 'event_income', {
-        filter: mergeFilters(predicate, { voided_at: { _null: true } }),
-        fields: [
-          'source',
-          'source_other_label',
-          'amount',
-          'currency',
-          'received_on',
-          'reference',
-          'notes',
-        ],
-        sort: 'received_on',
-        limit: -1,
-      }),
-      listItems<Row>(event, scope, 'event_expenses', {
-        filter: predicate,
-        fields: [
-          'category',
-          'category_other_label',
-          'amount',
-          'currency',
-          'funding_source',
-          'spent_on',
-          'notes',
-          'allocation_id',
-        ],
-        sort: 'spent_on',
-        limit: -1,
-      }),
-      listItems<Row>(event, scope, 'event_budgets', {
-        filter: { event: { _eq: id } },
-        fields: ['category_key', 'amount', 'notes', 'created_at'],
-        sort: '-created_at',
-        limit: -1,
-      }),
-      listItems<Row>(event, scope, 'event_settlements', {
-        filter: mergeFilters(predicate, { voided_at: { _null: true } }),
-        fields: [
-          'retired_to',
-          'retired_to_label',
-          'category_key',
-          'amount',
-          'currency',
-          'retired_on',
-          'reference',
-        ],
-        sort: 'retired_on',
-        limit: -1,
-      }),
-      listItems<Row>(event, scope, 'event_fund_allocations', {
-        filter: predicate,
-        fields: [
-          'holder_label',
-          'amount',
-          'currency',
-          'purpose',
-          'allocated_on',
-          'reference',
-        ],
-        sort: 'allocated_on',
-        limit: -1,
-      }),
-    ])
+    const [income, expenses, budgets, settlements, allocations, returns] =
+      await Promise.all([
+        listItems<Row>(event, scope, 'event_income', {
+          filter: mergeFilters(predicate, { voided_at: { _null: true } }),
+          fields: [
+            'source',
+            'source_other_label',
+            'amount',
+            'currency',
+            'received_on',
+            'reference',
+            'notes',
+          ],
+          sort: 'received_on',
+          limit: -1,
+        }),
+        listItems<Row>(event, scope, 'event_expenses', {
+          filter: predicate,
+          fields: [
+            'category',
+            'category_other_label',
+            'amount',
+            'currency',
+            'funding_source',
+            'spent_on',
+            'notes',
+            'allocation_id',
+          ],
+          sort: 'spent_on',
+          limit: -1,
+        }),
+        listItems<Row>(event, scope, 'event_budgets', {
+          filter: { event: { _eq: id } },
+          fields: ['category_key', 'amount', 'notes', 'created_at'],
+          sort: '-created_at',
+          limit: -1,
+        }),
+        listItems<Row>(event, scope, 'event_settlements', {
+          filter: mergeFilters(predicate, { voided_at: { _null: true } }),
+          fields: [
+            'retired_to',
+            'retired_to_label',
+            'category_key',
+            'amount',
+            'currency',
+            'retired_on',
+            'reference',
+          ],
+          sort: 'retired_on',
+          limit: -1,
+        }),
+        listItems<Row>(event, scope, 'event_fund_allocations', {
+          filter: predicate,
+          fields: [
+            'holder_label',
+            'amount',
+            'currency',
+            'purpose',
+            'allocated_on',
+            'reference',
+          ],
+          sort: 'allocated_on',
+          limit: -1,
+        }),
+        listItems<Row>(event, scope, 'event_departmental_returns', {
+          filter: mergeFilters(predicate, { voided_at: { _null: true } }),
+          fields: [
+            'department_label',
+            'category_key',
+            'amount',
+            'currency',
+            'returned_on',
+            'reference',
+            'notes',
+          ],
+          sort: 'returned_on',
+          limit: -1,
+        }),
+      ])
 
     const incomeRows = income.data ?? []
     const expenseRows = expenses.data ?? []
     const settlementRows = settlements.data ?? []
     const allocationRows = allocations.data ?? []
+    const returnRows = returns.data ?? []
     // Latest budget line per category wins (0045 precedent).
     const latestBudget = new Map<string, Row>()
     for (const row of budgets.data ?? []) {
@@ -264,6 +280,18 @@ export default defineEventHandler(async (event) => {
         return [item ?? '', (amount ?? '').replace(` ${currency}`, '')]
       }),
     }
+    const returnsSheet = {
+      name: 'Departmental returns',
+      header: ['Date', 'Department', 'Category', 'Amount', 'Currency', 'Reference'],
+      rows: returnRows.map((r) => [
+        String(r.returned_on ?? ''),
+        String(r.department_label ?? ''),
+        String(r.category_key ?? ''),
+        money(num(r.amount)),
+        String(r.currency ?? ''),
+        String(r.reference ?? ''),
+      ]),
+    }
     const budgetsSheet = {
       name: 'Budgets',
       header: ['Category', 'Budget', 'Notes'],
@@ -312,6 +340,7 @@ export default defineEventHandler(async (event) => {
         expenseSheet,
         budgetsSheet,
         settlementsSheet,
+        returnsSheet,
         allocationsSheet,
       ])
       setHeader(
@@ -337,6 +366,7 @@ export default defineEventHandler(async (event) => {
     pushSection('EXPENSES', expenseSheet.header, expenseSheet.rows)
     pushSection('BUDGETS (latest per category)', budgetsSheet.header, budgetsSheet.rows)
     pushSection('RETIREMENTS', settlementsSheet.header, settlementsSheet.rows)
+    pushSection('DEPARTMENTAL RETURNS', returnsSheet.header, returnsSheet.rows)
     pushSection('ALLOCATIONS', allocationsSheet.header, allocationsSheet.rows)
 
     if (format === 'csv') {
@@ -352,6 +382,7 @@ export default defineEventHandler(async (event) => {
       section('EXPENSES', expenseSheet.header, expenseSheet.rows)
       section('BUDGETS', budgetsSheet.header, budgetsSheet.rows)
       section('RETIREMENTS', settlementsSheet.header, settlementsSheet.rows)
+      section('DEPARTMENTAL RETURNS', returnsSheet.header, returnsSheet.rows)
       section('ALLOCATIONS', allocationsSheet.header, allocationsSheet.rows)
       setHeader(event, 'Content-Type', 'text/csv; charset=utf-8')
       setHeader(event, 'Content-Disposition', `attachment; filename="${base}.csv"`)
@@ -372,6 +403,7 @@ export default defineEventHandler(async (event) => {
         table('Expenses', expenseSheet.header, expenseSheet.rows) +
         table('Budgets (latest per category)', budgetsSheet.header, budgetsSheet.rows) +
         table('Retirements', settlementsSheet.header, settlementsSheet.rows) +
+        table('Departmental returns', returnsSheet.header, returnsSheet.rows) +
         table('Allocations', allocationsSheet.header, allocationsSheet.rows) +
         `</body></html>`
       setHeader(event, 'Content-Type', 'application/msword')

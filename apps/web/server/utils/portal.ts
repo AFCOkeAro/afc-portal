@@ -806,6 +806,7 @@ export function throwStoreUnavailable(
  */
 const SERVER_TOKEN_EVENT_REGISTERS = new Set([
   'event_budgets',
+  'event_departmental_returns',
   'event_expenses',
   'event_fund_allocations',
   'event_income',

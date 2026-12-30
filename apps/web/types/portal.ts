@@ -475,6 +475,25 @@ export interface EventIncomeRow {
   created_at: string
 }
 
+/** Departmental return row (0301): excess returned by a department. */
+export interface DepartmentalReturnRow {
+  id: string
+  event: string
+  branch: string | null
+  zone: string | null
+  department_label: string
+  category_key: string
+  amount?: string | number | null
+  currency: string
+  returned_on: string
+  reference?: string | null
+  notes?: string | null
+  transaction_by_name?: string | null
+  recorded_by?: string | null
+  recorded_by_name?: string | null
+  created_at?: string
+}
+
 /** Event settlement row (0169): excess funds retired back. */
 export interface EventSettlementRow {
   id: string
