@@ -438,6 +438,9 @@ DROP TABLE IF EXISTS event_print_templates CASCADE;
 -- 0256: announcements link events; drop the register before rebuilding the
 -- bare 0021 events table. Suite 187 re-applies 0256 later.
 DROP TABLE IF EXISTS event_announcements CASCADE;
+-- 0301: departmental returns link events; drop before rebuilding 0021 and
+-- re-apply below with the other event registers.
+DROP TABLE IF EXISTS event_departmental_returns CASCADE;
 
 \i services/directus/schema/migrations/rollback/20261020_0021_events_registrations.down.sql
 
@@ -469,6 +472,7 @@ SET ROLE directus_migrator;
 \i services/directus/schema/migrations/20261025_0044_event_expenses.sql
 
 \i services/directus/schema/migrations/20261028_0045_event_budgets.sql
+\i services/directus/schema/migrations/20261230_0301_event_departmental_returns.sql
 
 RESET ROLE;
 

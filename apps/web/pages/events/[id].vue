@@ -5,6 +5,7 @@ import {
   EXPENSE_CATEGORIES,
   shouldListSession,
   renderMarkdownSafe,
+  departmentalReturnFormSchema,
   EXPENSE_FUNDING_SOURCE_LABELS,
   expenseEditSchema,
   expenseFormSchema,
@@ -15,6 +16,7 @@ import { ApiRequestError } from '~/composables/useApi'
 import type {
   BranchSummary,
   BudgetRow,
+  DepartmentalReturnRow,
   EventAllocationRow,
   EventDetail,
   EventIncomeRow,
@@ -4383,6 +4385,41 @@ const savingAllocationEdit = ref(false)
 const allocationEditError = ref('')
 const incomes = ref<EventIncomeRow[]>([])
 const settlements = ref<EventSettlementRow[]>([])
+const departmentalReturns = ref<DepartmentalReturnRow[]>([])
+const showDepartmentalReturnForm = ref(false)
+const departmentalReturnForm = ref({
+  department_label: '',
+  category_key: '',
+  amount: '',
+  currency: 'NGN',
+  returned_on: new Date().toISOString().slice(0, 10),
+  reference: '',
+  notes: '',
+  transaction_by_name: '',
+})
+const departmentalReturnFieldErrors = ref<Record<string, string>>({})
+const savingDepartmentalReturn = ref(false)
+const departmentalReturnError = ref('')
+const showDepartmentalReturnEditForm = ref(false)
+const editingDepartmentalReturnId = ref('')
+const departmentalReturnEditForm = ref({
+  department_label: '',
+  category_key: '',
+  amount: '',
+  currency: 'NGN',
+  returned_on: '',
+  reference: '',
+  notes: '',
+  transaction_by_name: '',
+})
+const departmentalReturnEditFieldErrors = ref<Record<string, string>>({})
+const savingDepartmentalReturnEdit = ref(false)
+const departmentalReturnEditError = ref('')
+const showDepartmentalReturnDeleteForm = ref(false)
+const deletingDepartmentalReturn = ref<DepartmentalReturnRow | null>(null)
+const departmentalReturnDeleteReason = ref('')
+const departmentalReturnDeleteError = ref('')
+const savingDepartmentalReturnDelete = ref(false)
 const financePending = ref(false)
 const financeError = ref('')
 const incomeForm = ref({
@@ -4505,6 +4542,30 @@ function settlementCategoryLabel(row: EventSettlementRow): string {
   )
 }
 
+function departmentalReturnCategoryLabel(row: DepartmentalReturnRow): string {
+  const key = String(row.category_key ?? '')
+  return (
+    expenseCats.value.find((entry: { key: string }) => entry.key === key)?.label ??
+    key.replace(/_/g, ' ')
+  )
+}
+
+const departmentalReturnTotal = computed(() =>
+  departmentalReturns.value.reduce(
+    (sum: number, row: DepartmentalReturnRow) => sum + moneyOf(row),
+    0,
+  ),
+)
+
+const departmentalReturnByCategory = computed(() => {
+  const totals = new Map<string, number>()
+  for (const row of departmentalReturns.value) {
+    const key = String(row.category_key ?? '')
+    totals.set(key, (totals.get(key) ?? 0) + moneyOf(row))
+  }
+  return totals
+})
+
 const incomeBySource = computed(() => {
   const buckets = new Map<string, { label: string; amount: number; count: number }>()
   for (const row of incomes.value) {
@@ -4568,16 +4629,21 @@ async function loadFinances(): Promise<void> {
   if (!canExpenses.value) {
     incomes.value = []
     settlements.value = []
+    departmentalReturns.value = []
     return
   }
   financePending.value = true
   financeError.value = ''
   try {
-    const [incomeResult, settlementResult, allocationResult] = await Promise.all([
-      api.get<{ data: EventIncomeRow[] }>(`/api/events/${id}/income`),
-      api.get<{ data: EventSettlementRow[] }>(`/api/events/${id}/settlements`),
-      api.get<{ data: EventAllocationRow[] }>(`/api/events/${id}/allocations`),
-    ])
+    const [incomeResult, settlementResult, allocationResult, returnResult] =
+      await Promise.all([
+        api.get<{ data: EventIncomeRow[] }>(`/api/events/${id}/income`),
+        api.get<{ data: EventSettlementRow[] }>(`/api/events/${id}/settlements`),
+        api.get<{ data: EventAllocationRow[] }>(`/api/events/${id}/allocations`),
+        api.get<{ data: DepartmentalReturnRow[] }>(
+          `/api/events/${id}/departmental-returns`,
+        ),
+      ])
     allocations.value = (allocationResult.data ?? []).map((row) => ({
       ...row,
       id: String(row.id),
@@ -4590,10 +4656,15 @@ async function loadFinances(): Promise<void> {
       ...row,
       id: String(row.id),
     }))
+    departmentalReturns.value = (returnResult.data ?? []).map((row) => ({
+      ...row,
+      id: String(row.id),
+    }))
   } catch (cause) {
     incomes.value = []
     settlements.value = []
     allocations.value = []
+    departmentalReturns.value = []
     financeError.value =
       cause instanceof ApiRequestError ? cause.message : 'Could not load income.'
   } finally {
@@ -4761,6 +4832,161 @@ async function submitIncomeVoid(): Promise<void> {
       (cause as { message?: string }).message ?? 'Could not void that income'
   } finally {
     savingIncomeVoid.value = false
+  }
+}
+
+function departmentalReturnInput(form: {
+  department_label: string
+  category_key: string
+  amount: string
+  currency: string
+  returned_on: string
+  reference: string
+  notes: string
+  transaction_by_name: string
+}) {
+  return {
+    department_label: form.department_label,
+    category_key: form.category_key,
+    amount: form.amount,
+    currency: form.currency,
+    returned_on: form.returned_on,
+    reference: form.reference || undefined,
+    notes: form.notes || undefined,
+    transaction_by_name: form.transaction_by_name || undefined,
+  }
+}
+
+function openDepartmentalReturnForm(): void {
+  departmentalReturnForm.value = {
+    department_label: '',
+    category_key: expenseCategoryOptions.value[0]?.value ?? '',
+    amount: '',
+    currency: 'NGN',
+    returned_on: new Date().toISOString().slice(0, 10),
+    reference: '',
+    notes: '',
+    transaction_by_name: '',
+  }
+  departmentalReturnError.value = ''
+  departmentalReturnFieldErrors.value = {}
+  showDepartmentalReturnForm.value = true
+}
+
+async function submitDepartmentalReturn(): Promise<void> {
+  departmentalReturnError.value = ''
+  departmentalReturnFieldErrors.value = {}
+  const parsed = departmentalReturnFormSchema.safeParse(
+    departmentalReturnInput(departmentalReturnForm.value),
+  )
+  if (!parsed.success) {
+    const errors: Record<string, string> = {}
+    for (const issue of parsed.error.issues) {
+      const key = issue.path.map(String).join('.')
+      if (key && !errors[key]) errors[key] = issue.message
+    }
+    departmentalReturnFieldErrors.value = errors
+    departmentalReturnError.value = 'Some fields need attention'
+    return
+  }
+  savingDepartmentalReturn.value = true
+  try {
+    await api.post(`/api/events/${id}/departmental-returns`, parsed.data)
+    showDepartmentalReturnForm.value = false
+    await loadFinances()
+  } catch (cause) {
+    const error = cause as { message?: string; fields?: Record<string, string> }
+    departmentalReturnError.value =
+      error.message ?? 'Could not record that departmental return'
+    departmentalReturnFieldErrors.value = error.fields ?? {}
+  } finally {
+    savingDepartmentalReturn.value = false
+  }
+}
+
+function openDepartmentalReturnEdit(row: DepartmentalReturnRow): void {
+  editingDepartmentalReturnId.value = row.id
+  departmentalReturnEditForm.value = {
+    department_label: row.department_label ?? '',
+    category_key: String(row.category_key ?? ''),
+    amount: row.amount === null || row.amount === undefined ? '' : String(row.amount),
+    currency: row.currency || 'NGN',
+    returned_on: row.returned_on ? String(row.returned_on).slice(0, 10) : '',
+    reference: row.reference ?? '',
+    notes: row.notes ?? '',
+    transaction_by_name: row.transaction_by_name || row.recorded_by_name || '',
+  }
+  departmentalReturnEditError.value = ''
+  departmentalReturnEditFieldErrors.value = {}
+  showDepartmentalReturnEditForm.value = true
+}
+
+async function submitDepartmentalReturnEdit(): Promise<void> {
+  departmentalReturnEditError.value = ''
+  departmentalReturnEditFieldErrors.value = {}
+  const parsed = departmentalReturnFormSchema.safeParse(
+    departmentalReturnInput(departmentalReturnEditForm.value),
+  )
+  if (!parsed.success) {
+    const errors: Record<string, string> = {}
+    for (const issue of parsed.error.issues) {
+      const key = issue.path.map(String).join('.')
+      if (key && !errors[key]) errors[key] = issue.message
+    }
+    departmentalReturnEditFieldErrors.value = errors
+    departmentalReturnEditError.value = 'Some fields need attention'
+    return
+  }
+  savingDepartmentalReturnEdit.value = true
+  try {
+    await api.patch(
+      `/api/events/${id}/departmental-returns/${editingDepartmentalReturnId.value}`,
+      parsed.data,
+    )
+    showDepartmentalReturnEditForm.value = false
+    editingDepartmentalReturnId.value = ''
+    await loadFinances()
+  } catch (cause) {
+    const error = cause as { message?: string; fields?: Record<string, string> }
+    departmentalReturnEditError.value =
+      error.message ?? 'Could not update that departmental return'
+    departmentalReturnEditFieldErrors.value = error.fields ?? {}
+  } finally {
+    savingDepartmentalReturnEdit.value = false
+  }
+}
+
+function openDepartmentalReturnDelete(row: DepartmentalReturnRow): void {
+  deletingDepartmentalReturn.value = row
+  departmentalReturnDeleteReason.value = ''
+  departmentalReturnDeleteError.value = ''
+  showDepartmentalReturnDeleteForm.value = true
+}
+
+async function submitDepartmentalReturnDelete(): Promise<void> {
+  const row = deletingDepartmentalReturn.value
+  if (!row) return
+  departmentalReturnDeleteError.value = ''
+  if (departmentalReturnDeleteReason.value.trim() === '') {
+    departmentalReturnDeleteError.value =
+      'Give a reason for deleting this departmental return'
+    return
+  }
+  savingDepartmentalReturnDelete.value = true
+  try {
+    await api.remove(`/api/events/${id}/departmental-returns/${row.id}`, {
+      body: { reason: departmentalReturnDeleteReason.value.trim() },
+    })
+    showDepartmentalReturnDeleteForm.value = false
+    deletingDepartmentalReturn.value = null
+    departmentalReturnDeleteReason.value = ''
+    await loadFinances()
+  } catch (cause) {
+    departmentalReturnDeleteError.value =
+      (cause as { message?: string }).message ??
+      'Could not delete that departmental return'
+  } finally {
+    savingDepartmentalReturnDelete.value = false
   }
 }
 
@@ -5123,13 +5349,16 @@ const budgetVariance = computed(() => {
         (row: BudgetRow) => String(row.category_key) === cat.key,
       )
       const budget = planned ? Number(planned.amount ?? 0) : null
-      const actual = actualByCat.get(cat.key) ?? 0
+      const grossActual = actualByCat.get(cat.key) ?? 0
+      const returned = departmentalReturnByCategory.value.get(cat.key) ?? 0
+      const actual = grossActual - returned
       return {
         key: cat.key,
         label: cat.label,
         lineId: planned ? String(planned.id) : null,
         budget,
         actual,
+        returned,
         left: budget === null ? null : budget - actual,
         pct:
           budget === null || budget <= 0
@@ -5140,10 +5369,11 @@ const budgetVariance = computed(() => {
       }
     })
     .filter(
-      (line: { key: string; budget: number | null; actual: number }) =>
+      (line: { key: string; budget: number | null; actual: number; returned: number }) =>
         ['feeding', 'publicity', 'transport'].includes(line.key) ||
         line.budget !== null ||
-        line.actual > 0,
+        line.actual > 0 ||
+        line.returned > 0,
     )
 })
 
@@ -10542,6 +10772,14 @@ watch(
             size="sm"
             color="neutral"
             variant="outline"
+            label="Departmental return"
+            icon="i-lucide-building-2"
+            @click="openDepartmentalReturnForm()"
+          />
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="outline"
             label="Retire excess"
             icon="i-lucide-undo-2"
             @click="showSettlementForm = true"
@@ -10867,6 +11105,97 @@ watch(
           </UCard>
         </div>
 
+        <UCard class="mb-3" id="departmental-returns-ledger">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-semibold">Departmental returns</h3>
+              <p class="mt-1 text-xs text-gray-500">
+                Excess returned by departments after budgeted spend. Kept separate from
+                income and excess retirement; reduces that category's net spend in Budget
+                vs actual.
+              </p>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-xs text-gray-500">
+                {{ departmentalReturns.length }}
+                {{ departmentalReturns.length === 1 ? 'return' : 'returns' }}
+                <template v-if="departmentalReturns.length > 0">
+                  · {{ formatMoney(departmentalReturnTotal) }}
+                </template>
+              </span>
+              <UButton
+                v-if="canRecordExpenses"
+                size="xs"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-plus"
+                label="Record return"
+                @click="openDepartmentalReturnForm()"
+              />
+            </div>
+          </div>
+          <p v-if="departmentalReturns.length === 0" class="mt-2 text-sm text-gray-500">
+            No departmental returns recorded yet.
+          </p>
+          <div v-else class="mt-2 overflow-x-auto">
+            <table
+              class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
+            >
+              <thead>
+                <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
+                  <th class="px-2 py-2 font-medium">Date</th>
+                  <th class="px-2 py-2 font-medium">Department</th>
+                  <th class="px-2 py-2 font-medium">Category</th>
+                  <th class="px-2 py-2 font-medium">By whom</th>
+                  <th class="px-2 py-2 font-medium">Amount</th>
+                  <th v-if="canRecordExpenses" class="px-2 py-2 font-medium">
+                    <span class="sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                <tr v-for="row in departmentalReturns" :key="row.id">
+                  <td class="px-2 py-2 text-gray-600 dark:text-gray-300">
+                    {{ formatDay(row.returned_on) }}
+                  </td>
+                  <td class="px-2 py-2 font-medium">{{ row.department_label }}</td>
+                  <td class="px-2 py-2 text-xs text-gray-600 dark:text-gray-300">
+                    {{ departmentalReturnCategoryLabel(row) }}
+                  </td>
+                  <td class="px-2 py-2 text-xs text-gray-600 dark:text-gray-300">
+                    {{ row.transaction_by_name || row.recorded_by_name || '—' }}
+                  </td>
+                  <td class="px-2 py-2 tabular-nums">
+                    {{ expenseAmountVisible ? formatExpenseAmount(row) : '—' }}
+                  </td>
+                  <td v-if="canRecordExpenses" class="px-2 py-2 text-right">
+                    <div class="flex justify-end gap-1">
+                      <UButton
+                        size="xs"
+                        color="neutral"
+                        variant="ghost"
+                        icon="i-lucide-pencil"
+                        label="Edit"
+                        :aria-label="`Edit departmental return from ${row.department_label}`"
+                        @click="openDepartmentalReturnEdit(row)"
+                      />
+                      <UButton
+                        size="xs"
+                        color="error"
+                        variant="ghost"
+                        icon="i-lucide-trash-2"
+                        label="Delete"
+                        :aria-label="`Delete departmental return from ${row.department_label}`"
+                        @click="openDepartmentalReturnDelete(row)"
+                      />
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </UCard>
+
         <!-- Fund allocations (0170): blocks released to team leaders -->
         <UCard v-if="allocationRows.length > 0" class="mb-3" id="fund-allocations">
           <div class="flex items-start justify-between gap-2">
@@ -11146,7 +11475,8 @@ watch(
           </div>
           <p class="mt-1 text-xs text-gray-500">
             Feeding, Publicity and Transportation are the default lines. Pick another
-            category in the form below to add it.
+            category in the form below to add it. Departmental returns reduce that
+            category's net actual spend here.
           </p>
           <p v-if="budgetError" class="mt-1 text-xs text-red-600 dark:text-red-400">
             {{ budgetError }}
@@ -12647,6 +12977,269 @@ watch(
               label="Delete retirement"
               :loading="savingSettlementDelete"
               @click="submitSettlementDelete()"
+            />
+          </div>
+        </template>
+      </UModal>
+
+      <UModal
+        v-if="canRecordExpenses"
+        v-model:open="showDepartmentalReturnForm"
+        title="Record departmental return"
+        description="Track excess returned by a department after budgeted spend. This does not change income or excess still to retire; it nets off the selected budget category's spend."
+        :ui="{ content: 'max-w-3xl' }"
+      >
+        <template #body>
+          <p
+            v-if="departmentalReturnError"
+            class="mt-1 text-xs text-red-600 dark:text-red-400"
+          >
+            {{ departmentalReturnError }}
+          </p>
+          <div class="mt-2 grid gap-3 sm:grid-cols-3">
+            <UFormField
+              label="Department"
+              required
+              :error="departmentalReturnFieldErrors.department_label"
+            >
+              <UInput
+                v-model="departmentalReturnForm.department_label"
+                placeholder="e.g. Feeding Department"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              label="Budget category"
+              required
+              :error="departmentalReturnFieldErrors.category_key"
+            >
+              <USelect
+                v-model="departmentalReturnForm.category_key"
+                :items="expenseCategoryOptions"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              label="Amount returned"
+              required
+              :error="departmentalReturnFieldErrors.amount"
+            >
+              <UInput
+                v-model="departmentalReturnForm.amount"
+                inputmode="decimal"
+                placeholder="0.00"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Currency" :error="departmentalReturnFieldErrors.currency">
+              <USelect
+                v-model="departmentalReturnForm.currency"
+                :items="currencyOptions"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              label="Date returned"
+              :error="departmentalReturnFieldErrors.returned_on"
+            >
+              <UInput
+                v-model="departmentalReturnForm.returned_on"
+                type="date"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              label="Reference"
+              :error="departmentalReturnFieldErrors.reference"
+            >
+              <UInput v-model="departmentalReturnForm.reference" class="w-full" />
+            </UFormField>
+            <UFormField
+              label="Transaction by (person)"
+              :error="departmentalReturnFieldErrors.transaction_by_name"
+            >
+              <UInput
+                v-model="departmentalReturnForm.transaction_by_name"
+                placeholder="Leave blank to use your name"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              label="Notes"
+              class="sm:col-span-2"
+              :error="departmentalReturnFieldErrors.notes"
+            >
+              <UInput v-model="departmentalReturnForm.notes" class="w-full" />
+            </UFormField>
+          </div>
+          <div class="mt-3 flex justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showDepartmentalReturnForm = false"
+            />
+            <UButton
+              size="sm"
+              label="Record return"
+              :loading="savingDepartmentalReturn"
+              @click="submitDepartmentalReturn()"
+            />
+          </div>
+        </template>
+      </UModal>
+
+      <UModal
+        v-if="canRecordExpenses"
+        v-model:open="showDepartmentalReturnEditForm"
+        title="Edit departmental return"
+        description="Correct the department, budget category, amount, date or person."
+        :ui="{ content: 'max-w-3xl' }"
+      >
+        <template #body>
+          <p
+            v-if="departmentalReturnEditError"
+            class="mt-1 text-xs text-red-600 dark:text-red-400"
+          >
+            {{ departmentalReturnEditError }}
+          </p>
+          <div class="mt-2 grid gap-3 sm:grid-cols-3">
+            <UFormField
+              label="Department"
+              required
+              :error="departmentalReturnEditFieldErrors.department_label"
+            >
+              <UInput
+                v-model="departmentalReturnEditForm.department_label"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              label="Budget category"
+              required
+              :error="departmentalReturnEditFieldErrors.category_key"
+            >
+              <USelect
+                v-model="departmentalReturnEditForm.category_key"
+                :items="expenseCategoryOptions"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              label="Amount returned"
+              required
+              :error="departmentalReturnEditFieldErrors.amount"
+            >
+              <UInput
+                v-model="departmentalReturnEditForm.amount"
+                inputmode="decimal"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              label="Currency"
+              :error="departmentalReturnEditFieldErrors.currency"
+            >
+              <USelect
+                v-model="departmentalReturnEditForm.currency"
+                :items="currencyOptions"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              label="Date returned"
+              :error="departmentalReturnEditFieldErrors.returned_on"
+            >
+              <UInput
+                v-model="departmentalReturnEditForm.returned_on"
+                type="date"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              label="Reference"
+              :error="departmentalReturnEditFieldErrors.reference"
+            >
+              <UInput v-model="departmentalReturnEditForm.reference" class="w-full" />
+            </UFormField>
+            <UFormField
+              label="Transaction by (person)"
+              :error="departmentalReturnEditFieldErrors.transaction_by_name"
+            >
+              <UInput
+                v-model="departmentalReturnEditForm.transaction_by_name"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              label="Notes"
+              class="sm:col-span-2"
+              :error="departmentalReturnEditFieldErrors.notes"
+            >
+              <UInput v-model="departmentalReturnEditForm.notes" class="w-full" />
+            </UFormField>
+          </div>
+          <div class="mt-3 flex justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showDepartmentalReturnEditForm = false"
+            />
+            <UButton
+              size="sm"
+              label="Save return"
+              :loading="savingDepartmentalReturnEdit"
+              @click="submitDepartmentalReturnEdit()"
+            />
+          </div>
+        </template>
+      </UModal>
+
+      <UModal
+        v-if="canRecordExpenses"
+        v-model:open="showDepartmentalReturnDeleteForm"
+        title="Delete departmental return"
+        description="This removes the return from lists, reports and category netting, but keeps an audit record of who deleted it, when and why."
+        :ui="{ content: 'max-w-2xl' }"
+      >
+        <template #body>
+          <p
+            v-if="departmentalReturnDeleteError"
+            class="mt-1 text-xs text-red-600 dark:text-red-400"
+          >
+            {{ departmentalReturnDeleteError }}
+          </p>
+          <p
+            v-if="deletingDepartmentalReturn"
+            class="mt-1 text-sm text-gray-600 dark:text-gray-300"
+          >
+            Deleting return of
+            <strong>{{ formatExpenseAmount(deletingDepartmentalReturn) }}</strong>
+            from <strong>{{ deletingDepartmentalReturn.department_label }}</strong> on
+            {{ formatDay(deletingDepartmentalReturn.returned_on) }}.
+          </p>
+          <UFormField label="Reason for deleting" required class="mt-3">
+            <UTextarea
+              v-model="departmentalReturnDeleteReason"
+              class="w-full"
+              :rows="3"
+              placeholder="e.g. Duplicate entry"
+            />
+          </UFormField>
+          <div class="mt-3 flex justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showDepartmentalReturnDeleteForm = false"
+            />
+            <UButton
+              color="error"
+              size="sm"
+              label="Delete return"
+              :loading="savingDepartmentalReturnDelete"
+              @click="submitDepartmentalReturnDelete()"
             />
           </div>
         </template>

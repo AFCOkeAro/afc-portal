@@ -360,6 +360,54 @@ export function toSettlementPayload(
 }
 
 /**
+ * Departmental return (Dec 2026): excess returned by a department after a
+ * budgeted expense was already recorded. Tracked separately from income and
+ * excess retirement; linked to the budget category it nets off.
+ */
+export const departmentalReturnFormSchema = z.object({
+  department_label: z
+    .string()
+    .trim()
+    .min(1, 'Name the department returning the funds')
+    .max(160),
+  category_key: z.string().trim().min(1, 'Pick a budget category').max(60),
+  amount: positiveMoneySchema,
+  currency: z.enum(EXPENSE_CURRENCIES).default('NGN'),
+  returned_on: dateSchema,
+  reference: optionalText(120),
+  notes: optionalNote(),
+  transaction_by_name: optionalText(160),
+})
+
+export type DepartmentalReturnForm = z.infer<typeof departmentalReturnFormSchema>
+
+export function toDepartmentalReturnPayload(
+  form: DepartmentalReturnForm,
+  scope: {
+    event: string
+    branch: string | null
+    zone: string | null
+    recordedBy: string
+    transactionByName?: string | null
+  },
+): Record<string, unknown> {
+  return {
+    event: scope.event,
+    department_label: form.department_label,
+    category_key: form.category_key,
+    amount: form.amount,
+    currency: form.currency,
+    returned_on: form.returned_on,
+    reference: form.reference ?? null,
+    notes: form.notes ?? null,
+    transaction_by_name: scope.transactionByName ?? form.transaction_by_name ?? null,
+    branch: scope.branch,
+    zone: scope.zone,
+    recorded_by: scope.recordedBy,
+  }
+}
+
+/**
  * Fund allocation (0170): a block of funds released to a named leader
  * for batch spending. holder_label is the display name (typed or picked
  * from the people register); holder_person links the register row when
