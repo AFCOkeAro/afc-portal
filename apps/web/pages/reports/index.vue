@@ -82,7 +82,7 @@ const reportFamilies: ReportFamily[] = [
   },
   {
     key: 'annual',
-    label: 'Annual report & growth',
+    label: 'Annual reports & growth',
     description:
       'Year report, Q1–Q4 comparisons, monthly and weekly growth, branch projects, celebrations and funerals with DOCX download.',
     to: '/reports/annual',
