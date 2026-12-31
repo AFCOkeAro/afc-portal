@@ -27,8 +27,8 @@ const api = useApi()
 const route = useRoute()
 const now = new Date()
 const year = ref(Number(route.query.year) || now.getFullYear())
-const zone = ref('')
-const area = ref('')
+const zone = ref('all')
+const area = ref('all')
 const branch = ref('all')
 const pendingOnly = ref(false)
 const {
@@ -37,11 +37,11 @@ const {
   areaOptions: financeAreaOptions,
 } = useBranchOptions({ finance: true })
 const zoneOptions = computed(() => [
-  { label: 'All zones', value: '' },
+  { label: 'All zones', value: 'all' },
   ...financeZoneOptions.value,
 ])
 const areaOptions = computed(() => [
-  { label: 'All areas', value: '' },
+  { label: 'All areas', value: 'all' },
   ...financeAreaOptions.value,
 ])
 const branchFilterOptions = computed(() => [
@@ -50,8 +50,8 @@ const branchFilterOptions = computed(() => [
 ])
 const query = computed(() => ({
   year: String(year.value),
-  ...(zone.value ? { zone: zone.value } : {}),
-  ...(area.value ? { area: area.value } : {}),
+  ...(zone.value && zone.value !== 'all' ? { zone: zone.value } : {}),
+  ...(area.value && area.value !== 'all' ? { area: area.value } : {}),
   ...(branch.value !== 'all' ? { branch: branch.value } : {}),
 }))
 const { data, pending, error, refresh } = await useAsyncData(
