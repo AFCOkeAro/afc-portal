@@ -818,8 +818,8 @@ export function buildMiniSections(access: TelegramMiniAccess): MiniSection[] {
 
   // A linked member / No Access account has no staff modules; it only ever
   // receives the badge scanner (when writable registration), positional Youth
-  // modules and — when a positional Treasurer appointment grants finance
-  // access — the Finance portal menu.
+  // modules and the Finance/Reports portal menus when a positional appointment
+  // grants those module reads (treasurer, pastor, secretary).
   if (memberOnlyAccount) {
     const financeGroup = NAVIGATION_GROUPS.find((group) => group.key === 'finance')
     const financeTiles = webPortalSectionTiles(access, 'finance').map(toPublicTile)
@@ -830,6 +830,17 @@ export function buildMiniSections(access: TelegramMiniAccess): MiniSection[] {
         description: `${financeGroup.label} portal pages`,
         icon: financeGroup.icon,
         tiles: financeTiles,
+      })
+    }
+    const reportsGroup = NAVIGATION_GROUPS.find((group) => group.key === 'reports')
+    const reportsTiles = webPortalSectionTiles(access, 'reports').map(toPublicTile)
+    if (reportsGroup && reportsTiles.length > 0) {
+      sections.push({
+        key: 'portal-reports',
+        label: `${reportsGroup.label} modules`,
+        description: `${reportsGroup.label} portal pages and downloads`,
+        icon: reportsGroup.icon,
+        tiles: reportsTiles,
       })
     }
     return sections
