@@ -60,6 +60,10 @@ interface SessionRow {
   held?: boolean | null
   is_special?: boolean | null
   special_note?: string | null
+  preacher_name?: string | null
+  sermon_topic?: string | null
+  lesson_number?: string | null
+  lesson_title?: string | null
   bsc?: string | null
 }
 interface CountRow {
@@ -221,7 +225,8 @@ async function loadSession(
       accessToken: token,
       query: {
         filter,
-        fields: 'id,held,is_special,special_note,bsc',
+        fields:
+          'id,held,is_special,special_note,preacher_name,sermon_topic,lesson_number,lesson_title,bsc',
         sort: '-updated_at',
         limit: 1,
       },
@@ -424,6 +429,10 @@ function baseResponse(query: ExistingQuery, sheet: SheetRow, session: SessionRow
     service_date: query.serviceDate,
     special_program: sheet.special_program ?? null,
     special_title: sheet.special_note ?? '',
+    preacher_name: session.preacher_name ?? '',
+    sermon_topic: session.sermon_topic ?? '',
+    lesson_number: session.lesson_number ?? '',
+    lesson_title: session.lesson_title ?? '',
   }
 }
 

@@ -32,6 +32,12 @@ export interface WorksheetWeekSyncInput {
   denominationTotal: number
   otherContributionsTotal: number
   otherInflowsTotal: number
+  /** Weekly Tithes & Offering bank amount (merged weekly capture). */
+  bankAmount?: number
+  /** No Tithes & Offering this week (still counts as a reported week). */
+  noEntry?: boolean
+  /** Weekly remittance note (merged capture). */
+  notes?: string | null
 }
 
 export interface WorksheetWeekSyncResult {
@@ -211,6 +217,7 @@ export async function syncWorksheetToWeeklyRemittance(
     return { ...base, weekly_id: String(existing.id), weekly_sync: 'confirmed_locked' }
   }
   const now = new Date().toISOString()
+  const noEntry = input.noEntry === true
   const lateRequired = isLateWeekDate(weekDate)
   const approver = canApproveLateWeek(scope)
   const approvalStatus = lateRequired
@@ -236,7 +243,8 @@ export async function syncWorksheetToWeeklyRemittance(
   let weeklyBank: number
   let weeklyCash: number
   if (!existing) {
-    const cash = roundMoney(Math.max(0, input.denominationTotal))
+    const bank = noEntry ? 0 : roundMoney(Math.max(0, moneyNumber(input.bankAmount ?? 0)))
+    const cash = noEntry ? 0 : roundMoney(Math.max(0, input.denominationTotal))
     const created = await adminFetch<{ data: Record<string, unknown> }>(
       event,
       '/items/finance_weekly_remittances',
@@ -247,13 +255,13 @@ export async function syncWorksheetToWeeklyRemittance(
           period_month: yearMonthFirst,
           week_no: input.weekNo,
           week_date: weekDate,
-          bank_amount: '0.00',
+          bank_amount: bank.toFixed(2),
           cash_amount: cash.toFixed(2),
-          tithes_offerings: cash.toFixed(2),
-          no_entry: false,
+          tithes_offerings: roundMoney(bank + cash).toFixed(2),
+          no_entry: noEntry,
           ...approvalFields,
           payments: [],
-          notes: 'Auto-filled from Daily Cash Worksheet',
+          notes: input.notes?.trim() || 'Auto-filled from Daily Cash Worksheet',
           status: 'draft',
           created_by: scope.session.user.id,
           created_at: now,
@@ -262,7 +270,7 @@ export async function syncWorksheetToWeeklyRemittance(
       },
     )
     weeklyId = String(created.data.id)
-    weeklyBank = 0
+    weeklyBank = bank
     weeklyCash = cash
   } else {
     weeklyId = String(existing.id)
@@ -270,9 +278,15 @@ export async function syncWorksheetToWeeklyRemittance(
       existing.bank_amount !== undefined && existing.bank_amount !== null
         ? moneyNumber(existing.bank_amount)
         : moneyNumber(existing.tithes_offerings ?? 0)
-    const bank = roundMoney(Math.max(0, existingBank))
-    const cash = roundMoney(Math.max(0, input.denominationTotal))
-    const noEntry = cash === 0 && existing.no_entry === true
+    const bank = noEntry
+      ? 0
+      : roundMoney(
+          Math.max(
+            0,
+            input.bankAmount !== undefined ? moneyNumber(input.bankAmount) : existingBank,
+          ),
+        )
+    const cash = noEntry ? 0 : roundMoney(Math.max(0, input.denominationTotal))
     await adminFetch(
       event,
       `/items/finance_weekly_remittances/${encodeURIComponent(weeklyId)}`,
@@ -284,6 +298,7 @@ export async function syncWorksheetToWeeklyRemittance(
           cash_amount: cash.toFixed(2),
           tithes_offerings: roundMoney(bank + cash).toFixed(2),
           no_entry: noEntry,
+          ...(input.notes !== undefined ? { notes: input.notes?.trim() || null } : {}),
           ...approvalFields,
           updated_at: now,
         },

@@ -1296,6 +1296,7 @@ interface DepartmentRow {
   branch?: string | null
   zone?: string | null
   area?: string | null
+  parent_department?: string | null
   leader_person?: string | null
   funds_enabled?: boolean | null
   status?: string | null
@@ -1365,7 +1366,7 @@ export async function resolvePositionalAccess(
       query: {
         filter: { leader_person: { _eq: person } },
         fields:
-          'id,name,department_type,branch,zone,area,leader_person,funds_enabled,status',
+          'id,name,department_type,branch,zone,area,parent_department,leader_person,funds_enabled,status',
         limit: 100,
       },
     }).catch(() => ({ data: [] as DepartmentRow[] })),
@@ -1458,7 +1459,7 @@ export async function resolvePositionalAccess(
           query: {
             filter: { id: { _in: linkDeptIds } },
             fields:
-              'id,name,department_type,branch,zone,area,leader_person,funds_enabled,status',
+              'id,name,department_type,branch,zone,area,parent_department,leader_person,funds_enabled,status',
             limit: linkDeptIds.length,
           },
         }).catch(() => ({ data: [] as DepartmentRow[] }))
@@ -1693,6 +1694,12 @@ export async function resolvePositionalAccess(
   for (const dept of [...(linkDepartments.data ?? []), ...(ledDeptRes.data ?? [])]) {
     deptRows.set(String(dept.id), dept)
   }
+  const parentDepartmentByDept = new Map<string, string>()
+  for (const dept of deptRows.values()) {
+    if (dept.parent_department) {
+      parentDepartmentByDept.set(String(dept.id), String(dept.parent_department))
+    }
+  }
   const departments: PositionalDepartmentAssignment[] = []
   for (const [deptId, rawRole] of roleByDept) {
     const dept = deptRows.get(deptId)
@@ -1718,7 +1725,18 @@ export async function resolvePositionalAccess(
       modules,
     })
   }
-  departments.sort((a, b) => a.name.localeCompare(b.name))
+  // Branch ministry memberships often exist both on the parent department
+  // (e.g. "Teachers") and its branch child ("Teachers — Abule Iroko"). Keep
+  // only the branch-specific child module so the parent duplicate disappears
+  // from Telegram and the member portal.
+  const assignedDepartmentIds = new Set(departments.map((entry) => entry.id))
+  const hiddenParentIds = new Set<string>()
+  for (const entry of departments) {
+    const parentId = parentDepartmentByDept.get(entry.id)
+    if (parentId && assignedDepartmentIds.has(parentId)) hiddenParentIds.add(parentId)
+  }
+  const visibleDepartments = departments.filter((entry) => !hiddenParentIds.has(entry.id))
+  visibleDepartments.sort((a, b) => a.name.localeCompare(b.name))
 
   const grants = [
     ...collectGrants(YOUTH_POSITION_MODULES, youthModules),
@@ -1729,7 +1747,7 @@ export async function resolvePositionalAccess(
     ...collectGrants(MANAGEMENT_TEAM_MODULES, managementModules),
     ...collectGrants(
       DEPARTMENT_POSITION_MODULES,
-      departments.flatMap((entry) => entry.modules),
+      visibleDepartments.flatMap((entry) => entry.modules),
     ),
   ]
   const deduped = new Map<string, Grant>()
@@ -1754,7 +1772,7 @@ export async function resolvePositionalAccess(
     ministryRoleLabels,
     ministryModules,
     managementModules,
-    departments,
+    departments: visibleDepartments,
     grants: [...deduped.values()],
   }
   accessCache.set(person, { at: Date.now(), value: resolved })

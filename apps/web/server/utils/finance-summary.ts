@@ -1037,6 +1037,426 @@ export interface MonthlySummaryResult {
   months: string[]
 }
 
+interface LegacyMonthlyStatementRow {
+  id: string
+  scope_id: string
+  period_month: string
+  lines?: unknown
+  reconciliation?: unknown
+}
+
+function objectRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {}
+}
+
+function optionalLegacyMoney(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null
+  const amount = moneyNumber(value)
+  return Number.isFinite(amount) ? roundMoney(Math.max(0, amount)) : null
+}
+
+/**
+ * Historical months migrated from the simplified WECA monthly records live in
+ * finance_monthly_statements (their original income/MF breakdown is preserved
+ * in reconciliation.legacy). The new automatic summary reads the weekly tables,
+ * so use the archived statement as a fallback when a branch/month has no live
+ * weekly/inflow/expense/transfer rows yet. This keeps past monthly financial
+ * summaries populated instead of showing ₦0 for every historical month.
+ */
+interface LegacyStatementLineAmounts {
+  bank: number
+  cash: number
+  total: number
+}
+
+interface LegacyTithesAmounts {
+  bank: number
+  cash: number
+  total: number
+}
+
+interface LegacyRemittanceValues {
+  mf: number
+  mfLow: number
+  mfHigh: number
+  interventionDue: number
+  areaRetained: number
+  savingsRetained: number
+  faithCity: number
+  totalDue: number
+}
+
+function legacyLineAmounts(rawLine: unknown): LegacyStatementLineAmounts {
+  const entry = objectRecord(rawLine)
+  const bank = moneyNumber(entry.bank)
+  const cash = moneyNumber(entry.cash)
+  const explicitTotal =
+    entry.total === null || entry.total === undefined || entry.total === ''
+      ? null
+      : moneyNumber(entry.total)
+  const total =
+    bank === 0 && cash === 0 && explicitTotal !== null ? explicitTotal : bank + cash
+  return {
+    bank: bank === 0 && cash === 0 ? total : bank,
+    cash: bank === 0 && cash === 0 ? 0 : cash,
+    total,
+  }
+}
+
+function parseLegacyStatementLines(
+  statement: LegacyMonthlyStatementRow,
+  accounts: RawAccount[],
+): { lines: Map<string, SummaryLine>; statementIncome: number } {
+  const accountById = new Map(accounts.map((account) => [account.id, account]))
+  const lines = new Map<string, SummaryLine>()
+  let statementIncome = 0
+  for (const [accountId, rawLine] of Object.entries(objectRecord(statement.lines))) {
+    const amounts = legacyLineAmounts(rawLine)
+    if (amounts.total === 0 && amounts.bank === 0 && amounts.cash === 0) continue
+    const account = accountById.get(accountId)
+    if (account) {
+      pushAccountLine(
+        lines,
+        account,
+        account.name,
+        account.section,
+        amounts.bank,
+        amounts.cash,
+      )
+      if (account.section === 'income' || account.section === 'intercompany') {
+        statementIncome = roundMoney(statementIncome + amounts.total)
+      }
+      continue
+    }
+    pushLine(lines, `legacy:${accountId}`, {
+      account_id: null,
+      name: 'Historical monthly income',
+      section: 'income',
+      bank: amounts.bank,
+      cash: amounts.cash,
+      sort_order: 9000,
+    })
+    statementIncome = roundMoney(statementIncome + amounts.total)
+  }
+  return { lines, statementIncome }
+}
+
+function ensureLegacyTithesLine(
+  lines: Map<string, SummaryLine>,
+  legacyIncome: number,
+  accounts: RawAccount[],
+): LegacyTithesAmounts {
+  const tithesAccount =
+    findAccountByName(
+      accounts,
+      'branch',
+      (name) => name === 'tithes & offering' || name === 'tithes & offerings',
+      'income',
+    ) ??
+    findAccountByName(
+      accounts,
+      'branch',
+      (name) => name.includes('tithes') && name.includes('offering'),
+      'income',
+    )
+  let tithesLine = tithesAccount ? lines.get(lineMapKey(tithesAccount)) : undefined
+  if (!tithesLine && legacyIncome > 0) {
+    pushAccountLine(lines, tithesAccount, 'Tithes & Offering', 'income', legacyIncome, 0)
+    if (tithesAccount) tithesLine = lines.get(lineMapKey(tithesAccount))
+  }
+  return {
+    bank: roundMoney(tithesLine?.bank ?? (lines.size === 0 ? legacyIncome : 0)),
+    cash: roundMoney(tithesLine?.cash ?? 0),
+    total: roundMoney(tithesLine?.total ?? legacyIncome),
+  }
+}
+
+function legacyRemittanceValues(
+  legacy: Record<string, unknown>,
+  tithesTotal: number,
+  paysIntervention: boolean,
+  formula: Awaited<ReturnType<typeof getCurrentWecaFormula>>,
+): LegacyRemittanceValues {
+  const rules = formula.rules
+  const legacyMf = optionalLegacyMoney(legacy.computed_mf)
+  const legacyIntervention = optionalLegacyMoney(legacy.computed_intervention)
+  const interventionRate = Number(rules.intervention_rate ?? 0)
+  const computedIntervention = paysIntervention
+    ? roundMoney(tithesTotal * interventionRate)
+    : 0
+  const interventionDue = legacyIntervention ?? computedIntervention
+  const base = computeWecaMonthly(tithesTotal, interventionDue, 0, rules, formula.version)
+  const mf = legacyMf ?? base.mf ?? 0
+  const faithCity = optionalLegacyMoney(legacy.computed_faith_city) ?? 0
+  return {
+    mf,
+    mfLow: mf > 0 && tithesTotal < rules.mf_high_min ? mf : 0,
+    mfHigh: mf > 0 && tithesTotal >= rules.mf_high_min ? mf : 0,
+    interventionDue,
+    areaRetained: optionalLegacyMoney(legacy.computed_area) ?? base.area_retained,
+    savingsRetained:
+      optionalLegacyMoney(legacy.computed_savings) ?? base.savings_retained,
+    faithCity,
+    totalDue:
+      optionalLegacyMoney(legacy.total_due) ??
+      roundMoney(mf + interventionDue + faithCity),
+  }
+}
+
+function appendLegacyRemittanceLines(
+  lines: Map<string, SummaryLine>,
+  accounts: RawAccount[],
+  values: LegacyRemittanceValues,
+): void {
+  if (values.mf > 0) {
+    const highBand = values.mfHigh > 0
+    const mfAccount = findAccountByName(
+      accounts,
+      'branch',
+      (name) =>
+        highBand
+          ? name.includes('20% missionary') || name.includes('20% mission')
+          : name.includes('10% missionary') || name.includes('10% mission'),
+      'remittance',
+    )
+    pushAccountLine(
+      lines,
+      mfAccount,
+      highBand
+        ? 'Branch 20% Missionary Transferred to Area'
+        : 'Branch 10% Missionary Transferred to Area',
+      'remittance',
+      values.mf,
+      0,
+    )
+  }
+  if (values.interventionDue > 0) {
+    const interventionAccount = findAccountByName(
+      accounts,
+      'branch',
+      (name) =>
+        (name.includes('intervention') && name.includes('remittance')) ||
+        name.includes('10% intervention'),
+      'remittance',
+    )
+    pushAccountLine(
+      lines,
+      interventionAccount ??
+        findAccountByName(
+          accounts,
+          'branch',
+          (name) => name.includes('intervention') && name.includes('fund'),
+          'remittance',
+        ),
+      'Branch 10% Intervention Funds',
+      'remittance',
+      values.interventionDue,
+      0,
+    )
+  }
+}
+
+function expandLegacyLines(
+  ordered: SummaryLine[],
+  lines: Map<string, SummaryLine>,
+  accounts: RawAccount[],
+  fullLines: boolean,
+): SummaryLine[] {
+  if (!fullLines) return ordered
+  const branchAccounts = accountsForTemplate(accounts, 'branch', [
+    'income',
+    'capital',
+    'programme',
+    'recurrent',
+    'remittance',
+  ])
+  const allLines = branchAccounts.map(
+    (account) => lines.get(lineMapKey(account)) ?? zeroLine(account),
+  )
+  const chartIds = new Set(branchAccounts.map((account) => lineMapKey(account)))
+  for (const line of ordered) {
+    if (!line.account_id || !chartIds.has(line.account_id)) {
+      if (line.total !== 0) allLines.push(line)
+    }
+  }
+  return allLines
+}
+
+function legacyTotals(
+  ordered: SummaryLine[],
+  openingBank: number,
+  openingCash: number,
+): MonthlySummaryTotals {
+  let bankInflow = 0
+  let cashInflow = 0
+  let bankRemittance = 0
+  let cashRemittance = 0
+  for (const line of ordered) {
+    if (line.section === 'income' || line.section === 'intercompany') {
+      bankInflow = roundMoney(bankInflow + line.bank)
+      cashInflow = roundMoney(cashInflow + line.cash)
+    } else if (line.section === 'remittance') {
+      bankRemittance = roundMoney(bankRemittance + line.bank)
+      cashRemittance = roundMoney(cashRemittance + line.cash)
+    }
+  }
+  const closingBank = roundMoney(openingBank + bankInflow - bankRemittance)
+  const closingCash = roundMoney(openingCash + cashInflow - cashRemittance)
+  return {
+    opening_bank: roundMoney(openingBank),
+    opening_cash: roundMoney(openingCash),
+    bank_inflow: bankInflow,
+    cash_inflow: cashInflow,
+    total_inflow: roundMoney(bankInflow + cashInflow),
+    bank_expenditure: 0,
+    cash_expenditure: 0,
+    total_expenditure: 0,
+    bank_remittance: bankRemittance,
+    cash_remittance: cashRemittance,
+    total_remittance: roundMoney(bankRemittance + cashRemittance),
+    bank_outflow: bankRemittance,
+    cash_outflow: cashRemittance,
+    total_outflow: roundMoney(bankRemittance + cashRemittance),
+    closing_bank: closingBank,
+    closing_cash: closingCash,
+    closing_total: roundMoney(closingBank + closingCash),
+  }
+}
+
+function legacyRemittanceCompleteness(month: string): RemittanceCompleteness {
+  const expectedWeeks = ordinaryWeeksFor(month)
+  const weekDates = dueSundayDatesInMonth(month)
+  const weeks: RemittanceWeekStatus[] = Array.from(
+    { length: expectedWeeks },
+    (_, index) => ({
+      week_no: index + 1,
+      week_date: weekDates[index] ?? weekSundayForMonth(month, index + 1),
+      status: 'confirmed',
+      approval_status: 'not_required',
+      no_entry: false,
+      row_id: null,
+    }),
+  )
+  return {
+    expected_weeks: expectedWeeks,
+    captured_weeks: expectedWeeks,
+    confirmed_weeks: expectedWeeks,
+    missing_weeks: [],
+    pending_approval_weeks: [],
+    no_entry_weeks: [],
+    incomplete: false,
+    weeks,
+  }
+}
+
+function buildLegacySummary(args: {
+  branch: RawBranch
+  month: string
+  formulaVersion: string
+  allLines: SummaryLine[]
+  tithes: LegacyTithesAmounts
+  values: LegacyRemittanceValues
+  totals: MonthlySummaryTotals
+  attendance: AttendanceSummary
+  attendanceTotal: number
+  paysIntervention: boolean
+  bankAccounts: BankAccountSummary[]
+  remittance: RemittanceCompleteness
+}): MonthlySummary {
+  const { branch, month, allLines, tithes, values, attendance } = args
+  return {
+    scope_type: 'branch',
+    scope_id: branch.id,
+    scope_name: branch.name,
+    zone_name: branch.zone_name ?? null,
+    period_month: month,
+    is_consolidated: false,
+    formula_version: args.formulaVersion,
+    lines: allLines,
+    tithes_offerings: { bank: tithes.bank, cash: tithes.cash, total: tithes.total },
+    weekly_inflows: [],
+    bank_accounts: args.bankAccounts,
+    mf: values.mf,
+    mf_low: values.mfLow,
+    mf_high: values.mfHigh,
+    area_retained: values.areaRetained,
+    savings_retained: values.savingsRetained,
+    intervention_due: values.interventionDue,
+    faith_city: values.faithCity,
+    total_due: values.totalDue,
+    totals: args.totals,
+    attendance: { ...attendance, total: args.attendanceTotal },
+    remittance: args.remittance,
+    branch_settings: { pays_intervention: args.paysIntervention },
+    flags: attendance.incomplete ? ['attendance_incomplete'] : [],
+  }
+}
+
+function buildLegacyBranchMonthSummary(args: {
+  branch: RawBranch
+  month: string
+  statement: LegacyMonthlyStatementRow
+  attendanceTotal: number
+  presentAttendanceDates: Set<string>
+  accounts: RawAccount[]
+  formula: Awaited<ReturnType<typeof getCurrentWecaFormula>>
+  paysIntervention: boolean
+  openingBank: number
+  openingCash: number
+  fullLines: boolean
+  bankAccounts?: BankAccountSummary[]
+}): BranchMonthComputation {
+  const {
+    branch,
+    month,
+    statement,
+    attendanceTotal,
+    presentAttendanceDates,
+    accounts,
+    formula,
+    paysIntervention,
+    openingBank,
+    openingCash,
+    fullLines,
+    bankAccounts = [],
+  } = args
+  const parsed = parseLegacyStatementLines(statement, accounts)
+  const legacy = objectRecord(objectRecord(statement.reconciliation).legacy)
+  const legacyIncome = optionalLegacyMoney(legacy.income) ?? parsed.statementIncome
+  const tithes = ensureLegacyTithesLine(parsed.lines, legacyIncome, accounts)
+  const values = legacyRemittanceValues(legacy, tithes.total, paysIntervention, formula)
+  appendLegacyRemittanceLines(parsed.lines, accounts, values)
+  const ordered = [...parsed.lines.values()].sort(
+    (a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name),
+  )
+  const allLines = expandLegacyLines(ordered, parsed.lines, accounts, fullLines)
+  const summary = buildLegacySummary({
+    branch,
+    month,
+    formulaVersion: formula.version,
+    allLines,
+    tithes,
+    values,
+    totals: legacyTotals(ordered, openingBank, openingCash),
+    attendance: attendanceCompleteness(month, presentAttendanceDates),
+    attendanceTotal,
+    paysIntervention,
+    bankAccounts,
+    remittance: legacyRemittanceCompleteness(month),
+  })
+  return {
+    summary,
+    allLines,
+    remittanceInputs: {
+      mf: values.mf,
+      intervention: values.interventionDue,
+      faithCity: values.faithCity,
+    },
+  }
+}
+
 export async function loadMonthlySummaries(
   event: H3Event,
   scope: PortalScope,
@@ -1130,41 +1550,54 @@ export async function loadMonthlySummaries(
     return { summaries: [], branches: [], formulaVersion: formula.version, months }
   }
 
-  const [rawRows, settingsRes, attendanceRes, bankAccountsRes] = await Promise.all([
-    loadRawFinanceRows(event, scope, branchIds),
-    listItems<Record<string, unknown>>(event, scope, 'finance_branch_settings', {
-      filter: { branch: { _in: branchIds } },
-      fields: ['branch', 'pays_intervention'],
-      limit: -1,
-    }).catch(() => ({ data: [] as Array<Record<string, unknown>> })),
-    months.length > 0
-      ? listItems<Record<string, unknown>>(event, scope, 'attendance_sessions', {
-          filter: {
-            branch: { _in: branchIds },
-            session_type: { _eq: 'devotional' },
-            session_date: {
-              _gte: `${months[0]}-01`,
-              _lte: `${months[months.length - 1]}-31`,
-            },
-          },
-          fields: ['id', 'branch', 'session_date', 'session_type', 'headcount_total'],
-          limit: -1,
-        }).catch(() => ({ data: [] as Array<Record<string, unknown>> }))
-      : { data: [] as Array<Record<string, unknown>> },
-    adminFetch<{ data: Array<Record<string, unknown>> }>(
-      event,
-      '/items/finance_bank_accounts',
-      {
-        query: {
-          filter: { active: { _eq: true } },
-          fields:
-            'id,scope_type,scope_id,bank_name,account_name,account_number,opening_balance,sort_order',
-          sort: 'sort_order,bank_name',
-          limit: -1,
+  const [rawRows, legacyRes, settingsRes, attendanceRes, bankAccountsRes] =
+    await Promise.all([
+      loadRawFinanceRows(event, scope, branchIds),
+      listItems<LegacyMonthlyStatementRow>(event, scope, 'finance_monthly_statements', {
+        filter: {
+          _and: [{ scope_type: { _eq: 'branch' } }, { scope_id: { _in: branchIds } }],
         },
-      },
-    ).catch(() => ({ data: [] as Array<Record<string, unknown>> })),
-  ])
+        fields: ['id', 'scope_id', 'period_month', 'lines', 'reconciliation'],
+        limit: -1,
+      }).catch(() => ({ data: [] as LegacyMonthlyStatementRow[] })),
+      listItems<Record<string, unknown>>(event, scope, 'finance_branch_settings', {
+        filter: { branch: { _in: branchIds } },
+        fields: ['branch', 'pays_intervention'],
+        limit: -1,
+      }).catch(() => ({ data: [] as Array<Record<string, unknown>> })),
+      months.length > 0
+        ? listItems<Record<string, unknown>>(event, scope, 'attendance_sessions', {
+            filter: {
+              branch: { _in: branchIds },
+              session_type: { _eq: 'devotional' },
+              session_date: {
+                _gte: `${months[0]}-01`,
+                _lte: `${months[months.length - 1]}-31`,
+              },
+            },
+            fields: ['id', 'branch', 'session_date', 'session_type', 'headcount_total'],
+            limit: -1,
+          }).catch(() => ({ data: [] as Array<Record<string, unknown>> }))
+        : { data: [] as Array<Record<string, unknown>> },
+      adminFetch<{ data: Array<Record<string, unknown>> }>(
+        event,
+        '/items/finance_bank_accounts',
+        {
+          query: {
+            filter: { active: { _eq: true } },
+            fields:
+              'id,scope_type,scope_id,bank_name,account_name,account_number,opening_balance,sort_order',
+            sort: 'sort_order,bank_name',
+            limit: -1,
+          },
+        },
+      ).catch(() => ({ data: [] as Array<Record<string, unknown>> })),
+    ])
+  const legacyByBranchMonth = new Map<string, LegacyMonthlyStatementRow>()
+  for (const row of legacyRes.data) {
+    const key = `${String(row.scope_id)}|${monthKey(row.period_month)}`
+    legacyByBranchMonth.set(key, row)
+  }
   const bankAccountsByScope = new Map<string, BankAccountSummary[]>()
   for (const row of bankAccountsRes.data ?? []) {
     const key = `${String(row.scope_type)}|${String(row.scope_id)}`
@@ -1192,6 +1625,7 @@ export async function loadMonthlySummaries(
   for (const row of rawRows.inflows) allMonths.add(monthKey(row.period_month))
   for (const row of rawRows.expenses) allMonths.add(monthKey(row.period_month))
   for (const row of rawRows.transfers) allMonths.add(monthKey(row.period_month))
+  for (const row of legacyRes.data) allMonths.add(monthKey(row.period_month))
   for (const month of months) allMonths.add(month)
   const sortedAllMonths = [...allMonths].filter(Boolean).sort()
   for (const row of attendanceRes.data) {
@@ -1240,23 +1674,45 @@ export async function loadMonthlySummaries(
         total: 0,
         dates: new Set<string>(),
       }
-      const computed = buildBranchMonthSummary({
-        branch,
-        month,
-        weeklyRows,
-        inflows,
-        expenses,
-        transfers,
-        attendanceTotal: attendance.total,
-        presentAttendanceDates: attendance.dates,
-        accounts,
-        formula,
-        paysIntervention: paysInterventionByBranch.get(branch.id) === true,
-        openingBank,
-        openingCash,
-        fullLines: options.fullLines === true,
-        bankAccounts: bankAccountsFor('branch', branch.id),
-      })
+      const hasLiveRows =
+        weeklyRows.length > 0 ||
+        inflows.length > 0 ||
+        expenses.length > 0 ||
+        transfers.length > 0
+      const legacyStatement = legacyByBranchMonth.get(`${branch.id}|${month}`)
+      const computed =
+        !hasLiveRows && legacyStatement
+          ? buildLegacyBranchMonthSummary({
+              branch,
+              month,
+              statement: legacyStatement,
+              attendanceTotal: attendance.total,
+              presentAttendanceDates: attendance.dates,
+              accounts,
+              formula,
+              paysIntervention: paysInterventionByBranch.get(branch.id) === true,
+              openingBank,
+              openingCash,
+              fullLines: options.fullLines === true,
+              bankAccounts: bankAccountsFor('branch', branch.id),
+            })
+          : buildBranchMonthSummary({
+              branch,
+              month,
+              weeklyRows,
+              inflows,
+              expenses,
+              transfers,
+              attendanceTotal: attendance.total,
+              presentAttendanceDates: attendance.dates,
+              accounts,
+              formula,
+              paysIntervention: paysInterventionByBranch.get(branch.id) === true,
+              openingBank,
+              openingCash,
+              fullLines: options.fullLines === true,
+              bankAccounts: bankAccountsFor('branch', branch.id),
+            })
       computed.summary.attendance.total = attendance.total
       openingBank = computed.summary.totals.closing_bank
       openingCash = computed.summary.totals.closing_cash

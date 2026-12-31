@@ -254,6 +254,10 @@ interface MiniData {
       title: string
       headcount: number
       sessionType: string
+      preacherName?: string
+      sermonTopic?: string
+      lessonNumber?: string
+      lessonTitle?: string
     }>
     last7Total: number
     last7Sessions: number
@@ -1072,6 +1076,10 @@ const attendanceForm = reactive({
   combined_class: false,
   special_title: '',
   special_program: 'other',
+  preacher_name: '',
+  sermon_topic: '',
+  lesson_number: '',
+  lesson_title: '',
   centre_id: '',
   centre_label: '',
   extended_sunday_school: false,
@@ -1104,6 +1112,10 @@ interface MiniFullService {
   held: boolean
   central_class?: boolean
   combined_class?: boolean
+  preacher_name?: string
+  sermon_topic?: string
+  lesson_number?: string
+  lesson_title?: string
   rows: MiniAttendanceRow[]
 }
 const FULL_SUNDAY_SERVICES: Array<{ key: string; label: string }> = [
@@ -1130,6 +1142,10 @@ function resetFullAttendanceServices(): void {
     held: true,
     central_class: false,
     combined_class: false,
+    preacher_name: '',
+    sermon_topic: '',
+    lesson_number: '',
+    lesson_title: '',
     rows: defaultAttendanceRows(def.key, { central_class: false, combined_class: false }),
   }))
 }
@@ -1310,6 +1326,10 @@ function resetAttendanceRows(serviceKey = attendanceForm.service_key): void {
   attendanceRows.value = defaultAttendanceRows(serviceKey)
 }
 function resetFullServiceRows(svc: MiniFullService): void {
+  svc.preacher_name = ''
+  svc.sermon_topic = ''
+  svc.lesson_number = ''
+  svc.lesson_title = ''
   svc.rows = defaultAttendanceRows(svc.service_key, {
     central_class: svc.central_class === true,
     combined_class: svc.combined_class === true,
@@ -1325,6 +1345,10 @@ interface MiniExistingAttendance {
   service_date?: string
   special_program?: string | null
   special_title?: string | null
+  preacher_name?: string | null
+  sermon_topic?: string | null
+  lesson_number?: string | null
+  lesson_title?: string | null
   centre_id?: string | null
   rows?: MiniAttendanceRow[]
   blessings?: {
@@ -1478,6 +1502,10 @@ async function loadExistingAttendance(): Promise<void> {
           svc.held = existing.held !== false
           svc.central_class = existing.central_class === true
           svc.combined_class = existing.combined_class === true
+          svc.preacher_name = existing.preacher_name ?? ''
+          svc.sermon_topic = existing.sermon_topic ?? ''
+          svc.lesson_number = existing.lesson_number ?? ''
+          svc.lesson_title = existing.lesson_title ?? ''
           svc.rows =
             existing.rows && existing.rows.length > 0
               ? normalizeExistingRows(existing.rows)
@@ -1533,6 +1561,10 @@ async function loadExistingAttendance(): Promise<void> {
       resetAttendanceRows(serviceKey)
       attendanceForm.central_class = false
       attendanceForm.combined_class = false
+      attendanceForm.preacher_name = ''
+      attendanceForm.sermon_topic = ''
+      attendanceForm.lesson_number = ''
+      attendanceForm.lesson_title = ''
       clearAttendanceExtras(serviceKey)
       attendanceExistingNotice.value = ''
       return
@@ -1558,6 +1590,10 @@ async function loadExistingAttendance(): Promise<void> {
     if (serviceKey === 'devotional_adults') {
       attendanceForm.extended_sunday_school = existing.extended_sunday_school === true
     }
+    attendanceForm.preacher_name = existing.preacher_name ?? ''
+    attendanceForm.sermon_topic = existing.sermon_topic ?? ''
+    attendanceForm.lesson_number = existing.lesson_number ?? ''
+    attendanceForm.lesson_title = existing.lesson_title ?? ''
     await nextTick()
     attendanceRows.value =
       existing.rows && existing.rows.length > 0
@@ -1709,6 +1745,10 @@ watch(
     attendanceForm.combined_class = false
     attendanceForm.special_title = ''
     attendanceForm.special_program = 'other'
+    attendanceForm.preacher_name = ''
+    attendanceForm.sermon_topic = ''
+    attendanceForm.lesson_number = ''
+    attendanceForm.lesson_title = ''
     attendanceForm.centre_id = ''
     attendanceForm.centre_label = ''
     resetAttendanceRows(key)
@@ -1982,6 +2022,8 @@ async function submitFullSundayAttendance(): Promise<void> {
     (sum, row) => sum + ((row.children as unknown[])?.length ?? 0),
     0,
   )
+  const sermonServiceKeys = ['devotional_children', 'devotional_adults', 'revival']
+  const lessonServiceKeys = ['sunday_school', 'elementary']
   const summaryLines = [
     `Date: ${formatFriendlyDate(attendanceForm.service_date)}`,
     ...servicePayloads.map((svc) => {
@@ -1989,6 +2031,27 @@ async function submitFullSundayAttendance(): Promise<void> {
       const female = svc.rows.reduce((sum, row) => sum + Number(row.female || 0), 0)
       return `• ${svc.label}: ${svc.held ? male + female : 0} (Male ${svc.held ? male : 0} · Female ${svc.held ? female : 0})`
     }),
+    ...servicePayloads
+      .filter(
+        (svc) =>
+          sermonServiceKeys.includes(svc.service_key) &&
+          ((svc.preacher_name ?? '').trim() || (svc.sermon_topic ?? '').trim()),
+      )
+      .map(
+        (svc) =>
+          `• ${svc.label} Preacher: ${(svc.preacher_name ?? '').trim() || '—'} · Topic: ${(svc.sermon_topic ?? '').trim() || '—'}`,
+      ),
+    ...servicePayloads
+      .filter(
+        (svc) =>
+          lessonServiceKeys.includes(svc.service_key) &&
+          ((svc.lesson_number ?? '').trim() || (svc.lesson_title ?? '').trim()),
+      )
+      .map((svc) => {
+        const number = (svc.lesson_number ?? '').trim()
+        const title = (svc.lesson_title ?? '').trim()
+        return `• ${svc.label}: ${number ? `Lesson ${number}` : 'Lesson'}${title ? ` — ${title}` : ''}`
+      }),
     `Blessings: ${blessingsTotal}`,
     `Newcomers: ${newcomerEntries.length}`,
     `Child dedications: ${dedicationCount}`,
@@ -2012,6 +2075,18 @@ async function submitFullSundayAttendance(): Promise<void> {
       special_title: '',
       special_note: isBibleStudy ? `Bible Study — ${prayerCentre?.name ?? 'Church'}` : '',
       special_program: 'other',
+      preacher_name: sermonServiceKeys.includes(svc.service_key)
+        ? (svc.preacher_name ?? '').trim() || undefined
+        : undefined,
+      sermon_topic: sermonServiceKeys.includes(svc.service_key)
+        ? (svc.sermon_topic ?? '').trim() || undefined
+        : undefined,
+      lesson_number: lessonServiceKeys.includes(svc.service_key)
+        ? (svc.lesson_number ?? '').trim() || undefined
+        : undefined,
+      lesson_title: lessonServiceKeys.includes(svc.service_key)
+        ? (svc.lesson_title ?? '').trim() || undefined
+        : undefined,
       centre_id:
         isBibleStudy && attendanceForm.centre_id ? attendanceForm.centre_id : null,
       centre_label: isBibleStudy ? (prayerCentre?.name ?? 'Church') : null,
@@ -4646,12 +4721,32 @@ onMounted(async () => {
                 <li
                   v-for="row in data.attendance.recent"
                   :key="row.id"
-                  class="flex justify-between gap-3"
+                  class="border-b border-gray-100 pb-1.5 last:border-0 dark:border-gray-800"
                 >
-                  <span class="truncate"
-                    >{{ formatLongDate(row.date) }} · {{ row.title }}</span
+                  <div class="flex justify-between gap-3">
+                    <span class="truncate"
+                      >{{ formatLongDate(row.date) }} · {{ row.title }}</span
+                    >
+                    <span class="font-semibold tabular-nums">{{ row.headcount }}</span>
+                  </div>
+                  <p
+                    v-if="
+                      row.preacherName ||
+                      row.sermonTopic ||
+                      row.lessonNumber ||
+                      row.lessonTitle
+                    "
+                    class="mt-0.5 text-xs text-gray-500"
                   >
-                  <span class="font-semibold tabular-nums">{{ row.headcount }}</span>
+                    <template v-if="row.preacherName || row.sermonTopic">
+                      Preacher: {{ row.preacherName || '—' }} · Topic:
+                      {{ row.sermonTopic || '—' }}
+                    </template>
+                    <template v-if="row.lessonNumber || row.lessonTitle">
+                      {{ row.lessonNumber ? `Lesson ${row.lessonNumber}` : 'Lesson' }}
+                      <template v-if="row.lessonTitle"> — {{ row.lessonTitle }}</template>
+                    </template>
+                  </p>
                 </li>
               </ul>
               <p v-else class="mt-2 text-sm text-gray-500">
@@ -4813,6 +4908,57 @@ onMounted(async () => {
                     </option>
                   </select>
                 </label>
+                <template
+                  v-if="
+                    attendanceForm.service_key === 'devotional_adults' ||
+                    attendanceForm.service_key === 'devotional_children' ||
+                    attendanceForm.service_key === 'revival'
+                  "
+                >
+                  <label class="text-xs text-gray-500">
+                    Preacher's name
+                    <input
+                      v-model="attendanceForm.preacher_name"
+                      :class="inputClass"
+                      class="mt-1"
+                      placeholder="Who preached?"
+                    />
+                  </label>
+                  <label class="text-xs text-gray-500">
+                    Topic
+                    <input
+                      v-model="attendanceForm.sermon_topic"
+                      :class="inputClass"
+                      class="mt-1"
+                      placeholder="Topic / theme"
+                    />
+                  </label>
+                </template>
+                <template
+                  v-if="
+                    attendanceForm.service_key === 'sunday_school' ||
+                    attendanceForm.service_key === 'elementary'
+                  "
+                >
+                  <label class="text-xs text-gray-500">
+                    Lesson number
+                    <input
+                      v-model="attendanceForm.lesson_number"
+                      :class="inputClass"
+                      class="mt-1"
+                      placeholder="e.g. Lesson 12"
+                    />
+                  </label>
+                  <label class="text-xs text-gray-500">
+                    Lesson title
+                    <input
+                      v-model="attendanceForm.lesson_title"
+                      :class="inputClass"
+                      class="mt-1"
+                      placeholder="Lesson title / theme"
+                    />
+                  </label>
+                </template>
               </div>
               <p
                 v-if="attendanceForm.service_key !== 'full_sunday'"
@@ -4965,6 +5111,61 @@ onMounted(async () => {
                     />
                     Combined class (one Combined Elementary class row)
                   </label>
+                  <div
+                    v-if="
+                      svc.held &&
+                      (svc.service_key === 'devotional_adults' ||
+                        svc.service_key === 'devotional_children' ||
+                        svc.service_key === 'revival')
+                    "
+                    class="mt-2 grid gap-2 sm:grid-cols-2"
+                  >
+                    <label class="text-xs text-gray-500">
+                      Preacher's name
+                      <input
+                        v-model="svc.preacher_name"
+                        :class="inputClass"
+                        class="mt-1"
+                        placeholder="Who preached?"
+                      />
+                    </label>
+                    <label class="text-xs text-gray-500">
+                      Topic
+                      <input
+                        v-model="svc.sermon_topic"
+                        :class="inputClass"
+                        class="mt-1"
+                        placeholder="Topic / theme"
+                      />
+                    </label>
+                  </div>
+                  <div
+                    v-if="
+                      svc.held &&
+                      (svc.service_key === 'sunday_school' ||
+                        svc.service_key === 'elementary')
+                    "
+                    class="mt-2 grid gap-2 sm:grid-cols-2"
+                  >
+                    <label class="text-xs text-gray-500">
+                      Lesson number
+                      <input
+                        v-model="svc.lesson_number"
+                        :class="inputClass"
+                        class="mt-1"
+                        placeholder="e.g. Lesson 12"
+                      />
+                    </label>
+                    <label class="text-xs text-gray-500">
+                      Lesson title
+                      <input
+                        v-model="svc.lesson_title"
+                        :class="inputClass"
+                        class="mt-1"
+                        placeholder="Lesson title / theme"
+                      />
+                    </label>
+                  </div>
                   <p
                     v-if="svc.service_key === 'bible_study'"
                     class="mt-1 text-[11px] text-gray-500"

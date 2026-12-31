@@ -47,6 +47,10 @@ const schema = z.object({
   special_note: z.string().trim().max(500).optional(),
   special_title: z.string().trim().max(160).optional(),
   special_program: z.enum(ATTENDANCE_SPECIAL_PROGRAMS).optional(),
+  preacher_name: z.string().trim().max(160).optional(),
+  sermon_topic: z.string().trim().max(240).optional(),
+  lesson_number: z.string().trim().max(60).optional(),
+  lesson_title: z.string().trim().max(200).optional(),
   notify: z.boolean().optional(),
   full_sunday: z.boolean().optional(),
   summary_lines: z.array(z.string().trim().max(500)).max(80).optional(),
@@ -279,6 +283,14 @@ export default defineEventHandler(async (event) => {
   const women = Number(form.women ?? 0)
   const children = Number(form.children ?? 0)
   const devotional = form.service_key === 'devotional_adults'
+  const supportsSermon = ['devotional_children', 'devotional_adults', 'revival'].includes(
+    form.service_key,
+  )
+  const supportsLesson = ['sunday_school', 'elementary'].includes(form.service_key)
+  const preacherName = supportsSermon ? form.preacher_name?.trim() || null : null
+  const sermonTopic = supportsSermon ? form.sermon_topic?.trim() || null : null
+  const lessonNumber = supportsLesson ? form.lesson_number?.trim() || null : null
+  const lessonTitle = supportsLesson ? form.lesson_title?.trim() || null : null
   const supportsNewcomers =
     devotional ||
     form.service_key === 'special' ||
@@ -537,6 +549,10 @@ export default defineEventHandler(async (event) => {
       bsc: form.service_key === 'bible_study' ? bibleCentreId : null,
       sheet_id: sheetId,
       sheet_service_key: form.service_key,
+      preacher_name: preacherName,
+      sermon_topic: sermonTopic,
+      lesson_number: lessonNumber,
+      lesson_title: lessonTitle,
       held: true,
       is_special:
         cfg.kind === 'special' || (devotional && form.extended_sunday_school === true),
@@ -687,6 +703,14 @@ export default defineEventHandler(async (event) => {
                 : []),
               ...(form.service_key === 'bible_study'
                 ? [`Bible Study location: ${bibleCentreLabel ?? 'Church'}`]
+                : []),
+              ...(supportsSermon && (preacherName || sermonTopic)
+                ? [`Preacher: ${preacherName || '—'} · Topic: ${sermonTopic || '—'}`]
+                : []),
+              ...(supportsLesson && (lessonNumber || lessonTitle)
+                ? [
+                    `Lesson: ${lessonNumber ? `Lesson ${lessonNumber}` : 'Lesson'}${lessonTitle ? ` — ${lessonTitle}` : ''}`,
+                  ]
                 : []),
               ...rowSummaryLines,
               `Total attendance: ${total} (Male ${totalMale} · Female ${totalFemale})`,

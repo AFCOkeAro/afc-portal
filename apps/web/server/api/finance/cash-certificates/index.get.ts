@@ -58,7 +58,11 @@ export default defineEventHandler(async (event) => {
         'tithes_offerings',
         'no_entry',
         'payments',
+        'notes',
         'status',
+        'approval_status',
+        'late_approval_required',
+        'late_reason',
       ],
       limit: -1,
       sort: 'week_no',
@@ -122,6 +126,9 @@ export default defineEventHandler(async (event) => {
       denomination_counts: counts,
       other_contributions: others,
       other_inflows: otherInflows,
+      bank_amount: Number(row.bank_amount ?? 0),
+      no_entry: row.no_entry === true,
+      notes: row.notes ?? null,
       denomination_total: denominationTotal,
       other_contributions_total: otherTotal,
       computed_total_cash: sumNumbers([row.cash_before_bank, row.bank_balance]),
@@ -144,11 +151,12 @@ export default defineEventHandler(async (event) => {
     const cert = certificates.find((entry) => Number(entry.week_no) === weekNo)
     const bank = Number(row?.bank_amount ?? row?.tithes_offerings ?? 0)
     const cash = Number(row?.cash_amount ?? 0)
+    const certBank = Number(cert?.bank_amount ?? 0)
     const certCash = Number(cert?.denomination_total ?? 0)
-    const fallbackCollected = certCash
+    const fallbackCollected = Math.round((certBank + certCash) * 100) / 100
     const collected = row ? Math.round((bank + cash) * 100) / 100 : fallbackCollected
-    const bankOut = row ? bank : 0
-    const cashOut = row ? cash : fallbackCollected
+    const bankOut = row ? bank : certBank
+    const cashOut = row ? cash : certCash
     const payments = Array.isArray(row?.payments)
       ? (row.payments as Array<Record<string, unknown>>)
       : []
@@ -175,8 +183,14 @@ export default defineEventHandler(async (event) => {
       other_contributions_total: Number(cert?.other_contributions_total ?? 0),
       other_inflows_total: linkedInflowTotal || worksheetOtherInflows,
       source: row ? 'weekly' : cert ? 'worksheet' : 'missing',
-      no_entry: row?.no_entry === true,
+      no_entry: row?.no_entry === true || cert?.no_entry === true,
+      notes: row?.notes ?? cert?.notes ?? null,
       status: row ? String(row.status ?? 'draft') : cert ? 'worksheet' : 'missing',
+      approval_status: row
+        ? String(row.approval_status ?? 'not_required')
+        : 'not_required',
+      late_approval_required: row?.late_approval_required === true,
+      late_reason: row?.late_reason ?? null,
       payments,
       certificate_id: cert ? String(cert.id) : null,
       weekly_id: row ? String(row.id) : null,
