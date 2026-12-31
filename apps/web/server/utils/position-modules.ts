@@ -13,7 +13,17 @@ import { directusFetch } from './directus'
  */
 
 export type PositionScopeKind =
-  'youth' | 'department' | 'group' | 'outreach' | 'treasurer' | 'usher'
+  'youth' | 'department' | 'group' | 'outreach' | 'treasurer' | 'usher' | 'ministry'
+
+export const POSITION_SCOPE_KINDS: readonly PositionScopeKind[] = [
+  'youth',
+  'department',
+  'group',
+  'outreach',
+  'treasurer',
+  'usher',
+  'ministry',
+]
 
 export interface PositionModuleDef {
   key: string
@@ -669,6 +679,67 @@ export const USHER_ROLE_CATALOG: PositionRoleDef[] = [
   { key: 'area_usher', label: 'Area Usher', description: 'Usher at area level' },
 ]
 
+const ministryModule = (
+  key: string,
+  label: string,
+  description: string,
+  icon: string,
+  grants: PositionModuleDef['grants'],
+): PositionModuleDef => ({ key, label, description, icon, grants })
+
+export const MINISTRY_POSITION_MODULES: PositionModuleDef[] = [
+  ministryModule(
+    'reports',
+    'Reports',
+    'Scoped attendance, annual, quarterly and ministry reports with downloads',
+    'i-lucide-file-text',
+    [
+      g('attendance_sessions', 'read'),
+      g('attendance_sheets', 'read'),
+      g('attendance_counts', 'read'),
+      g('attendance_records', 'read'),
+      g('branches', 'read'),
+      g('zones', 'read'),
+      g('areas', 'read'),
+      g('blessings', 'read'),
+      g('visitors', 'read'),
+    ],
+  ),
+]
+
+export const MINISTRY_ROLE_CATALOG: PositionRoleDef[] = [
+  {
+    key: 'branch_pastor',
+    label: 'Branch Pastor',
+    description: 'Pastor of a branch (from the branch pastor pointer)',
+  },
+  {
+    key: 'zone_pastor',
+    label: 'Zonal Pastor',
+    description: 'Leader of a zone (from the zone leader pointer)',
+  },
+  {
+    key: 'area_overseer',
+    label: 'Area Overseer',
+    description: 'Overseer of an area (from the area overseer pointer)',
+  },
+  {
+    key: 'branch_secretary',
+    label: 'Branch Secretary',
+    description: 'Current branch secretary appointment',
+  },
+  {
+    key: 'zone_secretary',
+    label: 'Zone Secretary',
+    description: 'Current zone secretary appointment',
+  },
+  {
+    key: 'area_secretary',
+    label: 'Area Secretary',
+    description: 'Current area secretary appointment',
+  },
+]
+
 export const POSITION_ROLE_CATALOG: Record<PositionScopeKind, PositionRoleDef[]> = {
   youth: [
     { key: 'youth_head', label: 'Youth Head', description: 'Area Youth Head' },
@@ -711,6 +782,7 @@ export const POSITION_ROLE_CATALOG: Record<PositionScopeKind, PositionRoleDef[]>
   outreach: OUTREACH_ROLE_CATALOG,
   treasurer: TREASURER_ROLE_CATALOG,
   usher: USHER_ROLE_CATALOG,
+  ministry: MINISTRY_ROLE_CATALOG,
 }
 
 const YOUTH_ALL_KEYS = YOUTH_POSITION_MODULES.map((module) => module.key)
@@ -738,6 +810,9 @@ export const POSITION_DEFAULT_MODULES: Record<
     zone_usher: ['weekly_attendance', 'special_programmes', 'reports'],
     area_usher: ['weekly_attendance', 'special_programmes', 'reports'],
   },
+  ministry: Object.fromEntries(
+    MINISTRY_ROLE_CATALOG.map((role) => [role.key, ['reports']]),
+  ),
 }
 
 export function positionModulesFor(
@@ -747,6 +822,7 @@ export function positionModulesFor(
   if (kind === 'outreach') return OUTREACH_POSITION_MODULES
   if (kind === 'treasurer') return TREASURER_POSITION_MODULES
   if (kind === 'usher') return USHER_POSITION_MODULES
+  if (kind === 'ministry') return MINISTRY_POSITION_MODULES
   return DEPARTMENT_POSITION_MODULES
 }
 
@@ -797,6 +873,12 @@ function cloneDefaults(): PositionModuleConfig {
         [...list],
       ]),
     ),
+    ministry: Object.fromEntries(
+      Object.entries(POSITION_DEFAULT_MODULES.ministry).map(([key, list]) => [
+        key,
+        [...list],
+      ]),
+    ),
   }
 }
 
@@ -836,10 +918,7 @@ export async function loadPositionModuleConfig(
     }))
     for (const row of rows.data ?? []) {
       const kind = String(row.scope_kind ?? '') as PositionScopeKind
-      if (
-        !['youth', 'department', 'group', 'outreach', 'treasurer', 'usher'].includes(kind)
-      )
-        continue
+      if (!POSITION_SCOPE_KINDS.includes(kind)) continue
       const roleKey = String(row.role_key ?? '').trim()
       if (!roleKey) continue
       const modules = Array.isArray(row.modules)
@@ -883,6 +962,7 @@ export async function loadCustomPositionRoles(
     outreach: [],
     treasurer: [],
     usher: [],
+    ministry: [],
   }
   if (!token) return empty
   const rows = await directusFetch<{ data: CustomPositionRoleRow[] }>(
@@ -900,12 +980,7 @@ export async function loadCustomPositionRoles(
   ).catch(() => ({ data: [] as CustomPositionRoleRow[] }))
   for (const row of rows.data ?? []) {
     const scopeKind = String(row.scope_kind ?? '') as PositionScopeKind
-    if (
-      !['youth', 'department', 'group', 'outreach', 'treasurer', 'usher'].includes(
-        scopeKind,
-      )
-    )
-      continue
+    if (!POSITION_SCOPE_KINDS.includes(scopeKind)) continue
     const key = String(row.role_key ?? '').trim()
     if (!key) continue
     empty[scopeKind].push({
@@ -930,6 +1005,7 @@ export async function loadPositionRoleCatalog(
     outreach: [...POSITION_ROLE_CATALOG.outreach, ...custom.outreach],
     treasurer: [...POSITION_ROLE_CATALOG.treasurer, ...custom.treasurer],
     usher: [...POSITION_ROLE_CATALOG.usher, ...custom.usher],
+    ministry: [...POSITION_ROLE_CATALOG.ministry, ...custom.ministry],
   }
 }
 
@@ -941,9 +1017,7 @@ export async function createCustomPositionRole(
   description: string | null,
   createdBy: string | null,
 ): Promise<PositionRoleDef> {
-  if (
-    !['youth', 'department', 'group', 'outreach', 'treasurer', 'usher'].includes(kind)
-  ) {
+  if (!POSITION_SCOPE_KINDS.includes(kind)) {
     throw createError({
       statusCode: 400,
       statusMessage: 'Choose a valid role module scope',
@@ -1055,6 +1129,9 @@ export interface PositionalAccess {
   usherRoles: string[]
   usherRoleLabels: string[]
   usherModules: string[]
+  ministryRoles: string[]
+  ministryRoleLabels: string[]
+  ministryModules: string[]
   departments: PositionalDepartmentAssignment[]
   grants: Grant[]
 }
@@ -1074,6 +1151,9 @@ const EMPTY_ACCESS: PositionalAccess = {
   usherRoles: [],
   usherRoleLabels: [],
   usherModules: [],
+  ministryRoles: [],
+  ministryRoleLabels: [],
+  ministryModules: [],
   departments: [],
   grants: [],
 }
@@ -1160,6 +1240,8 @@ export async function resolvePositionalAccess(
     linksRes,
     ledDeptRes,
     areaRes,
+    pastorBranchesRes,
+    pastorZonesRes,
     personRes,
     appointmentsRes,
     positionsRes,
@@ -1204,6 +1286,22 @@ export async function resolvePositionalAccess(
       accessToken: token,
       query: {
         filter: { overseer: { _eq: person } },
+        fields: 'id',
+        limit: 5,
+      },
+    }).catch(() => ({ data: [] as Array<{ id: string }> })),
+    directusFetch<{ data: Array<{ id: string }> }>(event, '/items/branches', {
+      accessToken: token,
+      query: {
+        filter: { pastor: { _eq: person } },
+        fields: 'id',
+        limit: 5,
+      },
+    }).catch(() => ({ data: [] as Array<{ id: string }> })),
+    directusFetch<{ data: Array<{ id: string }> }>(event, '/items/zones', {
+      accessToken: token,
+      query: {
+        filter: { leader: { _eq: person } },
         fields: 'id',
         limit: 5,
       },
@@ -1352,6 +1450,22 @@ export async function resolvePositionalAccess(
       .toLowerCase()
     if (key) positionByKey.set(String(position.id), key)
   }
+  // Ministry report roles derive from the live hierarchy pointers and current
+  // branch/zone/area secretary appointments.
+  const ministryRoleSet = new Set<string>()
+  if ((pastorBranchesRes.data ?? []).length > 0) ministryRoleSet.add('branch_pastor')
+  if ((pastorZonesRes.data ?? []).length > 0) ministryRoleSet.add('zone_pastor')
+  if ((areaRes.data ?? []).length > 0) ministryRoleSet.add('area_overseer')
+  for (const appointment of appointmentsRes.data ?? []) {
+    const key = positionByKey.get(String(appointment.position ?? '')) ?? ''
+    if (key !== 'secretary' && !key.includes('secretary')) continue
+    const scopeType = String(appointment.scope_type ?? '')
+      .trim()
+      .toLowerCase()
+    if (scopeType === 'area') ministryRoleSet.add('area_secretary')
+    else if (scopeType === 'zone') ministryRoleSet.add('zone_secretary')
+    else if (scopeType === 'branch') ministryRoleSet.add('branch_secretary')
+  }
   const treasurerRoleSet = new Set<string>()
   const treasurerScopes: TreasurerScopeAssignment[] = []
   for (const appointment of appointmentsRes.data ?? []) {
@@ -1440,6 +1554,22 @@ export async function resolvePositionalAccess(
     ),
   ]
 
+  const ministryRoles = [...ministryRoleSet].filter((roleKey) =>
+    roleCatalog.ministry.some((role) => role.key === roleKey),
+  )
+  const ministryRoleLabels = roleCatalog.ministry
+    .filter((role) => ministryRoles.includes(role.key))
+    .map((role) => role.label)
+  const ministryModules = [
+    ...new Set(
+      ministryRoles.flatMap((roleKey) =>
+        (config.ministry[roleKey] ?? []).filter((moduleKey) =>
+          isValidPositionModule('ministry', moduleKey),
+        ),
+      ),
+    ),
+  ]
+
   // Department/group assignments: active junction role wins; a department
   // leader_person pointer without a junction row still gets Leader modules.
   const roleByDept = new Map<string, string>()
@@ -1486,6 +1616,7 @@ export async function resolvePositionalAccess(
     ...collectGrants(OUTREACH_POSITION_MODULES, outreachModules),
     ...collectGrants(TREASURER_POSITION_MODULES, treasurerModules),
     ...collectGrants(USHER_POSITION_MODULES, usherModules),
+    ...collectGrants(MINISTRY_POSITION_MODULES, ministryModules),
     ...collectGrants(
       DEPARTMENT_POSITION_MODULES,
       departments.flatMap((entry) => entry.modules),
@@ -1509,6 +1640,9 @@ export async function resolvePositionalAccess(
     usherRoles,
     usherRoleLabels,
     usherModules,
+    ministryRoles,
+    ministryRoleLabels,
+    ministryModules,
     departments,
     grants: [...deduped.values()],
   }
