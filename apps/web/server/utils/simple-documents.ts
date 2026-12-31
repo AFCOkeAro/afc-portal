@@ -1,7 +1,15 @@
 import { writeZip } from './xlsx'
 
+export interface ReportDocumentHeaderCell {
+  label: string
+  colSpan?: number
+  rowSpan?: number
+}
+
 export interface ReportDocumentTable {
   headers: string[]
+  /** Optional multi-row header, e.g. year groups spanning several columns. */
+  headerRows?: ReportDocumentHeaderCell[][]
   rows: Array<Array<string | number | null | undefined>>
 }
 
@@ -42,11 +50,27 @@ function docxParagraph(
 
 function docxTableCell(
   value: string | number | null | undefined,
-  options: { bold?: boolean; shade?: string; width?: number } = {},
+  options: {
+    bold?: boolean
+    shade?: string
+    width?: number
+    colSpan?: number
+    rowSpan?: number
+    verticalContinuation?: boolean
+  } = {},
 ): string {
-  const text = value === null || value === undefined || value === '' ? '—' : String(value)
+  const text = options.verticalContinuation
+    ? ''
+    : value === null || value === undefined || value === ''
+      ? '—'
+      : String(value)
   const props = [
     options.width ? `<w:tcW w:w="${options.width}" w:type="dxa"/>` : '',
+    options.colSpan && options.colSpan > 1
+      ? `<w:gridSpan w:val="${options.colSpan}"/>`
+      : '',
+    options.rowSpan && options.rowSpan > 1 ? '<w:vMerge w:val="restart"/>' : '',
+    options.verticalContinuation ? '<w:vMerge/>' : '',
     options.shade
       ? `<w:shd w:val="clear" w:color="auto" w:fill="${options.shade}"/>`
       : '',
@@ -59,12 +83,103 @@ function docxTableCell(
   return `<w:tc><w:tcPr>${props}</w:tcPr><w:p><w:pPr><w:spacing w:after="0"/></w:pPr><w:r><w:rPr>${runProps}</w:rPr><w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p></w:tc>`
 }
 
+interface HeaderGridSlot {
+  cell: ReportDocumentHeaderCell
+  start: boolean
+  originCol: number
+  colSpan: number
+  rowSpan: number
+}
+
+function docxHeaderRows(
+  table: ReportDocumentTable,
+  columns: number,
+  width: number,
+): string {
+  const headerRows: ReportDocumentHeaderCell[][] =
+    table.headerRows && table.headerRows.length > 0
+      ? table.headerRows
+      : [table.headers.map((label) => ({ label }))]
+  const grid: Array<Array<HeaderGridSlot | undefined>> = headerRows.map(() =>
+    Array<HeaderGridSlot | undefined>(columns).fill(undefined),
+  )
+  for (let rowIndex = 0; rowIndex < headerRows.length; rowIndex += 1) {
+    let col = 0
+    for (const cell of headerRows[rowIndex] ?? []) {
+      while (col < columns && grid[rowIndex]?.[col]) col += 1
+      if (col >= columns) break
+      const colSpan = Math.min(Math.max(1, cell.colSpan ?? 1), columns - col)
+      const rowSpan = Math.min(
+        Math.max(1, cell.rowSpan ?? 1),
+        headerRows.length - rowIndex,
+      )
+      const slot: HeaderGridSlot = {
+        cell,
+        start: true,
+        originCol: col,
+        colSpan,
+        rowSpan,
+      }
+      for (let dr = 0; dr < rowSpan; dr += 1) {
+        for (let dc = 0; dc < colSpan; dc += 1) {
+          const targetRow = grid[rowIndex + dr]
+          if (targetRow) {
+            targetRow[col + dc] = {
+              ...slot,
+              start: dr === 0 && dc === 0,
+            }
+          }
+        }
+      }
+      col += colSpan
+    }
+  }
+  return grid
+    .map((row) => {
+      const cells: string[] = []
+      for (let col = 0; col < columns;) {
+        const slot = row[col]
+        if (!slot) {
+          cells.push(docxTableCell('', { width, shade: 'D9E2F3' }))
+          col += 1
+          continue
+        }
+        if (slot.originCol !== col) {
+          col += 1
+          continue
+        }
+        if (slot.start) {
+          cells.push(
+            docxTableCell(slot.cell.label, {
+              bold: true,
+              shade: 'D9E2F3',
+              width: width * slot.colSpan,
+              colSpan: slot.colSpan > 1 ? slot.colSpan : undefined,
+              rowSpan: slot.rowSpan > 1 ? slot.rowSpan : undefined,
+            }),
+          )
+        } else {
+          cells.push(
+            docxTableCell('', {
+              width: width * slot.colSpan,
+              colSpan: slot.colSpan > 1 ? slot.colSpan : undefined,
+              verticalContinuation: true,
+            }),
+          )
+        }
+        col += slot.colSpan
+      }
+      return `<w:tr><w:trPr><w:tblHeader/></w:trPr>${cells.join('')}</w:tr>`
+    })
+    .join('')
+}
+
 function docxTable(table: ReportDocumentTable): string {
   const columns = Math.max(1, table.headers.length)
   const totalWidth = 9638
   const width = Math.floor(totalWidth / columns)
   const borders = `<w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="8A8A8A"/><w:left w:val="single" w:sz="4" w:space="0" w:color="8A8A8A"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="8A8A8A"/><w:right w:val="single" w:sz="4" w:space="0" w:color="8A8A8A"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="A6A6A6"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="A6A6A6"/></w:tblBorders>`
-  const header = `<w:tr><w:trPr><w:tblHeader/></w:trPr>${table.headers.map((h) => docxTableCell(h, { bold: true, shade: 'D9E2F3', width })).join('')}</w:tr>`
+  const header = docxHeaderRows(table, columns, width)
   const rows = table.rows
     .map(
       (row, index) =>
