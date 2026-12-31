@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import FinanceRealWeekly from '~/components/FinanceRealWeekly.vue'
 import FinanceRealCashCertificate from '~/components/FinanceRealCashCertificate.vue'
 </script>
 
 <template>
   <section class="space-y-4">
-    <FinanceRealWeekly />
+    <!-- One capture surface: Cash Certificate includes the weekly remittance
+         bank/cash, note and no-entry controls plus submit/confirm actions. -->
     <FinanceRealCashCertificate />
   </section>
 </template>

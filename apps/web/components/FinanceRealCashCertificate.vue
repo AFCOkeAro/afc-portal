@@ -16,6 +16,9 @@ interface CertificateRow {
   denomination_counts: Record<string, number>
   other_contributions: Record<string, number>
   other_inflows: Array<Record<string, unknown>>
+  bank_amount: number
+  no_entry: boolean
+  notes: string | null
   cash_before_bank: number
   bank_balance: number
   total_cash: number
@@ -33,7 +36,11 @@ interface WeekRow {
   other_inflows_total: number
   source: 'weekly' | 'worksheet' | 'missing'
   no_entry: boolean
+  notes: string | null
   status: string
+  approval_status: string
+  late_approval_required: boolean
+  late_reason: string | null
   payments: Array<Record<string, unknown>>
   certificate_id: string | null
   weekly_id: string | null
@@ -94,6 +101,7 @@ const selectedWeek = ref(1)
 const message = ref('')
 const syncNote = ref('')
 const formError = ref('')
+const scheduleError = ref('')
 const saving = ref(false)
 
 watch(
@@ -173,6 +181,9 @@ const form = reactive({
   counts: {} as Record<string, string>,
   others: {} as Record<string, string>,
   other_inflows: [] as CashInflowRow[],
+  bank_amount: '',
+  no_entry: false,
+  notes: '',
   cash_before_bank: '',
   bank_balance: '',
   prepared_by_name: '',
@@ -202,6 +213,13 @@ function hydrate(): void {
     }),
   )
   form.service_date = cert?.service_date ?? currentWeek.value?.week_date ?? ''
+  form.bank_amount = cert
+    ? String(cert.bank_amount ?? '')
+    : currentWeek.value?.source === 'weekly'
+      ? String(currentWeek.value.bank ?? '')
+      : ''
+  form.no_entry = cert?.no_entry === true || currentWeek.value?.no_entry === true
+  form.notes = cert?.notes ?? currentWeek.value?.notes ?? ''
   form.cash_before_bank =
     cert?.cash_before_bank !== undefined && cert?.cash_before_bank !== null
       ? String(cert.cash_before_bank)
@@ -249,6 +267,57 @@ const totalCash = computed(
         100,
     ) / 100,
 )
+const weeklyTotal = computed(() => {
+  if (form.no_entry) return 0
+  return (
+    Math.round(((Number(form.bank_amount || 0) || 0) + denominationTotal.value) * 100) /
+    100
+  )
+})
+
+function onNoEntryChange(): void {
+  if (!form.no_entry) return
+  for (const deno of payload.value?.denominations ?? []) {
+    form.counts[String(deno)] = ''
+  }
+  form.bank_amount = ''
+}
+function approvalLabel(week: WeekRow): string {
+  if (week.approval_status === 'pending') return 'Late — zone approval pending'
+  if (week.approval_status === 'approved') return 'Late — approved'
+  if (week.approval_status === 'rejected') return 'Late — rejected'
+  return ''
+}
+async function advanceWeek(
+  week: WeekRow,
+  next: 'submitted' | 'confirmed',
+): Promise<void> {
+  if (!week.weekly_id) return
+  scheduleError.value = ''
+  try {
+    await api.patch(`/api/finance/weekly-remittances/${week.weekly_id}`, { status: next })
+    await refresh()
+  } catch (cause) {
+    scheduleError.value =
+      (cause as { message?: string }).message ?? 'Could not update the remittance status.'
+  }
+}
+async function decideApproval(
+  week: WeekRow,
+  approval: 'approved' | 'rejected',
+): Promise<void> {
+  if (!week.weekly_id) return
+  scheduleError.value = ''
+  try {
+    await api.patch(`/api/finance/weekly-remittances/${week.weekly_id}/approval`, {
+      approval_status: approval,
+    })
+    await refresh()
+  } catch (cause) {
+    scheduleError.value =
+      (cause as { message?: string }).message ?? 'Could not update late approval.'
+  }
+}
 
 function addOtherInflow(): void {
   form.other_inflows.push({ account: '', bank_amount: '', cash_amount: '', note: '' })
@@ -278,7 +347,9 @@ async function save(): Promise<void> {
   try {
     const counts: Record<string, number> = {}
     for (const deno of payload.value?.denominations ?? []) {
-      counts[String(deno)] = Number(form.counts[String(deno)] || 0) || 0
+      counts[String(deno)] = form.no_entry
+        ? 0
+        : Number(form.counts[String(deno)] || 0) || 0
     }
     const others: Record<string, number> = {}
     for (const category of payload.value?.other_categories ?? []) {
@@ -299,6 +370,9 @@ async function save(): Promise<void> {
           cash_amount: Number(row.cash_amount || 0),
           note: row.note || null,
         })),
+      bank_amount: form.no_entry ? 0 : Number(form.bank_amount || 0),
+      no_entry: form.no_entry,
+      notes: form.notes.trim() || null,
       cash_before_bank: Number(form.cash_before_bank || 0),
       bank_balance: Number(form.bank_balance || 0),
       prepared_by_name: form.prepared_by_name || undefined,
@@ -383,11 +457,17 @@ async function save(): Promise<void> {
     >
       <h3 class="font-semibold">Schedule of Weekly Remittances — {{ month }}</h3>
       <p class="text-xs text-gray-500">
-        Monthly schedule (MTH) driven by the current WECA formula. Saving an S1–S{{
-          payload.week_count
-        }}
-        Daily Cash Worksheet auto-fills the matching weekly remittance. Total collected:
+        Monthly schedule (MTH) driven by the current WECA formula. Use the single Daily
+        Cash Worksheet below to capture the week's bank/cash, other contributions,
+        no-entry flag and note — saving S1–S{{ payload.week_count }} auto-fills or updates
+        the matching weekly remittance. Total collected:
         {{ formatNaira(payload.total_collected) }}.
+      </p>
+      <p
+        v-if="scheduleError"
+        class="mt-2 rounded-md bg-red-50 px-3 py-2 text-sm text-red-800 dark:bg-red-950 dark:text-red-200"
+      >
+        {{ scheduleError }}
       </p>
       <div class="mt-3 overflow-x-auto">
         <table class="min-w-full text-sm">
@@ -401,7 +481,9 @@ async function save(): Promise<void> {
               <th class="px-2 py-1.5 text-right">Other Contributions</th>
               <th class="px-2 py-1.5 text-right">Other Inflows</th>
               <th class="px-2 py-1.5">Status</th>
+              <th class="px-2 py-1.5">Note</th>
               <th class="px-2 py-1.5">Cash Worksheet</th>
+              <th class="px-2 py-1.5">Weekly Actions</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
@@ -423,9 +505,56 @@ async function save(): Promise<void> {
                   >Worksheet Only</template
                 >
                 <template v-else>{{ week.status }}</template>
+                <span
+                  v-if="approvalLabel(week)"
+                  class="mt-1 block text-[10px] text-amber-700"
+                  >{{ approvalLabel(week) }}</span
+                >
               </td>
+              <td class="px-2 py-1.5 text-xs">{{ week.notes || '—' }}</td>
               <td class="px-2 py-1.5 text-xs">
                 {{ week.certificate_id ? 'Saved' : 'Not Saved' }}
+              </td>
+              <td class="px-2 py-1.5 text-xs">
+                <div class="flex flex-wrap gap-1">
+                  <UButton
+                    v-if="week.weekly_id && week.status === 'draft'"
+                    size="xs"
+                    color="warning"
+                    variant="outline"
+                    label="Submit week"
+                    @click="advanceWeek(week, 'submitted')"
+                  />
+                  <UButton
+                    v-if="week.weekly_id && week.status === 'submitted'"
+                    size="xs"
+                    color="success"
+                    variant="outline"
+                    label="Confirm week"
+                    @click="advanceWeek(week, 'confirmed')"
+                  />
+                  <template v-if="week.weekly_id && week.approval_status === 'pending'">
+                    <UButton
+                      size="xs"
+                      color="success"
+                      variant="outline"
+                      label="Approve late"
+                      @click="decideApproval(week, 'approved')"
+                    />
+                    <UButton
+                      size="xs"
+                      color="error"
+                      variant="ghost"
+                      label="Reject"
+                      @click="decideApproval(week, 'rejected')"
+                    />
+                  </template>
+                  <span
+                    v-if="!week.weekly_id || week.status === 'confirmed'"
+                    class="text-gray-500"
+                    >—</span
+                  >
+                </div>
               </td>
             </tr>
           </tbody>
@@ -495,7 +624,7 @@ async function save(): Promise<void> {
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 class="font-semibold">
-            S{{ selectedWeek }} Daily Cash Worksheet — {{ month }}
+            S{{ selectedWeek }} Daily Cash Worksheet &amp; Weekly Remittance — {{ month }}
           </h3>
           <p class="text-xs text-gray-500">
             Daily denomination reconciliation (Tithes &amp; Offering) and Analysis of
@@ -505,7 +634,7 @@ async function save(): Promise<void> {
         <UButton
           size="sm"
           :loading="saving"
-          :label="`Save S${selectedWeek} Worksheet`"
+          :label="`Save S${selectedWeek} Cash Certificate & Weekly Remittance`"
           @click="save"
         />
       </div>
@@ -527,6 +656,53 @@ async function save(): Promise<void> {
       >
         {{ formError }}
       </p>
+
+      <div
+        class="mt-4 grid gap-3 rounded-lg border border-gray-200 p-3 dark:border-gray-800 sm:grid-cols-2 lg:grid-cols-4"
+      >
+        <label class="text-xs">
+          Bank Amount — Tithes &amp; Offering (₦)
+          <input
+            v-model="form.bank_amount"
+            type="number"
+            min="0"
+            step="0.01"
+            :disabled="form.no_entry"
+            class="mt-1 w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm disabled:opacity-50 dark:border-gray-700 dark:bg-gray-950"
+          />
+        </label>
+        <label
+          class="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-xs dark:border-gray-800"
+        >
+          <input
+            v-model="form.no_entry"
+            type="checkbox"
+            class="size-4 accent-primary-600"
+            @change="onNoEntryChange"
+          />
+          No-entry week (no Tithes &amp; Offering this week; still counts as a reported
+          week)
+        </label>
+        <label class="text-xs sm:col-span-2">
+          Weekly remittance note
+          <input
+            v-model="form.notes"
+            class="mt-1 w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm dark:border-gray-700 dark:bg-gray-950"
+            placeholder="Optional note for this week's remittance"
+          />
+        </label>
+        <div
+          class="rounded-lg border border-gray-200 p-2 text-xs dark:border-gray-800 sm:col-span-2 lg:col-span-4"
+        >
+          Weekly Tithes &amp; Offering total:
+          <strong>{{ formatNaira(weeklyTotal) }}</strong>
+          <span v-if="form.no_entry" class="ml-2 text-gray-500">No entry</span>
+          <span v-else class="ml-2 text-gray-500">
+            Bank {{ formatNaira(Number(form.bank_amount || 0) || 0) }} + Cash
+            {{ formatNaira(denominationTotal) }}
+          </span>
+        </div>
+      </div>
 
       <div class="mt-4 grid gap-4 lg:grid-cols-2">
         <div>
@@ -550,7 +726,8 @@ async function save(): Promise<void> {
                     type="number"
                     min="0"
                     step="1"
-                    class="w-24 rounded border border-gray-200 bg-transparent px-1.5 py-1 text-right text-xs dark:border-gray-700"
+                    :disabled="form.no_entry"
+                    class="w-24 rounded border border-gray-200 bg-transparent px-1.5 py-1 text-right text-xs disabled:opacity-50 dark:border-gray-700"
                   />
                 </td>
                 <td class="px-2 py-1 text-right">

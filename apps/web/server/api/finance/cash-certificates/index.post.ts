@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { getPortalScope, requireCan, throwValidation } from '../../../utils/portal'
-import { assertBudgetScopeTarget } from '../../../utils/finance-real'
+import { assertBudgetScopeTarget, roundMoney } from '../../../utils/finance-real'
 import {
   CASH_CERT_DENOMINATIONS,
   CASH_CERT_OTHER_CATEGORIES,
@@ -30,6 +30,9 @@ const schema = z.object({
   denomination_counts: z.record(z.string(), z.coerce.number().min(0)).default({}),
   other_contributions: z.record(z.string(), z.coerce.number().min(0)).default({}),
   other_inflows: z.array(inflowSchema).max(60).default([]),
+  bank_amount: z.coerce.number().min(0).optional(),
+  no_entry: z.boolean().default(false),
+  notes: z.string().trim().max(500).optional().nullable(),
   cash_before_bank: z.coerce.number().min(0).default(0),
   bank_balance: z.coerce.number().min(0).default(0),
   prepared_by_name: z.string().trim().max(160).optional(),
@@ -59,6 +62,15 @@ export default defineEventHandler(async (event) => {
     CASH_CERT_DENOMINATIONS,
     CASH_CERT_OTHER_CATEGORIES,
   )
+  const bankAmount = roundMoney(Math.max(0, Number(form.bank_amount ?? 0) || 0))
+  if (form.no_entry && (bankAmount > 0 || totals.denomination_total > 0)) {
+    throw createError({
+      statusCode: 422,
+      statusMessage:
+        'A no-entry week cannot carry Tithes & Offering amounts — clear them first',
+      data: { code: 'no_entry_amount' },
+    })
+  }
   const preparedInflows = await prepareWorksheetInflows(
     event,
     form.other_contributions,
@@ -97,6 +109,9 @@ export default defineEventHandler(async (event) => {
       cash_amount: row.cash_amount,
       note: row.note ?? null,
     })),
+    bank_amount: bankAmount,
+    no_entry: form.no_entry,
+    notes: form.notes?.trim() || null,
     cash_before_bank: form.cash_before_bank,
     bank_balance: form.bank_balance,
     total_cash: sumNumbers([form.cash_before_bank, form.bank_balance]),
@@ -138,6 +153,9 @@ export default defineEventHandler(async (event) => {
       denominationTotal: totals.denomination_total,
       otherContributionsTotal: totals.other_contributions_total,
       otherInflowsTotal,
+      bankAmount,
+      noEntry: form.no_entry,
+      notes: form.notes,
     },
     preparedInflows,
   )

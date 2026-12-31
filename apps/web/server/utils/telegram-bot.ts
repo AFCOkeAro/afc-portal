@@ -724,6 +724,10 @@ export async function loadBotAttendance(
     title: string
     headcount: number
     sessionType: string
+    preacherName: string
+    sermonTopic: string
+    lessonNumber: string
+    lessonTitle: string
   }>
   last7Total: number
   last7Sessions: number
@@ -761,7 +765,8 @@ export async function loadBotAttendance(
               ...(youthOnly ? [{ session_type: { _eq: 'youth_service' } }] : []),
             ],
           },
-          fields: 'id,branch,session_date,session_name,session_type,headcount_total',
+          fields:
+            'id,branch,session_date,session_name,session_type,headcount_total,preacher_name,sermon_topic,lesson_number,lesson_title',
           sort: '-session_date',
           limit: 200,
         },
@@ -773,6 +778,10 @@ export async function loadBotAttendance(
       title: String(row.session_name ?? row.session_type ?? 'Service'),
       headcount: Number(row.headcount_total ?? 0),
       sessionType: String(row.session_type ?? ''),
+      preacherName: String(row.preacher_name ?? ''),
+      sermonTopic: String(row.sermon_topic ?? ''),
+      lessonNumber: String(row.lesson_number ?? ''),
+      lessonTitle: String(row.lesson_title ?? ''),
     }))
     const week = rows.filter((row) => row.date >= weekAgo)
     const total28 = rows.reduce((sum, row) => sum + row.headcount, 0)
@@ -896,7 +905,20 @@ async function attendanceText(
   if (data.recent.length > 0) {
     lines.push('', 'Recent sessions:')
     for (const row of data.recent.slice(0, 6)) {
-      lines.push(`• ${fmtBotDate(row.date)} — ${row.title}: ${row.headcount}`)
+      const details: string[] = []
+      if (row.preacherName || row.sermonTopic) {
+        details.push(
+          `Preacher: ${row.preacherName || '—'} · Topic: ${row.sermonTopic || '—'}`,
+        )
+      }
+      if (row.lessonNumber || row.lessonTitle) {
+        details.push(
+          `${row.lessonNumber ? `Lesson ${row.lessonNumber}` : 'Lesson'}${row.lessonTitle ? ` — ${row.lessonTitle}` : ''}`,
+        )
+      }
+      lines.push(
+        `• ${fmtBotDate(row.date)} — ${row.title}: ${row.headcount}${details.length > 0 ? ` · ${details.join(' · ')}` : ''}`,
+      )
     }
   }
   return lines.join('\n')
