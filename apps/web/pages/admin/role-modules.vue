@@ -21,7 +21,8 @@ interface ModuleDef {
   description: string
   icon: string
 }
-type ScopeKind = 'youth' | 'department' | 'group' | 'outreach' | 'treasurer' | 'usher'
+type ScopeKind =
+  'youth' | 'department' | 'group' | 'outreach' | 'treasurer' | 'usher' | 'ministry'
 
 interface ScopeRow {
   kind: ScopeKind
@@ -61,6 +62,9 @@ const addRoleHint = computed(() => {
   }
   if (activeScope.value?.kind === 'usher') {
     return 'Usher roles come from the church profile Usher appointment at branch, zone or area level. Weekly attendance is enabled by default.'
+  }
+  if (activeScope.value?.kind === 'ministry') {
+    return 'Ministry roles come from live church leadership: branch/zone pastors, area overseer and current branch/zone/area secretary appointments. Reports is enabled by default.'
   }
   return 'Create a custom role such as “Facilitators”, tick its modules below, then assign it on Youth Officers.'
 })
@@ -196,7 +200,7 @@ async function saveScope(): Promise<void> {
 
     <PageHeader
       title="Role modules"
-      description="Choose which modules each Youth, Department and Group role may open — plus Outreach & AVS and Treasurer roles. Access is set by role, not per person, and starts at zero for every role until you tick and save its modules. You can add custom Youth, Department and Group roles such as Facilitators below, then assign them on Youth Officers or department/group memberships. Outreach roles come from church profile worker roles; treasurer roles come from current Treasurer leadership appointments at branch, zone or area level. Area youth leaders and area overseers always have every Youth module."
+      description="Choose which modules each Youth, Department and Group role may open — plus Outreach & AVS, Treasurer, Usher and Pastor & Secretary roles. Access is set by role, not per person, and starts at zero for every role until you tick and save its modules. You can add custom Youth, Department and Group roles such as Facilitators below, then assign them on Youth Officers or department/group memberships. Outreach roles come from church profile worker roles; treasurer, usher and ministry roles come from current leadership appointments at branch, zone or area level. Area youth leaders and area overseers always have every Youth module."
     />
 
     <UAlert
@@ -226,7 +230,10 @@ async function saveScope(): Promise<void> {
       </div>
 
       <template v-if="activeScope">
-        <UCard class="mt-4">
+        <UCard
+          v-if="['youth', 'department', 'group'].includes(activeScope.kind)"
+          class="mt-4"
+        >
           <template #header>
             <div>
               <h2 class="text-base font-semibold">Add a {{ addRoleHeading }} role</h2>

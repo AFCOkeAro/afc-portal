@@ -522,35 +522,6 @@ function buildAnnualDocument(
     })
   }
 
-  const projectBullets = report.projects
-    .map((row) => {
-      const parts: string[] = []
-      if (row.infrastructureStatus)
-        parts.push(`Infrastructure: ${row.infrastructureStatus}`)
-      if (row.ongoingProjects) parts.push(`Ongoing projects: ${row.ongoingProjects}`)
-      if (row.recentProjects) parts.push(`Recent projects: ${row.recentProjects}`)
-      if (row.worshipActivities)
-        parts.push(`Worship activities: ${row.worshipActivities}`)
-      if (row.specialPrograms) parts.push(`Special programmes: ${row.specialPrograms}`)
-      if (row.outreachEvangelism) parts.push(`Outreach: ${row.outreachEvangelism}`)
-      if (row.welfareFollowup) parts.push(`Welfare follow-up: ${row.welfareFollowup}`)
-      if (row.memberCare) parts.push(`Member care: ${row.memberCare}`)
-      if (row.testimony) parts.push(`Testimony: ${row.testimony}`)
-      if (row.challenges) parts.push(`Challenges: ${row.challenges}`)
-      if (row.nextQuarterPlan) parts.push(`Next quarter: ${row.nextQuarterPlan}`)
-      if (row.otherNotes) parts.push(`Other notes: ${row.otherNotes}`)
-      return parts.length > 0
-        ? `${row.branchName} · ${row.quarter} — ${parts.join('; ')}`
-        : null
-    })
-    .filter((row): row is string => Boolean(row))
-  sections.push({
-    heading: 'Branch projects, infrastructure and quarterly highlights',
-    bullets: projectBullets.length
-      ? projectBullets
-      : ['No quarterly project reports recorded for this scope/year.'],
-  })
-
   const celebrationLines = (
     list: Array<{
       date: string
@@ -603,6 +574,57 @@ function buildAnnualDocument(
       'Suggested next indicators: worker/leadership development, Sunday School enrolment, outreach visits, welfare cases resolved, first-timer retention and branch income/remittance performance.',
     ],
   })
+
+  // Quarterly branch reports are attached at the end as proper narrative
+  // sections: a heading per branch/quarter, one field per paragraph and each
+  // line of a multiline narrative kept on its own line.
+  const projectFieldEntries = (row: (typeof report.projects)[number]) => [
+    { label: 'Infrastructure status', value: row.infrastructureStatus },
+    { label: 'Ongoing projects', value: row.ongoingProjects },
+    { label: 'Recent projects', value: row.recentProjects },
+    { label: 'Worship activities', value: row.worshipActivities },
+    { label: 'Special programmes', value: row.specialPrograms },
+    { label: 'Outreach and evangelism', value: row.outreachEvangelism },
+    { label: 'Welfare follow-up', value: row.welfareFollowup },
+    { label: 'Member care', value: row.memberCare },
+    { label: 'Challenges', value: row.challenges },
+    { label: 'Next quarter plan', value: row.nextQuarterPlan },
+    { label: 'Testimony', value: row.testimony },
+    { label: 'Other notes', value: row.otherNotes },
+  ]
+  if (report.projects.length === 0) {
+    sections.push({
+      heading: 'Quarterly Report',
+      paragraphs: ['No quarterly branch reports recorded for this scope/year.'],
+    })
+  } else {
+    sections.push({
+      heading: 'Quarterly Report',
+      paragraphs: [
+        `${report.projects.length} quarterly report(s) recorded for ${filters.scopeLabel} in ${filters.year}.`,
+      ],
+    })
+    for (const row of report.projects) {
+      const paragraphs: string[] = []
+      if (row.status) paragraphs.push(`Report status: ${row.status}`)
+      for (const field of projectFieldEntries(row)) {
+        const lines = String(field.value ?? '')
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean)
+        if (lines.length === 0) continue
+        paragraphs.push(`${field.label}: ${lines[0]}`)
+        for (const line of lines.slice(1)) paragraphs.push(line)
+      }
+      sections.push({
+        heading: `Quarterly Report — ${row.branchName} — ${row.quarter}`,
+        paragraphs:
+          paragraphs.length > 0
+            ? paragraphs
+            : ['No narrative was recorded for this quarterly report.'],
+      })
+    }
+  }
 
   return {
     title: `APOSTOLIC FAITH CHURCH — ${filters.scopeLabel.toUpperCase()}`,
