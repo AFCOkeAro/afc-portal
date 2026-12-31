@@ -3,6 +3,7 @@ import { buildAnnualReport } from '../../utils/annual-report'
 import {
   buildDocx,
   type ReportDocument,
+  type ReportDocumentHeaderCell,
   type ReportDocumentTable,
 } from '../../utils/simple-documents'
 
@@ -25,6 +26,44 @@ function pct(value: number | null | undefined): string {
 function range(from: string, to: string): string {
   return `${from} to ${to}`
 }
+function growthPct(current: number, prior: number): number | null {
+  if (!Number.isFinite(current) || !Number.isFinite(prior) || prior === 0) return null
+  return Math.round(((current - prior) / prior) * 100)
+}
+function comparisonHeaderRows(
+  currentLabel: string,
+  priorLabel: string,
+  firstLabel: string,
+  metricLabels: string[],
+  growthLabel = 'Growth',
+): ReportDocumentHeaderCell[][] {
+  return [
+    [
+      { label: firstLabel, rowSpan: 2 },
+      { label: currentLabel, colSpan: metricLabels.length },
+      { label: priorLabel, colSpan: metricLabels.length },
+      { label: growthLabel, rowSpan: 2 },
+    ],
+    [
+      ...metricLabels.map((label) => ({ label })),
+      ...metricLabels.map((label) => ({ label })),
+    ],
+  ]
+}
+function comparisonHeaders(
+  currentLabel: string,
+  priorLabel: string,
+  firstLabel: string,
+  metricLabels: string[],
+  growthLabel = 'Growth',
+): string[] {
+  return [
+    firstLabel,
+    ...metricLabels.map((label) => `${currentLabel} ${label}`),
+    ...metricLabels.map((label) => `${priorLabel} ${label}`),
+    growthLabel,
+  ]
+}
 
 function buildAnnualDocument(
   report: Awaited<ReturnType<typeof buildAnnualReport>>,
@@ -34,6 +73,10 @@ function buildAnnualDocument(
   const prior = summary.prior
   const currentLabel = String(filters.year)
   const priorLabel = String(filters.priorYear)
+  const serviceFilterLabel = filters.service
+    ? (report.serviceOptions.find((option) => option.key === filters.service)?.label ??
+      filters.service)
+    : ''
   const sections: ReportDocument['sections'] = []
 
   const periodTable: ReportDocumentTable = {
@@ -116,19 +159,17 @@ function buildAnnualDocument(
     tables: [periodTable, executiveTable],
   })
 
+  const coreServices = report.services.filter(
+    (row) =>
+      row.key !== 'bible_study' &&
+      row.key !== 'conference_centre' &&
+      !row.key.startsWith('special:'),
+  )
+  const serviceMetrics = ['Freq', 'Total', 'Average', 'Peak']
   const serviceTable: ReportDocumentTable = {
-    headers: [
-      'Service',
-      `${currentLabel} Freq`,
-      'Total',
-      'Average',
-      'Peak',
-      `${priorLabel} Freq`,
-      'Total',
-      'Average',
-      'Growth',
-    ],
-    rows: report.services.map((row) => [
+    headers: comparisonHeaders(currentLabel, priorLabel, 'Service', serviceMetrics),
+    headerRows: comparisonHeaderRows(currentLabel, priorLabel, 'Service', serviceMetrics),
+    rows: coreServices.map((row) => [
       row.label,
       n(row.current.frequency),
       n(row.current.total),
@@ -137,6 +178,7 @@ function buildAnnualDocument(
       n(row.prior.frequency),
       n(row.prior.total),
       n(row.prior.average),
+      n(row.prior.peak),
       pct(row.growthPct),
     ]),
   }
@@ -146,6 +188,7 @@ function buildAnnualDocument(
       report.filters.scopeType === 'branch'
         ? 'Frequency is the number of recorded services; average is attendance per service; peak is the highest weekly/branch attendance recorded.'
         : 'For zone/area scopes, average and peak are the sum of each branch’s average and peak, matching the branch annual compilation.',
+      'Bible Study, Conference Centre and special programme attendance are presented in separate tables below.',
     ],
     tables: [serviceTable],
   })
@@ -227,12 +270,211 @@ function buildAnnualDocument(
   }
   sections.push({
     heading: 'Special programmes',
+    paragraphs: [
+      'Special programme attendance and cost are reported separately from the regular service attendance table.',
+    ],
     tables: [programTable],
-    bullets: report.programmeDetails.map(
-      (row) =>
-        `${row.date} · ${row.branchName} · ${row.programme} — attendance ${n(row.attendance)}; cost ₦${money(row.cost)}`,
-    ),
   })
+  const programDetailTable: ReportDocumentTable = {
+    headers: ['Date held', 'Branch', 'Programme', 'Attendance', 'Cost', 'Blessings'],
+    rows: report.programmeDetails.map((row) => [
+      row.date,
+      row.branchName,
+      row.programme,
+      n(row.attendance),
+      `₦${money(row.cost)}`,
+      n(row.blessings.total),
+    ]),
+  }
+  sections.push({
+    heading: `Special programme schedule — ${currentLabel}`,
+    paragraphs: report.programmeDetails.length
+      ? ['Each recorded special programme with the date it was held.']
+      : ['No special programmes recorded for this scope/year.'],
+    tables: report.programmeDetails.length > 0 ? [programDetailTable] : [],
+  })
+
+  const bibleStudyTable: ReportDocumentTable = {
+    headers: comparisonHeaders(
+      currentLabel,
+      priorLabel,
+      'Bible Study centre',
+      serviceMetrics,
+    ),
+    headerRows: comparisonHeaderRows(
+      currentLabel,
+      priorLabel,
+      'Bible Study centre',
+      serviceMetrics,
+    ),
+    rows: report.bibleStudyCentres.map((row) => {
+      const label =
+        filters.scopeType === 'branch' ? row.name : `${row.branchName} · ${row.name}`
+      return [
+        row.status === 'inactive' ? `${label} (Inactive)` : label,
+        n(row.current.frequency),
+        n(row.current.total),
+        n(row.current.average),
+        n(row.current.peak),
+        n(row.prior.frequency),
+        n(row.prior.total),
+        n(row.prior.average),
+        n(row.prior.peak),
+        pct(row.growthPct),
+      ]
+    }),
+  }
+  sections.push({
+    heading: 'Bible Study attendance by centre',
+    paragraphs: [
+      'Weekly Bible Study attendance recorded for each centre, including active and inactive centres.',
+    ],
+    tables: [bibleStudyTable],
+  })
+
+  const conferenceTable: ReportDocumentTable = {
+    headers: comparisonHeaders(
+      currentLabel,
+      priorLabel,
+      'Conference Centre service',
+      serviceMetrics,
+    ),
+    headerRows: comparisonHeaderRows(
+      currentLabel,
+      priorLabel,
+      'Conference Centre service',
+      serviceMetrics,
+    ),
+    rows: report.conferenceCentre.map((row) => [
+      filters.scopeType === 'branch' ? row.label : `${row.branchName} · ${row.label}`,
+      n(row.current.frequency),
+      n(row.current.total),
+      n(row.current.average),
+      n(row.current.peak),
+      n(row.prior.frequency),
+      n(row.prior.total),
+      n(row.prior.average),
+      n(row.prior.peak),
+      pct(row.growthPct),
+    ]),
+  }
+  sections.push({
+    heading: 'Conference Centre attendance',
+    paragraphs: [
+      'Conference Centre attendance by branch and service type (Conference, AVS and Prayer).',
+    ],
+    tables: [conferenceTable],
+  })
+
+  const blessingKeys: Array<{
+    key: string
+    label: string
+    pick: (b: {
+      salvation: number
+      sanctification: number
+      baptismHolyGhost: number
+      reanointing: number
+      healing: number
+      other: number
+      total: number
+    }) => number
+  }> = [
+    { key: 'salvation', label: 'Salvation', pick: (b) => b.salvation },
+    { key: 'sanctification', label: 'Sanctification', pick: (b) => b.sanctification },
+    {
+      key: 'baptismHolyGhost',
+      label: 'Baptism of the Holy Ghost',
+      pick: (b) => b.baptismHolyGhost,
+    },
+    { key: 'reanointing', label: 'Reanointing', pick: (b) => b.reanointing },
+    { key: 'healing', label: 'Healing', pick: (b) => b.healing },
+    { key: 'other', label: 'Other', pick: (b) => b.other },
+    { key: 'total', label: 'Total', pick: (b) => b.total },
+  ]
+  const bb = report.blessingsBreakdown
+  const blessingTable: ReportDocumentTable = {
+    headers: [
+      'Blessing',
+      `${currentLabel} Regular services`,
+      `${currentLabel} Special programmes`,
+      `${currentLabel} Total`,
+      `${priorLabel} Total`,
+      'Growth',
+    ],
+    rows: blessingKeys.map((row) => {
+      const cur = row.pick(bb.current.total)
+      const pre = row.pick(bb.prior.total)
+      return [
+        row.label,
+        n(row.pick(bb.current.services)),
+        n(row.pick(bb.current.specialPrograms)),
+        n(cur),
+        n(pre),
+        pct(growthPct(cur, pre)),
+      ]
+    }),
+  }
+  sections.push({
+    heading: 'Blessings breakdown — services and special programmes',
+    tables: [blessingTable],
+  })
+
+  const finance = report.financials
+  if (finance) {
+    const financeMetrics = ['Income', 'Intervention', 'Faith City']
+    const moneyCell = (amount: number, recorded: boolean) =>
+      recorded ? `₦${money(amount)}` : '—'
+    const financeRows: Array<Array<string | number | null | undefined>> =
+      finance.months.map((row) => [
+        row.label,
+        moneyCell(row.current.income, row.currentRecorded),
+        moneyCell(row.current.intervention, row.currentRecorded),
+        moneyCell(row.current.faithCity, row.currentRecorded),
+        moneyCell(row.prior.income, row.priorRecorded),
+        moneyCell(row.prior.intervention, row.priorRecorded),
+        moneyCell(row.prior.faithCity, row.priorRecorded),
+        pct(row.incomeGrowthPct),
+      ])
+    financeRows.push([
+      'Total',
+      `₦${money(finance.current.income)}`,
+      `₦${money(finance.current.intervention)}`,
+      `₦${money(finance.current.faithCity)}`,
+      `₦${money(finance.prior.income)}`,
+      `₦${money(finance.prior.intervention)}`,
+      `₦${money(finance.prior.faithCity)}`,
+      pct(finance.incomeGrowthPct),
+    ])
+    const financeTable: ReportDocumentTable = {
+      headers: comparisonHeaders(
+        currentLabel,
+        priorLabel,
+        'Month',
+        financeMetrics,
+        'Income growth',
+      ),
+      headerRows: comparisonHeaderRows(
+        currentLabel,
+        priorLabel,
+        'Month',
+        financeMetrics,
+        'Income growth',
+      ),
+      rows: financeRows,
+    }
+    sections.push({
+      heading: 'Financial report',
+      paragraphs: [
+        `${currentLabel} records: ${finance.currentMonths} month(s)${finance.latestMonth ? ` (latest ${finance.latestMonth})` : ''}; ${priorLabel} records: ${finance.priorMonths} month(s). Income, intervention and Faith City amounts are shown as recorded.`,
+      ],
+      tables: [financeTable],
+    })
+  } else {
+    sections.push({
+      heading: 'Financial report',
+      paragraphs: ['Financial records are not available for this user role or scope.'],
+    })
+  }
 
   if (report.branches.length > 1) {
     const branchTable: ReportDocumentTable = {
@@ -355,7 +597,7 @@ function buildAnnualDocument(
 
   return {
     title: `APOSTOLIC FAITH CHURCH — ${filters.scopeLabel.toUpperCase()}`,
-    subtitle: `ANNUAL MINISTRY REPORT ${filters.year} · compared with ${filters.priorYear}${filters.service ? ` · service filter: ${filters.service}` : ''} · generated ${filters.generatedAt}`,
+    subtitle: `ANNUAL MINISTRY REPORT ${filters.year} · compared with ${filters.priorYear}${serviceFilterLabel ? ` · service filter: ${serviceFilterLabel}` : ''} · generated ${filters.generatedAt}`,
     sections,
   }
 }

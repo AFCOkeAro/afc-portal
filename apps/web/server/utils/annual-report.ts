@@ -1,6 +1,6 @@
 import type { H3Event } from 'h3'
 import { ATTENDANCE_SPECIAL_PROGRAM_LABELS } from '@afc/shared'
-import { branchCollectionScope, listItems, type PortalScope } from './portal'
+import { branchCollectionScope, can, listItems, type PortalScope } from './portal'
 import { directusFetch } from './directus'
 import { directusAdminToken } from './directus-admin'
 
@@ -166,6 +166,60 @@ export interface AnnualPeriodCard {
   growthPct: number | null
 }
 
+export interface AnnualCentreRow {
+  id: string
+  name: string
+  code: string | null
+  branchId: string
+  branchName: string
+  status: string | null
+  current: AnnualMetrics
+  prior: AnnualMetrics
+  growthPct: number | null
+}
+
+export interface AnnualConferenceRow {
+  key: string
+  branchId: string
+  branchName: string
+  label: string
+  current: AnnualMetrics
+  prior: AnnualMetrics
+  growthPct: number | null
+}
+
+export interface AnnualBlessingsBreakdown {
+  services: AnnualBlessings
+  specialPrograms: AnnualBlessings
+  total: AnnualBlessings
+}
+
+export interface AnnualFinanceAmounts {
+  income: number
+  intervention: number
+  faithCity: number
+}
+
+export interface AnnualFinanceMonthRow {
+  month: number
+  label: string
+  current: AnnualFinanceAmounts
+  prior: AnnualFinanceAmounts
+  currentRecorded: boolean
+  priorRecorded: boolean
+  incomeGrowthPct: number | null
+}
+
+export interface AnnualFinancialReport {
+  months: AnnualFinanceMonthRow[]
+  current: AnnualFinanceAmounts
+  prior: AnnualFinanceAmounts
+  incomeGrowthPct: number | null
+  currentMonths: number
+  priorMonths: number
+  latestMonth: string | null
+}
+
 export interface AnnualReport {
   filters: AnnualReportFilters
   serviceOptions: Array<{ key: string; label: string }>
@@ -187,6 +241,13 @@ export interface AnnualReport {
   weeks: AnnualWeekRow[]
   programmes: AnnualProgrammeSummaryRow[]
   programmeDetails: AnnualProgrammeDetail[]
+  bibleStudyCentres: AnnualCentreRow[]
+  conferenceCentre: AnnualConferenceRow[]
+  blessingsBreakdown: {
+    current: AnnualBlessingsBreakdown
+    prior: AnnualBlessingsBreakdown
+  }
+  financials: AnnualFinancialReport | null
   branches: AnnualBranchRow[]
   projects: AnnualProjectReport[]
   celebrations: {
@@ -307,12 +368,30 @@ interface FuneralRow {
   funeral_attendance?: number | null
   service_of_songs_attendance?: number | null
 }
+interface BibleCentreRow {
+  id: string
+  name?: string | null
+  code?: string | null
+  parent_branch?: string | null
+  status?: string | null
+}
+interface FinancialRecordRow {
+  id: string
+  branch?: string | null
+  month?: string | null
+  income?: number | string | null
+  intervention?: number | string | null
+  faith_city?: number | string | null
+}
 interface AttendanceRecord {
   date: string
   branchId: string
   serviceKey: string
   specialProgram: string
   total: number
+  centreId?: string | null
+  centreName?: string | null
+  conferenceLabel?: string | null
 }
 interface DateCount {
   date: string
@@ -322,6 +401,7 @@ interface DateCount {
 interface BlessingEvent {
   date: string
   branchId: string
+  source: 'services' | 'specialPrograms'
   blessings: AnnualBlessings
 }
 
@@ -572,6 +652,18 @@ function serviceKeyFor(
   return { key: raw || type || 'other', specialProgram: '' }
 }
 
+function conferenceLabelFor(session: SessionRow): string {
+  const raw = String(session.sheet_service_key ?? '').trim()
+  const name = String(session.session_name ?? '').trim()
+  if (raw === 'conf_prayer') return 'Prayer'
+  if (raw === 'conf_avs') return 'AVS'
+  if (raw === 'conf_conference') return 'Conference'
+  if (/prayer/i.test(raw) || /prayer/i.test(name)) return 'Prayer'
+  if (/avs/i.test(raw) || /avs/i.test(name)) return 'AVS'
+  if (/conference/i.test(raw) || /conference/i.test(name)) return 'Conference'
+  return name || 'Conference Centre'
+}
+
 function serviceLabel(key: string): string {
   if (key.startsWith('special:')) {
     const program = key.slice('special:'.length)
@@ -719,6 +811,25 @@ export async function buildAnnualReport(
       warnings.push('attendance_sheets_unavailable')
     }
   }
+  let bibleCentres: BibleCentreRow[] = []
+  if (branchFilter) {
+    try {
+      bibleCentres = (
+        await adminReadAll<BibleCentreRow>(event, scope, 'bible_study_centres', [
+          'id',
+          'name',
+          'code',
+          'parent_branch',
+          'status',
+        ])
+      ).filter((row) => branchIn(row.parent_branch))
+    } catch {
+      warnings.push('bible_study_centres_unavailable')
+    }
+  }
+  const bibleCentreNameById = new Map(
+    bibleCentres.map((centre) => [String(centre.id), String(centre.name ?? '')]),
+  )
   const sheetById = new Map(sheets.map((s) => [String(s.id), s]))
   const totalBySheetId = new Map<string, number>()
   const sheetServiceKeys = new Set<string>()
@@ -750,6 +861,12 @@ export async function buildAnnualReport(
       serviceKey: info.key,
       specialProgram: info.specialProgram,
       total,
+      centreId: session.bsc ? String(session.bsc) : null,
+      centreName: session.bsc
+        ? (bibleCentreNameById.get(String(session.bsc)) ?? null)
+        : null,
+      conferenceLabel:
+        info.key === 'conference_centre' ? conferenceLabelFor(session) : null,
     })
     if (session.sheet_id) {
       const key = String(session.sheet_id)
@@ -868,25 +985,37 @@ export async function buildAnnualReport(
   }
 
   // Blessings: sheet-level blessing fields first, table rows only where no
-  // sheet blessings exist for that branch/date.
+  // sheet blessings exist for that branch/date. Keep the source (regular
+  // service vs special programme) for the annual blessings breakdown table.
   const blessingEvents: BlessingEvent[] = []
-  const sheetBlessingsByBranchDate = new Map<string, BlessingEvent>()
+  const sheetBlessingTotalsByBranchDate = new Map<string, number>()
+  const specialSheetDateKeys = new Set<string>()
+  const sheetBlessingSourceEvents = new Map<string, BlessingEvent>()
   for (const sheet of sheets) {
     if (!branchIn(sheet.branch)) continue
     const date = String(sheet.service_date ?? '').slice(0, 10)
     if (!inRange(date, from, to)) continue
+    const dateKey = `${String(sheet.branch)}|${date}`
+    const source: BlessingEvent['source'] =
+      sheet.kind === 'special' ? 'specialPrograms' : 'services'
+    if (sheet.kind === 'special') specialSheetDateKeys.add(dateKey)
     const b = sheetBlessings(sheet)
     if (b.total <= 0) continue
-    const key = `${String(sheet.branch)}|${date}`
-    const entry = sheetBlessingsByBranchDate.get(key) ?? {
+    sheetBlessingTotalsByBranchDate.set(
+      dateKey,
+      (sheetBlessingTotalsByBranchDate.get(dateKey) ?? 0) + b.total,
+    )
+    const key = `${source}|${dateKey}`
+    const entry = sheetBlessingSourceEvents.get(key) ?? {
       date,
       branchId: String(sheet.branch),
+      source,
       blessings: emptyBlessings(),
     }
     addBlessings(entry.blessings, b)
-    sheetBlessingsByBranchDate.set(key, entry)
+    sheetBlessingSourceEvents.set(key, entry)
   }
-  for (const entry of sheetBlessingsByBranchDate.values()) blessingEvents.push(entry)
+  for (const entry of sheetBlessingSourceEvents.values()) blessingEvents.push(entry)
   try {
     if (branchFilter) {
       const tableRows = await readAll<BlessingTableRow>(event, scope, 'blessings', {
@@ -900,14 +1029,19 @@ export async function buildAnnualReport(
         if (!branchIn(row.branch)) continue
         const date = String(row.service_date ?? '').slice(0, 10)
         if (!inRange(date, from, to)) continue
-        const key = `${String(row.branch)}|${date}`
-        if ((sheetBlessingsByBranchDate.get(key)?.blessings.total ?? 0) > 0) continue
+        const dateKey = `${String(row.branch)}|${date}`
+        if ((sheetBlessingTotalsByBranchDate.get(dateKey) ?? 0) > 0) continue
         const type = String(row.blessing_type ?? 'other')
         const amount = int(row.count)
         if (amount <= 0) continue
+        const source: BlessingEvent['source'] = specialSheetDateKeys.has(dateKey)
+          ? 'specialPrograms'
+          : 'services'
+        const key = `${source}|${dateKey}`
         const entry = grouped.get(key) ?? {
           date,
           branchId: String(row.branch),
+          source,
           blessings: emptyBlessings(),
         }
         const mapped: Partial<AnnualBlessings> = {}
@@ -1029,6 +1163,128 @@ export async function buildAnnualReport(
       growthPct: growthPct(cur.total, pre.total),
     }
   })
+
+  // Bible Study centres: per-centre current vs prior metrics.
+  const bibleCentreMeta = new Map<
+    string,
+    {
+      id: string
+      name: string
+      code: string | null
+      branchId: string
+      status: string | null
+    }
+  >()
+  for (const centre of bibleCentres) {
+    const id = String(centre.id)
+    bibleCentreMeta.set(id, {
+      id,
+      name: String(centre.name ?? 'Bible Study Centre'),
+      code: textOrNull(centre.code),
+      branchId: String(centre.parent_branch ?? ''),
+      status: textOrNull(centre.status),
+    })
+  }
+  const groupCentreRecords = (records: AttendanceRecord[]) => {
+    const map = new Map<string, AttendanceRecord[]>()
+    for (const record of records) {
+      if (record.serviceKey !== 'bible_study') continue
+      const id = record.centreId || `unassigned:${record.branchId}`
+      if (!bibleCentreMeta.has(id)) {
+        bibleCentreMeta.set(id, {
+          id,
+          name: record.centreName || 'Unassigned centre',
+          code: null,
+          branchId: record.branchId,
+          status: null,
+        })
+      }
+      const list = map.get(id) ?? []
+      list.push(record)
+      map.set(id, list)
+    }
+    return map
+  }
+  const currentCentreRecords = groupCentreRecords(allCurrentRecords)
+  const priorCentreRecords = groupCentreRecords(
+    attendanceRecords.filter((r) => dateOfYear(r.date) === priorYear),
+  )
+  const bibleStudyCentres: AnnualCentreRow[] = [...bibleCentreMeta.values()]
+    .map((centre) => {
+      const cur = aggregateMetrics(currentCentreRecords.get(centre.id) ?? [])
+      const pre = aggregateMetrics(priorCentreRecords.get(centre.id) ?? [])
+      return {
+        id: centre.id,
+        name: centre.name,
+        code: centre.code,
+        branchId: centre.branchId,
+        branchName: branchNameById.get(centre.branchId) ?? 'Branch',
+        status: centre.status,
+        current: cur,
+        prior: pre,
+        growthPct: growthPct(cur.total, pre.total),
+      }
+    })
+    .sort(
+      (a, b) =>
+        a.branchName.localeCompare(b.branchName) ||
+        b.current.total - a.current.total ||
+        a.name.localeCompare(b.name),
+    )
+
+  // Conference Centre services: breakdown by branch and service type.
+  const conferenceLabelOrder = ['Conference', 'AVS', 'Prayer', 'Other']
+  const conferenceRank = (label: string) => {
+    const index = conferenceLabelOrder.indexOf(label)
+    return index === -1 ? conferenceLabelOrder.length : index
+  }
+  const conferenceGroups = new Map<
+    string,
+    {
+      branchId: string
+      branchName: string
+      label: string
+      current: AttendanceRecord[]
+      prior: AttendanceRecord[]
+    }
+  >()
+  for (const record of attendanceRecords) {
+    if (record.serviceKey !== 'conference_centre') continue
+    const y = dateOfYear(record.date)
+    if (y !== year && y !== priorYear) continue
+    const label = record.conferenceLabel || 'Conference Centre'
+    const key = `${record.branchId}|${label}`
+    const entry = conferenceGroups.get(key) ?? {
+      branchId: record.branchId,
+      branchName: branchNameById.get(record.branchId) ?? 'Branch',
+      label,
+      current: [],
+      prior: [],
+    }
+    if (y === year) entry.current.push(record)
+    else entry.prior.push(record)
+    conferenceGroups.set(key, entry)
+  }
+  const conferenceCentre: AnnualConferenceRow[] = [...conferenceGroups.values()]
+    .map((group) => {
+      const cur = aggregateMetrics(group.current)
+      const pre = aggregateMetrics(group.prior)
+      return {
+        key: `${group.branchId}|${group.label}`,
+        branchId: group.branchId,
+        branchName: group.branchName,
+        label: group.label,
+        current: cur,
+        prior: pre,
+        growthPct: growthPct(cur.total, pre.total),
+      }
+    })
+    .sort(
+      (a, b) =>
+        a.branchName.localeCompare(b.branchName) ||
+        conferenceRank(a.label) - conferenceRank(b.label) ||
+        b.current.total - a.current.total,
+    )
 
   // Special programme summary current vs prior.
   const programmeSummaryMap = new Map<
@@ -1464,6 +1720,115 @@ export async function buildAnnualReport(
     .filter((r) => r.serviceKey === 'conference_centre')
     .reduce((sum, r) => sum + r.total, 0)
 
+  const blessingBreakdownFor = (
+    fromDate: string,
+    toDate: string,
+  ): AnnualBlessingsBreakdown => {
+    const services = emptyBlessings()
+    const specialPrograms = emptyBlessings()
+    for (const event of blessingEvents) {
+      if (!inRange(event.date, fromDate, toDate)) continue
+      addBlessings(
+        event.source === 'specialPrograms' ? specialPrograms : services,
+        event.blessings,
+      )
+    }
+    const total = emptyBlessings()
+    addBlessings(total, services)
+    addBlessings(total, specialPrograms)
+    return { services, specialPrograms, total }
+  }
+
+  // Annual financial summary from branch financial records. Only included
+  // when the caller has finance read permission.
+  let financials: AnnualFinancialReport | null = null
+  if (branchFilter && can(scope, 'branch_financial_records', 'read')) {
+    try {
+      const financeRows = await adminReadAll<FinancialRecordRow>(
+        event,
+        scope,
+        'branch_financial_records',
+        ['id', 'branch', 'month', 'income', 'intervention', 'faith_city'],
+        {
+          _and: [
+            branchFilter,
+            { month: { _gte: `${priorYear}-01-01`, _lte: `${year}-12-31` } },
+          ],
+        },
+      )
+      const emptyAmounts = (): AnnualFinanceAmounts => ({
+        income: 0,
+        intervention: 0,
+        faithCity: 0,
+      })
+      const recordsByMonth = new Map<string, AnnualFinanceAmounts>()
+      const recordedMonths = new Set<string>()
+      for (const row of financeRows) {
+        if (!branchIn(row.branch)) continue
+        const monthKey = String(row.month ?? '').slice(0, 7)
+        if (!/^\d{4}-\d{2}$/.test(monthKey)) continue
+        if (
+          monthKey.slice(0, 4) !== String(year) &&
+          monthKey.slice(0, 4) !== String(priorYear)
+        )
+          continue
+        const amounts = recordsByMonth.get(monthKey) ?? emptyAmounts()
+        amounts.income += num(row.income)
+        amounts.intervention += num(row.intervention)
+        amounts.faithCity += num(row.faith_city)
+        recordsByMonth.set(monthKey, amounts)
+        recordedMonths.add(monthKey)
+      }
+      const currentTotal = emptyAmounts()
+      const priorTotal = emptyAmounts()
+      const financeMonths: AnnualFinanceMonthRow[] = []
+      for (let month = 1; month <= 12; month += 1) {
+        const suffix = String(month).padStart(2, '0')
+        const currentKey = `${year}-${suffix}`
+        const priorKey = `${priorYear}-${suffix}`
+        const cur = recordsByMonth.get(currentKey) ?? emptyAmounts()
+        const pre = recordsByMonth.get(priorKey) ?? emptyAmounts()
+        currentTotal.income += cur.income
+        currentTotal.intervention += cur.intervention
+        currentTotal.faithCity += cur.faithCity
+        priorTotal.income += pre.income
+        priorTotal.intervention += pre.intervention
+        priorTotal.faithCity += pre.faithCity
+        financeMonths.push({
+          month,
+          label: monthLabel(month),
+          current: cur,
+          prior: pre,
+          currentRecorded: recordedMonths.has(currentKey),
+          priorRecorded: recordedMonths.has(priorKey),
+          incomeGrowthPct:
+            recordedMonths.has(currentKey) && recordedMonths.has(priorKey)
+              ? growthPct(cur.income, pre.income)
+              : null,
+        })
+      }
+      const currentMonthNumbers = [...recordedMonths]
+        .filter((key) => key.startsWith(`${year}-`))
+        .map((key) => Number(key.slice(5, 7)))
+      const latestMonthNumber = currentMonthNumbers.sort((a, b) => b - a)[0]
+      financials = {
+        months: financeMonths,
+        current: currentTotal,
+        prior: priorTotal,
+        incomeGrowthPct: growthPct(currentTotal.income, priorTotal.income),
+        currentMonths: currentMonthNumbers.length,
+        priorMonths: [...recordedMonths].filter((key) => key.startsWith(`${priorYear}-`))
+          .length,
+        latestMonth:
+          latestMonthNumber !== undefined
+            ? `${monthLabel(latestMonthNumber)} ${year}`
+            : null,
+      }
+    } catch {
+      warnings.push('finance_unavailable')
+    }
+  }
+
   return {
     filters: {
       year,
@@ -1496,6 +1861,13 @@ export async function buildAnnualReport(
     weeks,
     programmes,
     programmeDetails,
+    bibleStudyCentres,
+    conferenceCentre,
+    blessingsBreakdown: {
+      current: blessingBreakdownFor(currentFrom, currentTo),
+      prior: blessingBreakdownFor(priorFrom, priorTo),
+    },
+    financials,
     branches,
     projects,
     celebrations: {
