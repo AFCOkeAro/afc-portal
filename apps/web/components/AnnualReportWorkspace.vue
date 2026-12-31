@@ -320,6 +320,9 @@ const branchNewcomerChart = computed(() => {
         </template>
         · generated {{ report.filters.generatedAt }}
       </p>
+      <p v-if="report" class="mt-1 text-xs text-gray-500">
+        Attendance calculation baseline: {{ report.baseline.label }}
+      </p>
       <p
         v-if="report?.filters.service"
         class="mt-1 text-xs text-sky-700 dark:text-sky-300"
@@ -853,6 +856,7 @@ const branchNewcomerChart = computed(() => {
                   <th class="px-2 py-2 font-medium">Quarter</th>
                   <th class="px-2 py-2 text-right font-medium">Freq</th>
                   <th class="px-2 py-2 text-right font-medium">Attendance</th>
+                  <th class="px-2 py-2 text-right font-medium">Peak</th>
                   <th class="px-2 py-2 text-right font-medium">Average</th>
                   <th class="px-2 py-2 text-right font-medium">Newcomers</th>
                   <th class="px-2 py-2 text-right font-medium">Blessings</th>
@@ -871,6 +875,9 @@ const branchNewcomerChart = computed(() => {
                   </td>
                   <td class="px-2 py-2 text-right tabular-nums">
                     {{ num(q.current.attendance.total) }}
+                  </td>
+                  <td class="px-2 py-2 text-right tabular-nums">
+                    {{ num(q.current.attendance.peak) }}
                   </td>
                   <td class="px-2 py-2 text-right tabular-nums">
                     {{ num(q.current.attendance.average) }}
@@ -989,6 +996,7 @@ const branchNewcomerChart = computed(() => {
                   <th class="px-2 py-2 font-medium">Month</th>
                   <th class="px-2 py-2 text-right font-medium">Freq</th>
                   <th class="px-2 py-2 text-right font-medium">Attendance</th>
+                  <th class="px-2 py-2 text-right font-medium">Peak</th>
                   <th class="px-2 py-2 text-right font-medium">Average</th>
                   <th class="px-2 py-2 text-right font-medium">Newcomers</th>
                   <th class="px-2 py-2 text-right font-medium">Blessings</th>
@@ -1007,6 +1015,9 @@ const branchNewcomerChart = computed(() => {
                   </td>
                   <td class="px-2 py-2 text-right tabular-nums">
                     {{ num(m.current.attendance.total) }}
+                  </td>
+                  <td class="px-2 py-2 text-right tabular-nums">
+                    {{ num(m.current.attendance.peak) }}
                   </td>
                   <td class="px-2 py-2 text-right tabular-nums">
                     {{ num(m.current.attendance.average) }}

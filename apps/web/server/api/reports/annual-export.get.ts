@@ -105,7 +105,7 @@ function buildAnnualDocument(
     headers: ['Metric', currentLabel, priorLabel, 'Growth'],
     rows: [
       [
-        'Total attendance',
+        `Total attendance (${report.baseline.label})`,
         n(current.attendance.total),
         n(prior.attendance.total),
         pct(summary.growthPct),
@@ -155,6 +155,7 @@ function buildAnnualDocument(
     heading: 'Executive summary',
     paragraphs: [
       `${filters.scopeLabel} · ${filters.year} annual ministry report${filters.scopeType === 'branch' ? '' : ' (aggregate)'}. Comparison year: ${filters.priorYear}.`,
+      `Aggregate attendance uses ${report.baseline.label} as the calculation baseline.`,
     ],
     tables: [periodTable, executiveTable],
   })
@@ -198,6 +199,7 @@ function buildAnnualDocument(
       'Quarter',
       'Freq',
       'Attendance',
+      'Peak',
       'Average',
       'Newcomers',
       'Blessings',
@@ -209,6 +211,7 @@ function buildAnnualDocument(
       row.label,
       n(row.current.attendance.frequency),
       n(row.current.attendance.total),
+      n(row.current.attendance.peak),
       n(row.current.attendance.average),
       n(row.current.newcomers),
       n(row.current.blessings.total),
@@ -222,6 +225,7 @@ function buildAnnualDocument(
       'Month',
       'Freq',
       'Attendance',
+      'Peak',
       'Average',
       'Newcomers',
       'Blessings',
@@ -233,6 +237,7 @@ function buildAnnualDocument(
       row.label,
       n(row.current.attendance.frequency),
       n(row.current.attendance.total),
+      n(row.current.attendance.peak),
       n(row.current.attendance.average),
       n(row.current.newcomers),
       n(row.current.blessings.total),
@@ -421,7 +426,7 @@ function buildAnnualDocument(
 
   const finance = report.financials
   if (finance) {
-    const financeMetrics = ['Income', 'Intervention', 'Faith City']
+    const financeMetrics = ['Income', 'Intervention', 'Faith City', 'WECA remittance']
     const moneyCell = (amount: number, recorded: boolean) =>
       recorded ? `₦${money(amount)}` : '—'
     const financeRows: Array<Array<string | number | null | undefined>> =
@@ -430,9 +435,11 @@ function buildAnnualDocument(
         moneyCell(row.current.income, row.currentRecorded),
         moneyCell(row.current.intervention, row.currentRecorded),
         moneyCell(row.current.faithCity, row.currentRecorded),
+        moneyCell(row.current.wecaRemittance, row.currentRecorded),
         moneyCell(row.prior.income, row.priorRecorded),
         moneyCell(row.prior.intervention, row.priorRecorded),
         moneyCell(row.prior.faithCity, row.priorRecorded),
+        moneyCell(row.prior.wecaRemittance, row.priorRecorded),
         pct(row.incomeGrowthPct),
       ])
     financeRows.push([
@@ -440,9 +447,11 @@ function buildAnnualDocument(
       `₦${money(finance.current.income)}`,
       `₦${money(finance.current.intervention)}`,
       `₦${money(finance.current.faithCity)}`,
+      `₦${money(finance.current.wecaRemittance)}`,
       `₦${money(finance.prior.income)}`,
       `₦${money(finance.prior.intervention)}`,
       `₦${money(finance.prior.faithCity)}`,
+      `₦${money(finance.prior.wecaRemittance)}`,
       pct(finance.incomeGrowthPct),
     ])
     const financeTable: ReportDocumentTable = {
@@ -465,7 +474,7 @@ function buildAnnualDocument(
     sections.push({
       heading: 'Financial report',
       paragraphs: [
-        `${currentLabel} records: ${finance.currentMonths} month(s)${finance.latestMonth ? ` (latest ${finance.latestMonth})` : ''}; ${priorLabel} records: ${finance.priorMonths} month(s). Income, intervention and Faith City amounts are shown as recorded.`,
+        `${currentLabel} records: ${finance.currentMonths} month(s)${finance.latestMonth ? ` (latest ${finance.latestMonth})` : ''}; ${priorLabel} records: ${finance.priorMonths} month(s). Income, intervention, Faith City and WECA remittance (total due on monthly WECA returns) are shown as recorded.`,
       ],
       tables: [financeTable],
     })

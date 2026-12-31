@@ -198,6 +198,7 @@ export interface AnnualFinanceAmounts {
   income: number
   intervention: number
   faithCity: number
+  wecaRemittance: number
 }
 
 export interface AnnualFinanceMonthRow {
@@ -222,6 +223,7 @@ export interface AnnualFinancialReport {
 
 export interface AnnualReport {
   filters: AnnualReportFilters
+  baseline: { key: string; label: string }
   serviceOptions: Array<{ key: string; label: string }>
   summary: {
     current: AnnualPeriodStats
@@ -383,6 +385,12 @@ interface FinancialRecordRow {
   intervention?: number | string | null
   faith_city?: number | string | null
 }
+interface WecaReturnRow {
+  financial_record?: string | null
+  branch?: string | null
+  period?: string | null
+  total_due?: number | string | null
+}
 interface AttendanceRecord {
   date: string
   branchId: string
@@ -404,6 +412,8 @@ interface BlessingEvent {
   source: 'services' | 'specialPrograms'
   blessings: AnnualBlessings
 }
+
+const BASELINE_SERVICE_KEY = 'devotional_adults'
 
 const SERVICE_ORDER: Array<{ key: string; label: string }> = [
   { key: 'prayer_room', label: 'Prayer Room' },
@@ -899,9 +909,13 @@ export async function buildAnnualReport(
     label: serviceLabel(key),
   }))
   const selectedService = String(query.service ?? '').trim()
-  const effectiveRecords = selectedService
-    ? attendanceRecords.filter((r) => r.serviceKey === selectedService)
-    : attendanceRecords
+  const baselineServiceKey = selectedService || BASELINE_SERVICE_KEY
+  const baselineServiceLabel = serviceLabel(baselineServiceKey)
+  // Aggregate attendance, growth and period tables use Adult Devotional
+  // Service as the calculation baseline unless a service filter is selected.
+  const effectiveRecords = attendanceRecords.filter(
+    (r) => r.serviceKey === baselineServiceKey,
+  )
 
   // Newcomers: imported weekly newcomer count rows, with visitors register
   // fallback only when a branch/year has no sheet newcomer counts.
@@ -1760,9 +1774,11 @@ export async function buildAnnualReport(
         income: 0,
         intervention: 0,
         faithCity: 0,
+        wecaRemittance: 0,
       })
       const recordsByMonth = new Map<string, AnnualFinanceAmounts>()
       const recordedMonths = new Set<string>()
+      const monthByFinanceRow = new Map<string, string>()
       for (const row of financeRows) {
         if (!branchIn(row.branch)) continue
         const monthKey = String(row.month ?? '').slice(0, 7)
@@ -1778,6 +1794,40 @@ export async function buildAnnualReport(
         amounts.faithCity += num(row.faith_city)
         recordsByMonth.set(monthKey, amounts)
         recordedMonths.add(monthKey)
+        if (row.id) monthByFinanceRow.set(String(row.id), monthKey)
+      }
+      if (monthByFinanceRow.size > 0) {
+        try {
+          const wecaRows = await adminReadAll<WecaReturnRow>(
+            event,
+            scope,
+            'weca_returns',
+            ['financial_record', 'branch', 'period', 'total_due'],
+            {
+              _and: [
+                branchFilter,
+                {
+                  period: {
+                    _gte: `${priorYear}-01`,
+                    _lte: `${year}-12`,
+                  },
+                },
+              ],
+            },
+          )
+          for (const row of wecaRows) {
+            if (row.branch && !branchIn(row.branch)) continue
+            const monthKey = row.financial_record
+              ? monthByFinanceRow.get(String(row.financial_record))
+              : undefined
+            if (!monthKey) continue
+            const amounts = recordsByMonth.get(monthKey) ?? emptyAmounts()
+            amounts.wecaRemittance += num(row.total_due)
+            recordsByMonth.set(monthKey, amounts)
+          }
+        } catch {
+          warnings.push('weca_remittance_unavailable')
+        }
       }
       const currentTotal = emptyAmounts()
       const priorTotal = emptyAmounts()
@@ -1791,9 +1841,11 @@ export async function buildAnnualReport(
         currentTotal.income += cur.income
         currentTotal.intervention += cur.intervention
         currentTotal.faithCity += cur.faithCity
+        currentTotal.wecaRemittance += cur.wecaRemittance
         priorTotal.income += pre.income
         priorTotal.intervention += pre.intervention
         priorTotal.faithCity += pre.faithCity
+        priorTotal.wecaRemittance += pre.wecaRemittance
         financeMonths.push({
           month,
           label: monthLabel(month),
@@ -1842,6 +1894,7 @@ export async function buildAnnualReport(
       branchIds,
       generatedAt: now,
     },
+    baseline: { key: baselineServiceKey, label: baselineServiceLabel },
     serviceOptions,
     summary: {
       current,
