@@ -426,7 +426,7 @@ function buildAnnualDocument(
 
   const finance = report.financials
   if (finance) {
-    const financeMetrics = ['Income', 'Intervention', 'Faith City', 'WECA remittance']
+    const financeMetrics = ['Income', 'Intervention', 'Faith City', 'Missionary Funds']
     const moneyCell = (amount: number, recorded: boolean) =>
       recorded ? `₦${money(amount)}` : '—'
     const financeRows: Array<Array<string | number | null | undefined>> =
@@ -435,11 +435,11 @@ function buildAnnualDocument(
         moneyCell(row.current.income, row.currentRecorded),
         moneyCell(row.current.intervention, row.currentRecorded),
         moneyCell(row.current.faithCity, row.currentRecorded),
-        moneyCell(row.current.wecaRemittance, row.currentRecorded),
+        moneyCell(row.current.missionaryFunds, row.currentRecorded),
         moneyCell(row.prior.income, row.priorRecorded),
         moneyCell(row.prior.intervention, row.priorRecorded),
         moneyCell(row.prior.faithCity, row.priorRecorded),
-        moneyCell(row.prior.wecaRemittance, row.priorRecorded),
+        moneyCell(row.prior.missionaryFunds, row.priorRecorded),
         pct(row.incomeGrowthPct),
       ])
     financeRows.push([
@@ -447,11 +447,11 @@ function buildAnnualDocument(
       `₦${money(finance.current.income)}`,
       `₦${money(finance.current.intervention)}`,
       `₦${money(finance.current.faithCity)}`,
-      `₦${money(finance.current.wecaRemittance)}`,
+      `₦${money(finance.current.missionaryFunds)}`,
       `₦${money(finance.prior.income)}`,
       `₦${money(finance.prior.intervention)}`,
       `₦${money(finance.prior.faithCity)}`,
-      `₦${money(finance.prior.wecaRemittance)}`,
+      `₦${money(finance.prior.missionaryFunds)}`,
       pct(finance.incomeGrowthPct),
     ])
     const financeTable: ReportDocumentTable = {
@@ -474,7 +474,7 @@ function buildAnnualDocument(
     sections.push({
       heading: 'Financial report',
       paragraphs: [
-        `${currentLabel} records: ${finance.currentMonths} month(s)${finance.latestMonth ? ` (latest ${finance.latestMonth})` : ''}; ${priorLabel} records: ${finance.priorMonths} month(s). Income, intervention, Faith City and WECA remittance (total due on monthly WECA returns) are shown as recorded.`,
+        `${currentLabel} records: ${finance.currentMonths} month(s)${finance.latestMonth ? ` (latest ${finance.latestMonth})` : ''}; ${priorLabel} records: ${finance.priorMonths} month(s). Income, intervention, Faith City and Missionary Funds (10%/20% MF per branch each month) are shown as recorded.`,
       ],
       tables: [financeTable],
     })

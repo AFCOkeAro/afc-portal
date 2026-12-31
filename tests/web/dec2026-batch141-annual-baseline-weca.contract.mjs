@@ -3,7 +3,7 @@
  * - Aggregate attendance uses Adult Devotional Service as the calculation
  *   baseline (unless a service filter overrides it).
  * - Quarter and month tables show peak attendance in DOCX and UI.
- * - The yearly financial report includes WECA remittance (total due).
+ * - The yearly financial report includes Missionary Funds (10%/20% MF).
  *
  * Run: node --test tests/web/dec2026-batch141-annual-baseline-weca.contract.mjs
  */
@@ -20,7 +20,7 @@ const codeOf = (rel) =>
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/\/\/.*\n?/g, '')
 
-describe('annual report baseline, peaks and WECA remittance', () => {
+describe('annual report baseline, peaks and Missionary Funds', () => {
   const engine = codeOf('apps/web/server/utils/annual-report.ts')
   const exportSrc = codeOf('apps/web/server/api/reports/annual-export.get.ts')
   const workspace = codeOf('apps/web/components/AnnualReportWorkspace.vue')
@@ -61,13 +61,13 @@ describe('annual report baseline, peaks and WECA remittance', () => {
     assert.match(workspace, /m\.current\.attendance\.peak/)
   })
 
-  it('loads WECA returns and includes WECA remittance in financial tables', () => {
-    assert.match(engine, /wecaRemittance: number/)
-    assert.match(engine, /readAll<WecaReturnRow>|adminReadAll<WecaReturnRow>/)
+  it('loads WECA returns and includes Missionary Funds in financial tables', () => {
+    assert.match(engine, /missionaryFunds: number/)
+    assert.match(engine, /adminReadAll<WecaReturnRow>/)
     assert.match(engine, /'weca_returns'/)
-    assert.match(engine, /amounts\.wecaRemittance \+= num\(row\.total_due\)/)
-    assert.match(exportSrc, /'WECA remittance'/)
-    assert.match(exportSrc, /finance\.current\.wecaRemittance/)
-    assert.match(exportSrc, /row\.current\.wecaRemittance/)
+    assert.match(engine, /amounts\.missionaryFunds \+= num\(row\.computed_mf\)/)
+    assert.match(exportSrc, /'Missionary Funds'/)
+    assert.match(exportSrc, /finance\.current\.missionaryFunds/)
+    assert.match(exportSrc, /row\.current\.missionaryFunds/)
   })
 })
