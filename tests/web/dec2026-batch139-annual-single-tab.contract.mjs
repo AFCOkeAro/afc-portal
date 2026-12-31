@@ -73,7 +73,11 @@ describe('annual report reconciliation and service filtering', () => {
     assert.match(src, /selectedService/)
     assert.match(src, /serviceOptions/)
     assert.match(src, /service: selectedService \|\| null/)
-    assert.match(src, /const effectiveRecords = selectedService/)
+    assert.match(
+      src,
+      /const baselineServiceKey = selectedService \|\| BASELINE_SERVICE_KEY/,
+    )
+    assert.match(src, /const effectiveRecords = attendanceRecords\.filter/)
     const workspace = codeOf('apps/web/components/AnnualReportWorkspace.vue')
     assert.match(workspace, /label="Service type"/)
     assert.match(workspace, /label="Sort weeks by"/)
