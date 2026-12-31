@@ -228,14 +228,22 @@ export function clearBranchCookie(event: H3Event): void {
  * grant first, then a branch PIN cookie. Null = neither (the page shows
  * the PIN gate).
  */
+function isPositionalPastorLeader(scope: PortalScope): boolean {
+  const roles = scope.positionalAccess?.ministryRoles ?? []
+  return roles.some(
+    (role) =>
+      role === 'branch_pastor' || role === 'zone_pastor' || role === 'area_overseer',
+  )
+}
+
 export async function resolveWeeklyAccess(event: H3Event): Promise<WeeklyAccess | null> {
   try {
     const scope = await getPortalScope(event)
-    if (
+    const canRecordByRole =
       can(scope, 'attendance_sessions', 'create') ||
       can(scope, 'attendance_sheets', 'create') ||
       can(scope, 'attendance_sheets', 'update')
-    ) {
+    if (canRecordByRole || isPositionalPastorLeader(scope)) {
       return {
         via: 'staff',
         scope,
