@@ -1,10 +1,23 @@
 <script setup lang="ts">
 import type { MemberProfileResponse } from '~/types/member-profile'
+import type { DepartmentRow } from '~/types/portal'
 
 definePageMeta({ layout: 'member' })
 
 const api = useApi()
 const auth = useAuth()
+const permissions = usePermissions()
+const memberModuleRows = ref<
+  Array<{ id: string; name: string; kind: 'group' | 'department'; modules: string[] }>
+>([])
+const MODULE_META: Record<string, { label: string; icon: string }> = {
+  overview: { label: 'Overview', icon: 'i-lucide-layout-dashboard' },
+  members: { label: 'Members', icon: 'i-lucide-users' },
+  celebrations: { label: 'Celebrations', icon: 'i-lucide-party-popper' },
+  announcements: { label: 'Announcements', icon: 'i-lucide-megaphone' },
+  purse: { label: 'Purse', icon: 'i-lucide-wallet' },
+  guides: { label: 'Guides', icon: 'i-lucide-book-open' },
+}
 const data = ref<MemberProfileResponse | null>(null)
 const pending = ref(true)
 const error = ref<Error | null>(null)
@@ -24,11 +37,37 @@ async function loadOrganiserFlag(): Promise<void> {
   }
 }
 
+async function loadPortalModules(): Promise<void> {
+  try {
+    const capabilities = await permissions.load()
+    if (!capabilities.positionalAccess) {
+      memberModuleRows.value = []
+      return
+    }
+    const res = await api.get<{ data: DepartmentRow[] }>('/api/departments', {
+      query: { limit: 100, status: 'active' },
+    })
+    const moduleMap = permissions.departmentModules.value
+    memberModuleRows.value = (res.data ?? [])
+      .map((row) => ({
+        id: String(row.id),
+        name: row.name,
+        kind:
+          row.department_type === 'group' ? ('group' as const) : ('department' as const),
+        modules: moduleMap[String(row.id)] ?? [],
+      }))
+      .filter((row) => row.modules.length > 0)
+  } catch {
+    memberModuleRows.value = []
+  }
+}
+
 async function load(): Promise<void> {
   pending.value = true
   error.value = null
   try {
     void loadOrganiserFlag()
+    void loadPortalModules()
     const headers: Record<string, string> = {}
     if (import.meta.server) {
       const cookie = useRequestHeaders(['cookie']).cookie
@@ -178,6 +217,52 @@ function youthName(milestone: { milestone_type: string | null }): string {
             <dd class="mt-1 truncate text-sm font-mono">{{ data.profile.id }}</dd>
           </div>
         </dl>
+      </UCard>
+
+      <UCard v-if="memberModuleRows.length > 0">
+        <template #header>
+          <div>
+            <h2 class="text-base font-semibold">Your portal modules</h2>
+            <p class="mt-1 text-sm text-gray-500">
+              Open the department and group workspaces assigned to you.
+            </p>
+          </div>
+        </template>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <div
+            v-for="entry in memberModuleRows"
+            :key="entry.id"
+            class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+          >
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <p class="font-semibold">{{ entry.name }}</p>
+                <p class="text-xs capitalize text-gray-500">
+                  {{ entry.kind === 'group' ? 'Group' : 'Department' }}
+                </p>
+              </div>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                :to="`/departments/${entry.id}`"
+                label="Open"
+              />
+            </div>
+            <div class="mt-2 flex flex-wrap gap-1.5">
+              <UButton
+                v-for="moduleKey in entry.modules"
+                :key="moduleKey"
+                size="xs"
+                color="neutral"
+                variant="soft"
+                :icon="MODULE_META[moduleKey]?.icon ?? 'i-lucide-square'"
+                :label="MODULE_META[moduleKey]?.label ?? moduleKey"
+                :to="`/departments/${entry.id}?tab=${moduleKey}`"
+              />
+            </div>
+          </div>
+        </div>
       </UCard>
 
       <UCard v-if="data.youth_profile">

@@ -120,6 +120,49 @@ const canApproveAttendance = computed(() => {
     ['super_admin', 'area_admin', 'branch_admin', 'zone_admin'].includes(role),
   )
 })
+const canMarkSundayAllBranches = computed(() => {
+  const user = auth.user.value
+  if (!user) return false
+  const roles = [user.staffRole, ...(user.staffRoles ?? [])].map(String)
+  return roles.some((role: string) => ['super_admin', 'area_admin'].includes(role))
+})
+const markingSundayAllBranches = ref(false)
+const markSundayAllError = ref('')
+const markSundayAllMessage = ref('')
+async function markSundayNotHeldForAllBranches(): Promise<void> {
+  markSundayAllError.value = ''
+  markSundayAllMessage.value = ''
+  if (!serviceDate.value) return
+  if (
+    typeof window !== 'undefined' &&
+    !window.confirm(
+      `Mark Sunday ${formatSheetDate(serviceDate.value)} as not held for all branches? This creates or updates every branch's Sunday sheet for that date and zeroes any counts on it.`,
+    )
+  )
+    return
+  markingSundayAllBranches.value = true
+  try {
+    const res = await api.post<{
+      data: {
+        service_date: string
+        branches: number
+        sheets_created: number
+        sheets_updated: number
+      }
+    }>('/api/attendance/sheets/not-held-all', {
+      service_date: serviceDate.value,
+    })
+    markSundayAllMessage.value = `Marked Sunday ${formatSheetDate(res.data.service_date)} as not held for ${res.data.branches} branch${res.data.branches === 1 ? '' : 'es'}.`
+    await Promise.all([loadSheet(), loadHistory()])
+  } catch (cause) {
+    markSundayAllError.value =
+      cause instanceof Error
+        ? cause.message
+        : 'Could not mark this Sunday not held for all branches.'
+  } finally {
+    markingSundayAllBranches.value = false
+  }
+}
 const showDeleteSheet = ref(false)
 const deleteSheetTarget = ref<HistoryRow | null>(null)
 const deletingSheet = ref(false)
@@ -191,6 +234,7 @@ interface LoadedSheet {
   total_cost?: number | null
   approval_status?: string | null
   approval_note?: string | null
+  is_quarterly_combined?: boolean
   child_dedication_count?: number | null
   child_dedications?: Array<{
     id?: string
@@ -345,6 +389,7 @@ const specialProgramOptions = computed(() =>
   })),
 )
 const specialNote = ref('')
+const isQuarterlyCombined = ref(false)
 const costBreakdown = ref<Record<string, string>>(
   Object.fromEntries(ATTENDANCE_COST_BREAKDOWN_KEYS.map((key) => [key, ''])),
 )
@@ -1033,6 +1078,7 @@ interface HistoryRow {
   updated_at: string | null
   approval_status?: string
   approval_note?: string | null
+  is_quarterly_combined?: boolean
 }
 const historyRows = ref<HistoryRow[]>([])
 const historyLoading = ref(false)
@@ -1275,7 +1321,10 @@ function historyDetail(row: HistoryRow): string {
       : 'Special program'
     return row.special_note ? `${program} — ${row.special_note}` : program
   }
-  if (row.kind === 'conference_centre') return 'Prayer / AVS / Conference (male & female)'
+  if (row.kind === 'conference_centre')
+    return `Prayer / AVS / Conference (male & female)${
+      row.is_quarterly_combined ? ' · Quarterly combined' : ''
+    }`
   return `${row.services_count} service${row.services_count === 1 ? '' : 's'} saved`
 }
 
@@ -1384,6 +1433,7 @@ async function loadSheet(): Promise<void> {
   loadedSheetDate.value = null
   loadedApprovalStatus.value = 'approved'
   loadedApprovalNote.value = null
+  isQuarterlyCombined.value = false
   costBreakdown.value = Object.fromEntries(
     ATTENDANCE_COST_BREAKDOWN_KEYS.map((key) => [key, '']),
   )
@@ -1452,6 +1502,7 @@ async function loadSheet(): Promise<void> {
       teachersConferenceId.value = sheet.teachers_conference_id ?? null
       specialProgram.value = sheet.special_program ?? specialProgram.value
       specialNote.value = sheet.special_note ?? ''
+      isQuarterlyCombined.value = sheet.is_quarterly_combined === true
       costBreakdown.value = Object.fromEntries(
         ATTENDANCE_COST_BREAKDOWN_KEYS.map((key) => [
           key,
@@ -1668,6 +1719,9 @@ async function saveSheet(): Promise<void> {
       kind: kind.value,
       special_program: kind.value === 'special' ? specialProgram.value : null,
       special_note: kind.value === 'special' ? specialNote.value || null : null,
+      ...(kind.value === 'conference_centre'
+        ? { is_quarterly_combined: isQuarterlyCombined.value === true }
+        : {}),
       ...(kind.value === 'special'
         ? {
             cost_breakdown: Object.fromEntries(
@@ -1847,6 +1901,7 @@ function draftPayload(): Record<string, unknown> {
     childDedications: childDedications.value,
     costBreakdown: costBreakdown.value,
     specialNote: specialNote.value,
+    isQuarterlyCombined: isQuarterlyCombined.value,
     specialProgram: specialProgram.value,
     specialPrimaryPerson: specialPrimaryPerson.value,
     specialSecondaryPerson: specialSecondaryPerson.value,
@@ -1902,6 +1957,8 @@ function restoreDraft(): boolean {
       )
     }
     if (typeof draft.specialNote === 'string') specialNote.value = draft.specialNote
+    if (typeof draft.isQuarterlyCombined === 'boolean')
+      isQuarterlyCombined.value = draft.isQuarterlyCombined
     if (typeof draft.specialProgram === 'string' && kind.value === 'special') {
       specialProgram.value = draft.specialProgram
     }
@@ -1983,6 +2040,7 @@ watch(
     childDedications,
     costBreakdown,
     specialNote,
+    isQuarterlyCombined,
     specialProgram,
     specialPrimaryPerson,
     specialSecondaryPerson,
@@ -2517,9 +2575,48 @@ watch(
           Conference centre attendance records <strong>Prayer</strong> (every first
           Saturday), <strong>AVS</strong> and <strong>Conference</strong> — male and
           female only. This is separate from the Teacher’s Conference kiosk check-in.
+          <label
+            class="mt-2 flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200"
+          >
+            <UCheckbox v-model="isQuarterlyCombined" aria-label="Quarterly combined" />
+            Quarterly combined (area conference)
+          </label>
         </div>
       </UCard>
 
+      <div
+        v-if="kind === 'sunday' && !pastOnly && canMarkSundayAllBranches"
+        class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/30"
+      >
+        <p class="text-xs text-amber-800 dark:text-amber-200">
+          Annual camp meeting or area-wide cancellation? Mark this Sunday as not held for
+          every active branch.
+        </p>
+        <UButton
+          size="xs"
+          color="warning"
+          variant="outline"
+          icon="i-lucide-calendar-x"
+          label="Mark Sunday not held for all branches"
+          :loading="markingSundayAllBranches"
+          @click="markSundayNotHeldForAllBranches"
+        />
+      </div>
+      <UAlert
+        v-if="markSundayAllError"
+        class="mb-4"
+        color="error"
+        variant="subtle"
+        title="Could not mark Sunday not held"
+        :description="markSundayAllError"
+      />
+      <UAlert
+        v-if="markSundayAllMessage"
+        class="mb-4"
+        color="success"
+        variant="subtle"
+        :title="markSundayAllMessage"
+      />
       <UAlert
         v-if="pendingDateMove"
         class="mb-4"
@@ -2657,6 +2754,15 @@ watch(
                     class="ml-1"
                   >
                     Pending approval
+                  </UBadge>
+                  <UBadge
+                    v-if="row.is_quarterly_combined"
+                    color="info"
+                    variant="subtle"
+                    size="xs"
+                    class="ml-1"
+                  >
+                    Quarterly combined
                   </UBadge>
                 </td>
                 <td class="px-2 py-2">{{ kindLabel(row.kind) }}</td>
