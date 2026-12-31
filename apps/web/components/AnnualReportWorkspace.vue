@@ -18,7 +18,7 @@ const route = useRoute()
 const pageScope = ref({ area: '', zone: '', branch: '' })
 const currentYear = new Date().getUTCFullYear()
 const year = ref(String(currentYear))
-const service = ref('')
+const service = ref('all')
 const sortWeeksBy = ref('date-asc')
 const weekSortOptions = [
   { label: 'Chronological (oldest first)', value: 'date-asc' },
@@ -42,7 +42,7 @@ const query = computed(() => ({
   ...(pageScope.value.area ? { area: pageScope.value.area } : {}),
   ...(pageScope.value.zone ? { zone: pageScope.value.zone } : {}),
   ...(pageScope.value.branch ? { branch: pageScope.value.branch } : {}),
-  ...(service.value ? { service: service.value } : {}),
+  ...(service.value && service.value !== 'all' ? { service: service.value } : {}),
 }))
 const queryString = computed(() => {
   const params = new URLSearchParams()
@@ -64,7 +64,7 @@ const { data, pending, error } = await useAsyncData(
 const report = computed<AnnualReport | null>(() => data.value?.data ?? null)
 const warnings = computed(() => report.value?.warnings ?? [])
 const serviceOptions = computed(() => [
-  { label: 'All services', value: '' },
+  { label: 'All services', value: 'all' },
   ...(report.value?.serviceOptions ?? []).map(
     (option: { key: string; label: string }) => ({
       label: option.label,
