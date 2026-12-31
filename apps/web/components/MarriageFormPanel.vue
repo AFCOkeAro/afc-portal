@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { MARRIAGE_FORM_KEYS } from '@afc/shared'
+import { MARRIAGE_FORM_KEYS, WEDDING_SAMPLE_SONGS } from '@afc/shared'
 
 const props = defineProps<{ caseId: string; caseStage: string }>()
 
@@ -24,6 +24,7 @@ interface FieldDef {
   options?: string[]
   count?: number
   hint?: string
+  placeholder?: string
 }
 
 const KEY_LABELS: Record<string, string> = {
@@ -119,11 +120,36 @@ const FIELD_DEFS: Record<string, FieldDef[]> = {
   wedding_programme: [
     { name: 'venue', label: 'Venue', type: 'text' },
     { name: 'wedding_date', label: 'Date', type: 'date' },
-    { name: 'congregational_song_1', label: 'Congregational song 1', type: 'text' },
-    { name: 'choir_piece', label: 'Choir', type: 'text' },
-    { name: 'quartet_piece', label: 'Quartet', type: 'text' },
-    { name: 'solo_piece', label: 'Solo', type: 'text' },
-    { name: 'congregational_song_2', label: 'Congregational song 2', type: 'text' },
+    {
+      name: 'congregational_song_1',
+      label: 'Congregational song 1',
+      type: 'text',
+      placeholder: 'e.g. Great Is Thy Faithfulness',
+    },
+    {
+      name: 'choir_piece',
+      label: 'Choir',
+      type: 'text',
+      placeholder: 'e.g. How Great Thou Art',
+    },
+    {
+      name: 'quartet_piece',
+      label: 'Quartet',
+      type: 'text',
+      placeholder: 'e.g. The Wedding Song',
+    },
+    {
+      name: 'solo_piece',
+      label: 'Solo',
+      type: 'text',
+      placeholder: 'e.g. Amazing Grace',
+    },
+    {
+      name: 'congregational_song_2',
+      label: 'Congregational song 2',
+      type: 'text',
+      placeholder: 'e.g. Blessed Assurance',
+    },
     { name: 'organist', label: 'Assigned organist', type: 'text' },
     { name: 'prepared_by', label: 'Prepared by', type: 'text' },
     { name: 'approved_by', label: 'Approved by', type: 'text' },
@@ -147,11 +173,36 @@ const FIELD_DEFS: Record<string, FieldDef[]> = {
     },
   ],
   music_selection: [
-    { name: 'congregational_song_1', label: 'Congregational song 1', type: 'text' },
-    { name: 'congregational_song_2', label: 'Congregational song 2', type: 'text' },
-    { name: 'choir_piece', label: 'Choir', type: 'text' },
-    { name: 'quartet_piece', label: 'Quartet', type: 'text' },
-    { name: 'solo_piece', label: 'Solo', type: 'text' },
+    {
+      name: 'congregational_song_1',
+      label: 'Congregational song 1',
+      type: 'text',
+      placeholder: 'e.g. Great Is Thy Faithfulness',
+    },
+    {
+      name: 'congregational_song_2',
+      label: 'Congregational song 2',
+      type: 'text',
+      placeholder: 'e.g. Blessed Assurance',
+    },
+    {
+      name: 'choir_piece',
+      label: 'Choir',
+      type: 'text',
+      placeholder: 'e.g. How Great Thou Art',
+    },
+    {
+      name: 'quartet_piece',
+      label: 'Quartet',
+      type: 'text',
+      placeholder: 'e.g. The Wedding Song',
+    },
+    {
+      name: 'solo_piece',
+      label: 'Solo',
+      type: 'text',
+      placeholder: 'e.g. Amazing Grace',
+    },
     { name: 'organist', label: 'Organist', type: 'text' },
     { name: 'music_director', label: 'Music director', type: 'text' },
     { name: 'approved', label: 'Approved by music director', type: 'switch' },
@@ -244,6 +295,29 @@ function blankFor(defs: FieldDef[]): Record<string, unknown> {
     out.spiritual_items = '1 White Holy Bible (KJV)'
   if (formKey.value === 'vows') out.vow_type = 'B'
   return out
+}
+
+function useWeddingSampleTemplate(): void {
+  const next = { ...values.value }
+  const songs = WEDDING_SAMPLE_SONGS
+  if (formKey.value === 'wedding_programme') {
+    next.congregational_song_1 = songs[0] ?? ''
+    next.choir_piece = songs[1] ?? ''
+    next.quartet_piece = songs[2] ?? ''
+    next.solo_piece = songs[3] ?? ''
+    next.congregational_song_2 = 'Blessed Assurance'
+  } else if (formKey.value === 'music_selection') {
+    next.congregational_song_1 = songs[0] ?? ''
+    next.congregational_song_2 = 'Blessed Assurance'
+    next.choir_piece = songs[1] ?? ''
+    next.quartet_piece = songs[2] ?? ''
+    next.solo_piece = songs[3] ?? ''
+    next.bridal_march = 'Bridal Chorus'
+    next.wedding_march = 'Wedding March'
+  } else {
+    return
+  }
+  values.value = next
 }
 
 function getPath(name: string): unknown {
@@ -438,8 +512,25 @@ await loadForms()
         />
       </UFormField>
 
-      <div v-if="formKey === 'wedding_info'" class="flex justify-end">
+      <div
+        v-if="
+          formKey === 'wedding_info' ||
+          formKey === 'wedding_programme' ||
+          formKey === 'music_selection'
+        "
+        class="flex justify-end gap-2"
+      >
         <UButton
+          v-if="formKey === 'wedding_programme' || formKey === 'music_selection'"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          label="Use sample wedding template"
+          icon="i-lucide-music"
+          @click="useWeddingSampleTemplate"
+        />
+        <UButton
+          v-if="formKey === 'wedding_info'"
           color="neutral"
           variant="outline"
           size="sm"
@@ -463,6 +554,7 @@ await loadForms()
             v-else-if="def.type === 'text' || def.type === 'date'"
             :model-value="String(getPath(def.name) ?? '')"
             :type="def.type === 'date' ? 'date' : 'text'"
+            :placeholder="def.placeholder"
             class="w-full"
             @update:model-value="onFieldInput(def.name, $event)"
           />

@@ -34,8 +34,7 @@ const api = useApi()
 const permissions = usePermissions()
 const route = useRoute()
 const router = useRouter()
-const { personOptions, personPending, onPersonSearch, personById } = usePersonSearch()
-const { branchOptions, branchesPending } = useBranchOptions()
+const { personById } = usePersonSearch()
 const auth = useAuth()
 const { data: departmentsData } = await useAsyncData('leave-departments', () =>
   api.get<{ data: Array<{ id: string; name: string }> }>('/api/departments', {
@@ -395,6 +394,31 @@ async function loadApprovals(): Promise<void> {
 /* Balance preview (AFC-854 phase 2): allowance, used and the cost of the
  * draft dates, so a request is filed with eyes open. Unknown until a person
  * link and both dates are chosen. */
+interface PastorOption {
+  id: string
+  name: string
+  branch: string | null
+  branch_name: string | null
+}
+const pastorOptions = ref<PastorOption[]>([])
+const pastorsLoading = ref(false)
+
+async function loadPastors(): Promise<void> {
+  if (!canCreate.value) {
+    pastorOptions.value = []
+    return
+  }
+  pastorsLoading.value = true
+  try {
+    const res = await api.get<{ data: PastorOption[] }>('/api/leave-requests/pastors')
+    pastorOptions.value = res.data ?? []
+  } catch {
+    pastorOptions.value = []
+  } finally {
+    pastorsLoading.value = false
+  }
+}
+
 const previewBalance = ref<{
   allowance: number
   used: number | null
@@ -415,13 +439,19 @@ onMounted(() => {
   if (user?.branchId) newRequest.value.branch = user.branchId
   else if (Array.isArray(user?.branchIds) && user.branchIds.length === 1)
     newRequest.value.branch = user.branchIds[0] as string
+  void loadPastors()
 })
 
 watch(
   () => newRequest.value.person,
   (personId: string) => {
+    const pastor = pastorOptions.value.find((row: PastorOption) => row.id === personId)
+    if (pastor?.branch) {
+      newRequest.value.branch = pastor.branch
+      return
+    }
     const hit = personById.value.get(personId)
-    if (hit?.branch) newRequest.value.branch = String(hit.branch)
+    if (hit && 'branch' in hit && hit.branch) newRequest.value.branch = String(hit.branch)
   },
 )
 const requestSaving = ref(false)
@@ -466,6 +496,10 @@ watch(
 )
 
 async function createRequest(): Promise<void> {
+  if (newRequest.value.person === '') {
+    requestError.value = 'Choose the Pastor this leave request is for.'
+    return
+  }
   if (newRequest.value.start_date === '' || newRequest.value.end_date === '') {
     requestError.value = 'Give the leave a start and an end date.'
     return
@@ -479,9 +513,7 @@ async function createRequest(): Promise<void> {
   try {
     await api.post('/api/leave-requests', {
       ...(newRequest.value.branch === '' ? {} : { branch: newRequest.value.branch }),
-      ...(newRequest.value.person === ''
-        ? {}
-        : { requester_person: newRequest.value.person }),
+      requester_person: newRequest.value.person,
       start_date: newRequest.value.start_date,
       end_date: newRequest.value.end_date,
       leave_type: newRequest.value.leave_type,
@@ -606,7 +638,7 @@ watch([approvalsQuery, canApprove], () => {
   <div>
     <PageHeader
       title="Leave"
-      description="Leave requests and approvals in one place, with balances auto-created from a global or department duration. Leave days include weekends and public holidays."
+      description="Pastor leave requests and approvals, with balances auto-created from a global or department duration. Leave days include weekends and public holidays."
     />
     <SectionHubTabs group="office" active="/leave" />
     <!-- Tabs (AFC-896): one section, `?tab=` deep-links (events detail precedent). -->
@@ -933,33 +965,30 @@ watch([approvalsQuery, canApprove], () => {
 
       <UCard v-if="canCreate" class="mt-4">
         <template #header>
-          <h3 class="font-semibold">File a request</h3>
+          <h3 class="font-semibold">Submit leave request for Pastors</h3>
           <p class="mt-1 text-xs text-gray-500">
-            Filed as you — the requester is stamped from your session. Day counts are
+            Individual self-service leave requests are disabled. Choose the Pastor the
+            leave is for; the filing officer is stamped from your session. Day counts are
             computed over all calendar days including weekends and public holidays, never
             typed.
           </p>
         </template>
         <div class="grid gap-2 sm:grid-cols-2">
-          <UFormField label="Branch" class="sm:col-span-2">
-            <EntitySelect
-              v-model="newRequest.branch"
-              :items="branchOptions"
-              placeholder="Select branch…"
-              :loading="branchesPending"
-              class="w-full"
-              aria-label="Leave branch"
-            />
-          </UFormField>
-          <UFormField label="Link a person record (optional)" class="sm:col-span-2">
-            <EntitySelect
+          <UFormField label="Pastor" class="sm:col-span-2">
+            <USelect
               v-model="newRequest.person"
-              :items="personOptions"
-              placeholder="Self-filed — pick a record when filing on behalf…"
-              :loading="personPending"
-              server-search
+              :items="
+                pastorOptions.map((pastor: PastorOption) => ({
+                  label: pastor.branch_name
+                    ? `${pastor.name} · ${pastor.branch_name}`
+                    : pastor.name,
+                  value: pastor.id,
+                }))
+              "
+              placeholder="Select a Pastor…"
+              :loading="pastorsLoading"
               class="w-full"
-              @update:search-term="onPersonSearch"
+              aria-label="Pastor for this leave request"
             />
           </UFormField>
           <UFormField label="Start date">
@@ -998,7 +1027,7 @@ watch([approvalsQuery, canApprove], () => {
         </p>
         <UButton
           class="mt-3"
-          label="File request"
+          label="Submit Pastor leave request"
           icon="i-lucide-plus"
           :loading="requestSaving"
           @click="createRequest"

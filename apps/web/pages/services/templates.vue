@@ -2,7 +2,6 @@
 import {
   COLLECTIONS,
   WORSHIP_TEMPLATES,
-  getWorshipTemplate,
   worshipTemplateDuration,
   worshipTemplateNotes,
   type WorshipTemplate,
@@ -13,21 +12,24 @@ import SectionHubTabs from '~/components/SectionHubTabs.vue'
 definePageMeta({ middleware: 'staff' })
 
 /**
- * Worship planner templates (AFC-870).
+ * Worship planner templates (AFC-870, editable in 0305).
  *
- * Ten in-code order-of-service templates (Sunday Morning, Midweek,
- * Communion, Easter, Christmas Eve, Good Friday, Harvest Thanksgiving,
- * Night Vigil, Baptism Service, Youth Service). Stated choice: templates
- * live in code like task-templates (AFC-668) — staging DDL is frozen, so
- * there is no template collection and no new privilege. "Add template"
- * means planning a service from a template: the ordinary POST
- * /api/services row with the type prefilled and the item list carried as
- * notes, so the roster, permissions and audit trail are unchanged.
+ * Ten base orders of service live in code; edits are saved as per-template
+ * overrides and loaded from /api/services/templates. Planning a service
+ * still reuses the ordinary POST /api/services row with items carried as
+ * notes (staging DDL is frozen for the base catalogue; only the override
+ * table is new).
  */
 
 const api = useApi()
 const permissions = usePermissions()
 
+const templates = ref<WorshipTemplate[]>(
+  WORSHIP_TEMPLATES.map((template) => ({
+    ...template,
+    items: template.items.map((item) => ({ ...item })),
+  })),
+)
 const expandedId = ref<string | null>(null)
 const planId = ref<string | null>(null)
 const planBranch = ref('')
@@ -35,9 +37,47 @@ const planDate = ref(new Date().toISOString().slice(0, 10))
 const planError = ref('')
 const planning = ref(false)
 
-/** Template under planning (AFC-870 fix: templates forbid TS-only syntax). */
+const editId = ref<string | null>(null)
+const editForm = ref({
+  name: '',
+  description: '',
+  serviceType: 'sunday' as WorshipTemplate['serviceType'],
+  items: [] as Array<{ title: string; durationMin: number }>,
+})
+const editError = ref('')
+const savingTemplate = ref(false)
+const notice = ref('')
+
+const serviceTypeOptions = [
+  { label: 'Sunday', value: 'sunday' },
+  { label: 'Midweek', value: 'midweek' },
+  { label: 'Special', value: 'special' },
+  { label: 'Camp', value: 'camp' },
+]
+
+const canEdit = computed(() => permissions.can(COLLECTIONS.sundayServices, 'update'))
+
+async function loadTemplates(): Promise<void> {
+  try {
+    const res = await api.get<{
+      data: Array<WorshipTemplate & { durationMin?: number }>
+    }>('/api/services/templates')
+    if (Array.isArray(res.data) && res.data.length > 0) {
+      templates.value = res.data.map(({ durationMin: _durationMin, ...template }) => ({
+        ...template,
+        items: template.items.map((item) => ({ ...item })),
+      }))
+    }
+  } catch {
+    // Built-in templates remain available if the override read fails.
+  }
+}
+
+/** Template under planning. */
 const planTemplate = computed(() =>
-  planId.value ? getWorshipTemplate(planId.value) : undefined,
+  planId.value
+    ? templates.value.find((template: WorshipTemplate) => template.id === planId.value)
+    : undefined,
 )
 const planMinutes = computed(() =>
   planTemplate.value ? worshipTemplateDuration(planTemplate.value) : 0,
@@ -68,7 +108,7 @@ function exportWorshipTemplatesCsv(): void {
   downloadCsv(
     `service-templates-${new Date().toISOString().slice(0, 10)}.csv`,
     cols.map((c) => c.label),
-    [...WORSHIP_TEMPLATES].map((r) => cols.map((c) => c.value?.(r) ?? '')),
+    [...templates.value].map((r) => cols.map((c) => c.value?.(r) ?? '')),
   )
 }
 
@@ -100,7 +140,7 @@ function startPlan(template: WorshipTemplate): void {
 }
 
 async function submitPlan(): Promise<void> {
-  const template = planId.value ? getWorshipTemplate(planId.value) : undefined
+  const template = planTemplate.value
   if (!template) return
   planError.value = ''
   plannedLink.value = null
@@ -132,13 +172,82 @@ async function submitPlan(): Promise<void> {
     planning.value = false
   }
 }
+
+function closeEdit(open: boolean): void {
+  if (!open) editId.value = null
+}
+
+function startEdit(template: WorshipTemplate): void {
+  editId.value = template.id
+  editError.value = ''
+  editForm.value = {
+    name: template.name,
+    description: template.description,
+    serviceType: template.serviceType,
+    items: template.items.map((item) => ({ ...item })),
+  }
+}
+
+function addItem(): void {
+  editForm.value.items.push({ title: '', durationMin: 5 })
+}
+
+function removeItem(index: number): void {
+  editForm.value.items.splice(index, 1)
+}
+
+function moveItem(index: number, delta: number): void {
+  const target = index + delta
+  if (target < 0 || target >= editForm.value.items.length) return
+  const rows = [...editForm.value.items]
+  const [row] = rows.splice(index, 1)
+  if (row) rows.splice(target, 0, row)
+  editForm.value.items = rows
+}
+
+async function saveTemplate(): Promise<void> {
+  if (!editId.value) return
+  editError.value = ''
+  if (editForm.value.name.trim() === '') {
+    editError.value = 'Name the template.'
+    return
+  }
+  if (editForm.value.items.some((item: { title: string }) => item.title.trim() === '')) {
+    editError.value = 'Every item needs a title.'
+    return
+  }
+  savingTemplate.value = true
+  try {
+    await api.patch(`/api/services/templates/${editId.value}`, {
+      name: editForm.value.name.trim(),
+      description: editForm.value.description.trim(),
+      serviceType: editForm.value.serviceType,
+      items: editForm.value.items.map((item: { title: string; durationMin: number }) => ({
+        title: item.title.trim(),
+        durationMin: Math.max(1, Math.round(Number(item.durationMin) || 1)),
+      })),
+    })
+    editId.value = null
+    notice.value = 'Template saved.'
+    await loadTemplates()
+  } catch (cause) {
+    editError.value =
+      (cause as { message?: string }).message ?? 'Could not save the template'
+  } finally {
+    savingTemplate.value = false
+  }
+}
+
+onMounted(() => {
+  void loadTemplates()
+})
 </script>
 
 <template>
   <div>
     <PageHeader
       title="Worship planner templates"
-      description="Ten orders of service. Open one to see its items, then plan a service from it — the ordinary service row with the item list carried as notes."
+      description="Ten orders of service. Open one to see its items, edit it, or plan a service from it — the ordinary service row with the item list carried as notes."
     >
       <template #actions>
         <UButton
@@ -166,6 +275,13 @@ async function submitPlan(): Promise<void> {
           <UButton :to="plannedLink" size="xs" label="Open service" />
         </template>
       </UAlert>
+      <UAlert
+        v-if="notice"
+        class="mb-4"
+        color="success"
+        variant="subtle"
+        :title="notice"
+      />
 
       <UCard>
         <div class="mb-4 flex flex-wrap justify-end gap-2">
@@ -217,7 +333,7 @@ async function submitPlan(): Promise<void> {
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-              <template v-for="template in WORSHIP_TEMPLATES" :key="template.id">
+              <template v-for="template in templates" :key="template.id">
                 <tr class="hover:bg-gray-50 dark:hover:bg-gray-900/60">
                   <td v-if="worshipTemplateColumnVisible('name')" class="px-3 py-3">
                     <button
@@ -258,6 +374,15 @@ async function submitPlan(): Promise<void> {
                         :label="expandedId === template.id ? 'Hide' : 'Items'"
                         @click="toggle(template)"
                       />
+                      <UButton
+                        v-if="canEdit"
+                        color="neutral"
+                        variant="outline"
+                        size="xs"
+                        icon="i-lucide-pencil"
+                        label="Edit"
+                        @click="startEdit(template)"
+                      />
                       <PermissionGate
                         :collection="COLLECTIONS.sundayServices"
                         action="create"
@@ -275,7 +400,7 @@ async function submitPlan(): Promise<void> {
                   </td>
                 </tr>
                 <tr v-if="expandedId === template.id">
-                  <td colspan="4" class="bg-gray-50 px-6 py-3 dark:bg-gray-900/60">
+                  <td colspan="5" class="bg-gray-50 px-6 py-3 dark:bg-gray-900/60">
                     <ol
                       class="list-decimal space-y-1 pl-5 text-sm text-gray-700 dark:text-gray-300"
                     >
@@ -343,6 +468,118 @@ async function submitPlan(): Promise<void> {
               :loading="planning"
               :disabled="!canPlan"
               @click="submitPlan()"
+            />
+          </div>
+        </template>
+      </UModal>
+
+      <UModal
+        :dismissible="false"
+        :open="editId !== null"
+        title="Edit service template"
+        description="Update the order of service; future plans use the edited items."
+        @update:open="closeEdit"
+      >
+        <template #body>
+          <div v-if="editId" class="space-y-3">
+            <UFormField label="Template name">
+              <UInput v-model="editForm.name" class="w-full" />
+            </UFormField>
+            <UFormField label="Description">
+              <UTextarea v-model="editForm.description" :rows="2" class="w-full" />
+            </UFormField>
+            <UFormField label="Service type">
+              <USelect
+                v-model="editForm.serviceType"
+                :items="serviceTypeOptions"
+                class="w-full"
+              />
+            </UFormField>
+            <div>
+              <div class="mb-2 flex items-center justify-between">
+                <span class="text-sm font-medium">Order of service</span>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-plus"
+                  label="Add item"
+                  @click="addItem"
+                />
+              </div>
+              <div class="space-y-2">
+                <div
+                  v-for="(item, index) in editForm.items"
+                  :key="index"
+                  class="grid gap-2 rounded-lg border border-gray-200 p-2 sm:grid-cols-[1fr_100px_auto] dark:border-gray-800"
+                >
+                  <UInput
+                    v-model="item.title"
+                    placeholder="Item title"
+                    class="w-full"
+                    :aria-label="`Item ${index + 1} title`"
+                  />
+                  <UInput
+                    v-model.number="item.durationMin"
+                    type="number"
+                    min="1"
+                    class="w-full"
+                    :aria-label="`Item ${index + 1} minutes`"
+                  />
+                  <div class="flex items-center gap-1">
+                    <UButton
+                      size="xs"
+                      color="neutral"
+                      variant="ghost"
+                      icon="i-lucide-arrow-up"
+                      :disabled="index === 0"
+                      aria-label="Move item up"
+                      @click="moveItem(index, -1)"
+                    />
+                    <UButton
+                      size="xs"
+                      color="neutral"
+                      variant="ghost"
+                      icon="i-lucide-arrow-down"
+                      :disabled="index === editForm.items.length - 1"
+                      aria-label="Move item down"
+                      @click="moveItem(index, 1)"
+                    />
+                    <UButton
+                      size="xs"
+                      color="error"
+                      variant="ghost"
+                      icon="i-lucide-x"
+                      :disabled="editForm.items.length <= 1"
+                      aria-label="Remove item"
+                      @click="removeItem(index)"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+            <UAlert
+              v-if="editError"
+              color="error"
+              variant="subtle"
+              title="Could not save the template"
+              :description="editError"
+            />
+          </div>
+        </template>
+        <template #footer>
+          <div class="flex justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="editId = null"
+            />
+            <UButton
+              color="primary"
+              label="Save template"
+              :loading="savingTemplate"
+              @click="saveTemplate"
             />
           </div>
         </template>

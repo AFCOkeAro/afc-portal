@@ -103,7 +103,11 @@ export async function fetchTeachingWorkers(
       attendance_blocked: unavailableReason !== null,
     }
   })
+  // Approved/completed transfers remove a worker from every teachers list
+  // (branch, Teacher's Conference and conference-centre roster). Discipline
+  // remains an unavailable list item for the conference detail.
   return mapped
+    .filter((row) => row.unavailable_reason !== 'transferred')
     .filter((row) => options.includeUnavailable === true || !row.attendance_blocked)
     .sort((a, b) => a.name.localeCompare(b.name))
 }

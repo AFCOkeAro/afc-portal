@@ -73,7 +73,7 @@ export default defineEventHandler(async (event) => {
   await writeOfficeAudit(event, scope, 'transfer_events', {
     transfer: String(created.id),
     event_type: 'created',
-    detail: `Transfer requested: ${form.from_branch} → ${form.to_branch}`,
+    detail: `Transfer requested: ${form.from_branch} → ${form.to_branch ?? outsideName}`,
     actor_user: scope.session.user.id,
     created_at: now,
   })

@@ -352,6 +352,15 @@ export default defineEventHandler(async (event) => {
   }
 
   const names = await branchNames(event, scope)
+  // Only the branch that actually serves as a conference centre carries the
+  // centre label; connected branches do not masquerade as centres in the
+  // services list.
+  for (const [branchId, list] of [...centresByBranch.entries()]) {
+    const branchName = (names.get(branchId) ?? '').trim().toLowerCase()
+    const matching = list.filter((centre) => centre.trim().toLowerCase() === branchName)
+    if (matching.length > 0) centresByBranch.set(branchId, matching)
+    else centresByBranch.delete(branchId)
+  }
   // Multi-speaker (0130): one junction read for the whole page. Best-effort
   // like the split totals below — a missing grant degrades to the legacy
   // single speaker column, never a failed list.

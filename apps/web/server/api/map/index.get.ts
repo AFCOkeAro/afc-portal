@@ -237,6 +237,16 @@ export default defineEventHandler(async (event) => {
   }
   for (const centre of centres.data) {
     const branchId = centre.branch ? String(centre.branch) : null
+    const branchName = String(branchRow.get(String(branchId ?? ''))?.name ?? '')
+    if (
+      !branchName ||
+      branchName.trim().toLowerCase() !==
+        String(centre.name ?? '')
+          .trim()
+          .toLowerCase()
+    ) {
+      continue
+    }
     const crumb = breadcrumbForBranch(branchId)
     const zoneId = centre.zone ? String(centre.zone) : null
     nodes.push({

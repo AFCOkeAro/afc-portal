@@ -57,6 +57,8 @@ export interface AnnualServiceRow {
   label: string
   current: AnnualMetrics
   prior: AnnualMetrics
+  /** Sessions explicitly marked not held in each year (never counted as attendance). */
+  notHeld: { current: number; prior: number }
   growthPct: number | null
 }
 
@@ -106,6 +108,8 @@ export interface AnnualProgrammeDetail {
   attendance: number
   cost: number
   blessings: AnnualBlessings
+  /** True when the programme sheet exists but every session is marked not held. */
+  notHeld: boolean
 }
 
 export interface AnnualProjectReport {
@@ -883,6 +887,34 @@ export async function buildAnnualReport(
       totalBySheetId.set(key, (totalBySheetId.get(key) ?? 0) + total)
     }
   }
+  // Explicitly not-held sessions are excluded from attendance records above;
+  // retain their per-service counts so reports can render "Not held" instead
+  // of presenting a phantom frequency/zero.
+  const notHeldByServiceYear = new Map<string, number>()
+  const allSheetSessions = new Map<string, SessionRow[]>()
+  for (const session of sessions) {
+    if (!session.sheet_id) continue
+    const sid = String(session.sheet_id)
+    const list = allSheetSessions.get(sid) ?? []
+    list.push(session)
+    allSheetSessions.set(sid, list)
+    if (!branchIn(session.branch) || session.held !== false) continue
+    const date = String(session.session_date ?? '').slice(0, 10)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !inRange(date, from, to)) continue
+    const sheet = sheetById.get(sid)
+    const info = serviceKeyFor(session, sheet)
+    const key = `${date.slice(0, 4)}|${info.key}`
+    notHeldByServiceYear.set(key, (notHeldByServiceYear.get(key) ?? 0) + 1)
+  }
+  const specialSheetNotHeld = new Set<string>()
+  for (const sheet of sheets) {
+    if (sheet.kind !== 'special') continue
+    const rows = allSheetSessions.get(String(sheet.id)) ?? []
+    if (rows.length > 0 && rows.every((row) => row.held === false)) {
+      specialSheetNotHeld.add(String(sheet.id))
+    }
+  }
+
   // Service filter options come from the unfiltered attendance records.
   const serviceOptionKeys = new Set(attendanceRecords.map((r) => r.serviceKey))
   const serviceOptionOrder = [
@@ -1174,6 +1206,10 @@ export async function buildAnnualReport(
       label: serviceLabel(key),
       current: cur,
       prior: pre,
+      notHeld: {
+        current: notHeldByServiceYear.get(`${year}|${key}`) ?? 0,
+        prior: notHeldByServiceYear.get(`${priorYear}|${key}`) ?? 0,
+      },
       growthPct: growthPct(cur.total, pre.total),
     }
   })
@@ -1312,6 +1348,7 @@ export async function buildAnnualReport(
     const date = String(sheet.service_date ?? '').slice(0, 10)
     const y = dateOfYear(date)
     if (y !== year && y !== priorYear) continue
+    if (specialSheetNotHeld.has(String(sheet.id))) continue
     const program = String(sheet.special_program ?? 'other')
     const entry = programmeSummaryMap.get(program) ?? {
       current: { count: 0, attendance: 0, cost: 0 },
@@ -1355,6 +1392,7 @@ export async function buildAnnualReport(
         attendance: totalBySheetId.get(String(sheet.id)) ?? 0,
         cost: num(sheet.total_cost),
         blessings: sheetBlessings(sheet),
+        notHeld: specialSheetNotHeld.has(String(sheet.id)),
       }
     })
     .sort(
@@ -1798,21 +1836,23 @@ export async function buildAnnualReport(
       }
       if (monthByFinanceRow.size > 0) {
         try {
+          // weca_returns.period is a text field in Directus, which rejects
+          // text `_gte`/`_lte` filters (the query silently returned no rows
+          // and Missionary Funds stayed at zero in the DOCX). Match the exact
+          // month keys with `_in` instead.
+          const periods: string[] = []
+          for (const y of [priorYear, year]) {
+            for (let m = 1; m <= 12; m += 1) {
+              periods.push(`${y}-${String(m).padStart(2, '0')}`)
+            }
+          }
           const wecaRows = await adminReadAll<WecaReturnRow>(
             event,
             scope,
             'weca_returns',
             ['financial_record', 'branch', 'period', 'computed_mf'],
             {
-              _and: [
-                branchFilter,
-                {
-                  period: {
-                    _gte: `${priorYear}-01`,
-                    _lte: `${year}-12`,
-                  },
-                },
-              ],
+              _and: [branchFilter, { period: { _in: periods } }],
             },
           )
           for (const row of wecaRows) {

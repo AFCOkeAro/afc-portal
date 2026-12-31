@@ -129,11 +129,18 @@ const rows = computed(() => data.value?.data ?? [])
 
 /** Table columns (board Dec 2026): toggleable + exported with the filters. */
 const transferColumns: TableColumnDef<Record<string, unknown>>[] = [
-  { key: 'person', label: 'Person', value: (r) => String(r.person ?? '') },
+  {
+    key: 'person',
+    label: 'Person',
+    value: (r) => String(r.person_name ?? r.person ?? ''),
+  },
   {
     key: 'route',
     label: 'From → To',
-    value: (r) => `${String(r.from_branch ?? '')} → ${String(r.to_branch ?? '')}`,
+    value: (r) =>
+      `${String(r.from_branch_name ?? r.from_branch ?? '')} → ${String(
+        r.to_display ?? r.to_branch_name ?? r.to_branch ?? '',
+      )}`,
   },
   { key: 'status', label: 'Status', value: (r) => String(r.status ?? '') },
   {
@@ -433,13 +440,14 @@ const stripItems = computed(() => [
                 v-if="transferColumnVisible('person')"
                 class="px-3 py-3 text-gray-600 dark:text-gray-300"
               >
-                {{ row.person }}
+                {{ row.person_name ?? row.person }}
               </td>
               <td
                 v-if="transferColumnVisible('route')"
                 class="px-3 py-3 text-gray-600 dark:text-gray-300"
               >
-                {{ row.from_branch }} → {{ row.to_branch }}
+                {{ row.from_branch_name ?? row.from_branch }} →
+                {{ row.to_display ?? row.to_branch_name ?? row.to_branch }}
               </td>
               <td v-if="transferColumnVisible('status')" class="px-3 py-3">
                 <UBadge color="neutral" variant="subtle">{{ row.status }}</UBadge>

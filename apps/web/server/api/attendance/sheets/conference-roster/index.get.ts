@@ -235,6 +235,7 @@ export default defineEventHandler(async (event) => {
     // peopleMap holds connected-branch workers plus any marked guest persons.
     // Keep connected workers without marks (default absent) and marked guests.
     const rows = [...peopleMap.values()]
+      .filter((p) => !transferredOut.has(String(p.id)))
       .filter(
         (p) => connectedSet.has(String(p.branch ?? '')) || markByPerson.has(String(p.id)),
       )

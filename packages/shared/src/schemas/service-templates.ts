@@ -1,3 +1,5 @@
+import { z } from 'zod'
+
 /**
  * Worship planner templates (AFC-870).
  *
@@ -170,6 +172,27 @@ export const WORSHIP_TEMPLATES: readonly WorshipTemplate[] = [
     ],
   },
 ]
+
+/** PATCH /api/services/templates/:id body — editable order of service. */
+export const worshipTemplateUpdateSchema = z.object({
+  name: z.string().trim().min(1, 'Name the template').max(160),
+  description: z.string().trim().max(1000).default(''),
+  serviceType: z.enum(['sunday', 'midweek', 'special', 'camp']),
+  items: z
+    .array(
+      z.object({
+        title: z.string().trim().min(1, 'Every item needs a title').max(240),
+        durationMin: z.coerce
+          .number()
+          .int()
+          .min(1, 'Duration is at least 1 minute')
+          .max(600),
+      }),
+    )
+    .min(1, 'Keep at least one item')
+    .max(80),
+})
+export type WorshipTemplateUpdate = z.infer<typeof worshipTemplateUpdateSchema>
 
 export function getWorshipTemplate(id: string): WorshipTemplate | undefined {
   return WORSHIP_TEMPLATES.find((template) => template.id === id)
