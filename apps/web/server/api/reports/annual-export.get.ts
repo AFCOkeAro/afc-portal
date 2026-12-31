@@ -1,0 +1,384 @@
+import { getPortalScope, requireCan, throwStoreUnavailable } from '../../utils/portal'
+import { buildAnnualReport } from '../../utils/annual-report'
+import {
+  buildDocx,
+  type ReportDocument,
+  type ReportDocumentTable,
+} from '../../utils/simple-documents'
+
+/** Formatting helpers for the annual DOCX tables. */
+function n(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—'
+  return Math.round(value).toLocaleString('en-US')
+}
+function money(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—'
+  return value.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })
+}
+function pct(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—'
+  return `${value > 0 ? '+' : ''}${value}%`
+}
+function range(from: string, to: string): string {
+  return `${from} to ${to}`
+}
+
+function buildAnnualDocument(
+  report: Awaited<ReturnType<typeof buildAnnualReport>>,
+): ReportDocument {
+  const { filters, summary } = report
+  const current = summary.current
+  const prior = summary.prior
+  const currentLabel = String(filters.year)
+  const priorLabel = String(filters.priorYear)
+  const sections: ReportDocument['sections'] = []
+
+  const periodTable: ReportDocumentTable = {
+    headers: [
+      'Period',
+      'Window',
+      'Attendance',
+      'Freq',
+      'Avg',
+      'Newcomers',
+      'Blessings',
+      'YoY growth',
+    ],
+    rows: report.periods.map((period) => [
+      period.label,
+      range(period.from, period.to),
+      n(period.current.attendance.total),
+      n(period.current.attendance.frequency),
+      n(period.current.attendance.average),
+      n(period.current.newcomers),
+      n(period.current.blessings.total),
+      pct(period.growthPct),
+    ]),
+  }
+  const executiveTable: ReportDocumentTable = {
+    headers: ['Metric', currentLabel, priorLabel, 'Growth'],
+    rows: [
+      [
+        'Total attendance',
+        n(current.attendance.total),
+        n(prior.attendance.total),
+        pct(summary.growthPct),
+      ],
+      [
+        'Attendance average per session',
+        n(current.attendance.average),
+        n(prior.attendance.average),
+        '',
+      ],
+      [
+        'Sessions recorded',
+        n(current.attendance.frequency),
+        n(prior.attendance.frequency),
+        '',
+      ],
+      [
+        'Newcomers',
+        n(current.newcomers),
+        n(prior.newcomers),
+        pct(summary.newcomerGrowthPct),
+      ],
+      [
+        'Blessings (all types)',
+        n(current.blessings.total),
+        n(prior.blessings.total),
+        pct(summary.blessingGrowthPct),
+      ],
+      [
+        'Special programmes',
+        `${n(current.programs.count)} (${n(current.programs.attendance)} attendance)`,
+        `${n(prior.programs.count)} (${n(prior.programs.attendance)} attendance)`,
+        '',
+      ],
+      [
+        'Special programme cost',
+        `₦${money(current.programs.cost)}`,
+        `₦${money(prior.programs.cost)}`,
+        '',
+      ],
+      ['Child dedications', n(current.childDedications), n(prior.childDedications), ''],
+      ['Wednesday Bible Study attendance', n(summary.bibleStudyAttendance), '', ''],
+      ['Conference Centre attendance', n(summary.conferenceAttendance), '', ''],
+    ],
+  }
+  sections.push({
+    heading: 'Executive summary',
+    paragraphs: [
+      `${filters.scopeLabel} · ${filters.year} annual ministry report${filters.scopeType === 'branch' ? '' : ' (aggregate)'}. Comparison year: ${filters.priorYear}.`,
+    ],
+    tables: [periodTable, executiveTable],
+  })
+
+  const serviceTable: ReportDocumentTable = {
+    headers: [
+      'Service',
+      `${currentLabel} Freq`,
+      'Total',
+      'Average',
+      `${priorLabel} Freq`,
+      'Total',
+      'Average',
+      'Growth',
+    ],
+    rows: report.services.map((row) => [
+      row.label,
+      n(row.current.frequency),
+      n(row.current.total),
+      n(row.current.average),
+      n(row.prior.frequency),
+      n(row.prior.total),
+      n(row.prior.average),
+      pct(row.growthPct),
+    ]),
+  }
+  sections.push({
+    heading: 'Attendance by service',
+    tables: [serviceTable],
+  })
+
+  const quarterTable: ReportDocumentTable = {
+    headers: [
+      'Quarter',
+      'Freq',
+      'Attendance',
+      'Average',
+      'Newcomers',
+      'Blessings',
+      `${priorLabel} Attendance`,
+      'YoY growth',
+      'QoQ growth',
+    ],
+    rows: report.quarters.map((row) => [
+      row.label,
+      n(row.current.attendance.frequency),
+      n(row.current.attendance.total),
+      n(row.current.attendance.average),
+      n(row.current.newcomers),
+      n(row.current.blessings.total),
+      n(row.prior.attendance.total),
+      pct(row.growthPct),
+      pct(row.qoqPct),
+    ]),
+  }
+  const monthTable: ReportDocumentTable = {
+    headers: [
+      'Month',
+      'Freq',
+      'Attendance',
+      'Average',
+      'Newcomers',
+      'Blessings',
+      `${priorLabel} Attendance`,
+      'YoY growth',
+      'MoM growth',
+    ],
+    rows: report.months.map((row) => [
+      row.label,
+      n(row.current.attendance.frequency),
+      n(row.current.attendance.total),
+      n(row.current.attendance.average),
+      n(row.current.newcomers),
+      n(row.current.blessings.total),
+      n(row.prior.attendance.total),
+      pct(row.growthPct),
+      pct(row.momPct),
+    ]),
+  }
+  sections.push({
+    heading: 'Quarterly and monthly growth',
+    tables: [quarterTable, monthTable],
+  })
+
+  const programTable: ReportDocumentTable = {
+    headers: [
+      'Programme',
+      `${currentLabel} count`,
+      'Attendance',
+      'Cost',
+      `${priorLabel} count`,
+      'Attendance',
+      'Cost',
+      'Attendance growth',
+    ],
+    rows: report.programmes.map((row) => [
+      row.label,
+      n(row.current.count),
+      n(row.current.attendance),
+      `₦${money(row.current.cost)}`,
+      n(row.prior.count),
+      n(row.prior.attendance),
+      `₦${money(row.prior.cost)}`,
+      pct(row.growthPct),
+    ]),
+  }
+  sections.push({
+    heading: 'Special programmes',
+    tables: [programTable],
+    bullets: report.programmeDetails.map(
+      (row) =>
+        `${row.date} · ${row.branchName} · ${row.programme} — attendance ${n(row.attendance)}; cost ₦${money(row.cost)}`,
+    ),
+  })
+
+  if (report.branches.length > 1) {
+    const branchTable: ReportDocumentTable = {
+      headers: [
+        'Branch',
+        'Attendance',
+        'Freq',
+        'Average',
+        'YoY growth',
+        'Newcomers',
+        'Blessings',
+        'Programmes',
+        'Projects',
+        'Celebrations',
+        'Weddings',
+        'Funerals',
+      ],
+      rows: report.branches.map((row) => [
+        row.branchName,
+        n(row.attendance.total),
+        n(row.attendance.frequency),
+        n(row.attendance.average),
+        pct(row.growthPct),
+        n(row.newcomers),
+        n(row.blessings.total),
+        `${n(row.programs.count)} / ${n(row.programs.attendance)}`,
+        n(row.projects),
+        n(row.celebrations),
+        n(row.weddings),
+        n(row.funerals),
+      ]),
+    }
+    sections.push({
+      heading: 'Branch comparison',
+      tables: [branchTable],
+    })
+  }
+
+  const projectBullets = report.projects
+    .map((row) => {
+      const parts: string[] = []
+      if (row.infrastructureStatus)
+        parts.push(`Infrastructure: ${row.infrastructureStatus}`)
+      if (row.ongoingProjects) parts.push(`Ongoing projects: ${row.ongoingProjects}`)
+      if (row.recentProjects) parts.push(`Recent projects: ${row.recentProjects}`)
+      if (row.worshipActivities)
+        parts.push(`Worship activities: ${row.worshipActivities}`)
+      if (row.specialPrograms) parts.push(`Special programmes: ${row.specialPrograms}`)
+      if (row.outreachEvangelism) parts.push(`Outreach: ${row.outreachEvangelism}`)
+      if (row.welfareFollowup) parts.push(`Welfare follow-up: ${row.welfareFollowup}`)
+      if (row.memberCare) parts.push(`Member care: ${row.memberCare}`)
+      if (row.testimony) parts.push(`Testimony: ${row.testimony}`)
+      if (row.challenges) parts.push(`Challenges: ${row.challenges}`)
+      if (row.nextQuarterPlan) parts.push(`Next quarter: ${row.nextQuarterPlan}`)
+      if (row.otherNotes) parts.push(`Other notes: ${row.otherNotes}`)
+      return parts.length > 0
+        ? `${row.branchName} · ${row.quarter} — ${parts.join('; ')}`
+        : null
+    })
+    .filter((row): row is string => Boolean(row))
+  sections.push({
+    heading: 'Branch projects, infrastructure and quarterly highlights',
+    bullets: projectBullets.length
+      ? projectBullets
+      : ['No quarterly project reports recorded for this scope/year.'],
+  })
+
+  const celebrationLines = (
+    list: Array<{
+      date: string
+      branchName: string
+      personName: string | null
+      title: string | null
+      message: string | null
+    }>,
+    fallback: string,
+  ) =>
+    list.length
+      ? list.map((row) => {
+          const who = row.personName ?? '—'
+          const detail = [row.title, row.message].filter(Boolean).join(' — ')
+          return `${row.date} · ${row.branchName} · ${who}${detail ? ` — ${detail}` : ''}`
+        })
+      : [fallback]
+  sections.push({
+    heading: 'Celebrations and pastoral milestones',
+    paragraphs: [`New babies: ${report.celebrations.newBirths.length}`],
+    bullets: celebrationLines(
+      report.celebrations.newBirths,
+      'No new-birth celebrations recorded.',
+    ),
+  })
+  sections.push({
+    heading: 'Weddings and other celebrations',
+    bullets: [
+      ...celebrationLines(report.celebrations.weddings, 'No weddings recorded.'),
+      ...celebrationLines(report.celebrations.other, 'No other celebrations recorded.'),
+    ],
+  })
+  sections.push({
+    heading: 'Funerals',
+    bullets: report.celebrations.funerals.length
+      ? report.celebrations.funerals.map(
+          (row) =>
+            `${row.date} · ${row.branchName} · ${row.personName ?? 'Deceased'}${row.attendance !== null && row.attendance !== undefined ? ` — attendance ${n(row.attendance)}` : ''}`,
+        )
+      : ['No funerals recorded.'],
+  })
+
+  sections.push({
+    heading: 'Other reportable indicators',
+    bullets: [
+      `Child dedications: ${n(current.childDedications)} (prior year ${n(prior.childDedications)})`,
+      `Wednesday Bible Study attendance: ${n(summary.bibleStudyAttendance)}`,
+      `Conference Centre attendance: ${n(summary.conferenceAttendance)}`,
+      `Special programme investment: ₦${money(summary.specialProgramCost)} (prior year ₦${money(summary.priorSpecialProgramCost)})`,
+      'Suggested next indicators: worker/leadership development, Sunday School enrolment, outreach visits, welfare cases resolved, first-timer retention and branch income/remittance performance.',
+    ],
+  })
+
+  return {
+    title: `APOSTOLIC FAITH CHURCH — ${filters.scopeLabel.toUpperCase()}`,
+    subtitle: `ANNUAL MINISTRY REPORT ${filters.year} · compared with ${filters.priorYear} · generated ${filters.generatedAt}`,
+    sections,
+  }
+}
+
+/** GET /api/reports/annual-export?year=&area=&zone=&branch=&format=docx */
+export default defineEventHandler(async (event) => {
+  const scope = await getPortalScope(event)
+  requireCan(scope, 'attendance_sessions', 'read')
+  const query = getQuery(event) as Record<string, unknown>
+  try {
+    const report = await buildAnnualReport(event, scope, query)
+    const document = buildAnnualDocument(report)
+    const buffer = buildDocx(document)
+    const safeName = `${report.filters.scopeLabel}-${report.filters.year}`
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+    setHeader(
+      event,
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    )
+    setHeader(
+      event,
+      'Content-Disposition',
+      `attachment; filename="afc-annual-report-${safeName}.docx"`,
+    )
+    return buffer
+  } catch (error) {
+    if ((error as { statusCode?: number })?.statusCode) throw error
+    throwStoreUnavailable(error, 'annual_report_store', '0303')
+  }
+})

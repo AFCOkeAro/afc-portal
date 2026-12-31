@@ -81,6 +81,16 @@ const reportFamilies: ReportFamily[] = [
     accent: 'blue' as const,
   },
   {
+    key: 'annual',
+    label: 'Annual report & growth',
+    description:
+      'Year report, Q1–Q4 comparisons, monthly and weekly growth, branch projects, celebrations and funerals with DOCX download.',
+    to: '/reports/annual',
+    icon: 'i-lucide-file-bar-chart',
+    requires: ['attendance_sessions', 'read'] as const,
+    accent: 'violet' as const,
+  },
+  {
     key: 'programmes',
     label: 'Programme reports',
     description:
