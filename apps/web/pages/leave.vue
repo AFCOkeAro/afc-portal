@@ -225,9 +225,13 @@ interface LeaveRow {
   end_date: string
   reason?: string | null
   status: string
+  approval_stage?: 'zonal' | 'area' | null
+  stage_label?: string
   requester_name: string | null
   requester_photo: string | null
   can_edit: boolean
+  can_decide?: boolean
+  can_delete?: boolean
 }
 
 const TYPE_LABELS: Record<string, string> = {
@@ -247,6 +251,14 @@ function statusColor(status: string): string {
   if (status === 'approved') return 'success'
   if (status === 'rejected') return 'error'
   return 'warning'
+}
+function statusLabel(row: LeaveRow): string {
+  if (row.stage_label) return row.stage_label
+  if (row.status === 'pending') return 'Awaiting zonal pastor'
+  if (row.status === 'pending_area') return 'Awaiting area approval'
+  if (row.status === 'approved') return 'Approved'
+  if (row.status === 'rejected') return 'Rejected'
+  return row.status
 }
 
 /** Table columns (board Dec 2026): toggleable on both leave tables
@@ -293,7 +305,7 @@ function queryParam(name: string): string | null {
 const mine = ref(queryParam('mine') !== '0')
 const requestStatus = ref(queryParam('status') ?? 'all')
 const requestSearch = ref('')
-const approvalStatus = ref('pending')
+const approvalStatus = ref('open')
 
 /** Same-page query sync (tasks ?mine= pattern, default inverted to Mine). */
 watch(
@@ -345,7 +357,9 @@ const actionError = ref('')
 
 const statusOptions = [
   { label: 'All statuses', value: 'all' },
-  { label: 'Pending', value: 'pending' },
+  { label: 'Open (awaiting decision)', value: 'open' },
+  { label: 'Awaiting zonal pastor', value: 'pending' },
+  { label: 'Awaiting area approval', value: 'pending_area' },
   { label: 'Approved', value: 'approved' },
   { label: 'Rejected', value: 'rejected' },
 ]
@@ -545,6 +559,24 @@ async function decide(id: string, status: 'approved' | 'rejected'): Promise<void
   } catch (cause) {
     actionError.value =
       (cause as { message?: string }).message ?? 'Could not record the decision'
+  }
+}
+
+async function deleteLeave(row: LeaveRow): Promise<void> {
+  if (
+    typeof window !== 'undefined' &&
+    !window.confirm(
+      `Delete this leave request for ${row.requester_name ?? 'this Pastor'}? This cannot be undone.`,
+    )
+  )
+    return
+  actionError.value = ''
+  try {
+    await api.remove(`/api/leave-requests/${row.id}`)
+    await Promise.all([loadApprovals(), loadRequests()])
+  } catch (cause) {
+    actionError.value =
+      (cause as { message?: string }).message ?? 'Could not delete the leave request'
   }
 }
 
@@ -934,7 +966,7 @@ watch([approvalsQuery, canApprove], () => {
                 </td>
                 <td v-if="leaveColumnVisible('status')" class="px-3 py-3">
                   <UBadge :color="statusColor(row.status)" variant="subtle">
-                    {{ row.status }}
+                    {{ statusLabel(row) }}
                   </UBadge>
                 </td>
                 <td
@@ -952,6 +984,15 @@ watch([approvalsQuery, canApprove], () => {
                     icon="i-lucide-pencil"
                     aria-label="Edit request"
                     @click="openEdit(row)"
+                  />
+                  <UButton
+                    v-if="row.can_delete"
+                    color="error"
+                    variant="ghost"
+                    size="xs"
+                    icon="i-lucide-trash-2"
+                    aria-label="Delete request"
+                    @click="deleteLeave(row)"
                   />
                 </td>
               </tr>
@@ -1133,7 +1174,7 @@ watch([approvalsQuery, canApprove], () => {
                 </td>
                 <td v-if="leaveColumnVisible('status')" class="px-3 py-3">
                   <UBadge :color="statusColor(row.status)" variant="subtle">
-                    {{ row.status }}
+                    {{ statusLabel(row) }}
                   </UBadge>
                 </td>
                 <td
@@ -1143,12 +1184,12 @@ watch([approvalsQuery, canApprove], () => {
                   {{ row.reason ?? '—' }}
                 </td>
                 <td class="px-3 py-3 text-right">
-                  <span v-if="row.status === 'pending'" class="flex justify-end gap-1">
+                  <span v-if="row.can_decide" class="flex justify-end gap-1">
                     <UButton
                       size="xs"
                       color="success"
                       variant="soft"
-                      label="Approve"
+                      :label="row.status === 'pending' ? 'Approve → area' : 'Approve'"
                       @click="decide(row.id, 'approved')"
                     />
                     <UButton
@@ -1159,6 +1200,15 @@ watch([approvalsQuery, canApprove], () => {
                       @click="decide(row.id, 'rejected')"
                     />
                   </span>
+                  <UButton
+                    v-if="row.can_delete"
+                    size="xs"
+                    color="error"
+                    variant="ghost"
+                    icon="i-lucide-trash-2"
+                    aria-label="Delete request"
+                    @click="deleteLeave(row)"
+                  />
                 </td>
               </tr>
             </tbody>

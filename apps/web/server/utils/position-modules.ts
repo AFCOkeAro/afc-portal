@@ -707,6 +707,90 @@ export const MINISTRY_POSITION_MODULES: PositionModuleDef[] = [
   ),
 ]
 
+export const MANAGEMENT_TEAM_MODULES: PositionModuleDef[] = [
+  {
+    key: 'finance',
+    label: 'Finance',
+    description: 'Treasury dashboard, weekly remittances, expenses, budgets and accounts',
+    icon: 'i-lucide-landmark',
+    grants: TREASURER_POSITION_MODULES.flatMap((module) => module.grants),
+  },
+  {
+    key: 'reports',
+    label: 'Reports',
+    description: 'Attendance, annual, quarterly and ministry reports',
+    icon: 'i-lucide-file-text',
+    grants: MINISTRY_POSITION_MODULES.flatMap((module) => module.grants),
+  },
+  {
+    key: 'attendance',
+    label: 'Attendance',
+    description: 'Weekly attendance, special programmes and Bible Study records',
+    icon: 'i-lucide-chart-column',
+    grants: USHER_POSITION_MODULES.flatMap((module) => module.grants),
+  },
+  {
+    key: 'people',
+    label: 'People',
+    description: 'People, households and visitor records',
+    icon: 'i-lucide-users',
+    grants: [
+      g('people', 'read'),
+      g('people', 'create'),
+      g('people', 'update'),
+      g('households', 'read'),
+      g('households', 'create'),
+      g('households', 'update'),
+      g('visitors', 'read'),
+      g('visitors', 'create'),
+      g('visitors', 'update'),
+    ],
+  },
+  {
+    key: 'events',
+    label: 'Events',
+    description: 'Programme register, registrations and feedback',
+    icon: 'i-lucide-calendar-days',
+    grants: [
+      g('events', 'read'),
+      g('events', 'create'),
+      g('events', 'update'),
+      g('event_registrations', 'read'),
+      g('event_registrations', 'update'),
+      g('event_feedback', 'read'),
+    ],
+  },
+  {
+    key: 'sunday_school',
+    label: 'Sunday School',
+    description: 'Classes, registers, attendance and enrolments',
+    icon: 'i-lucide-book-open',
+    grants: [
+      g('sunday_school_classes', 'read'),
+      g('sunday_school_classes', 'create'),
+      g('sunday_school_classes', 'update'),
+      g('sunday_school_registers', 'read'),
+      g('sunday_school_registers', 'create'),
+      g('sunday_school_registers', 'update'),
+      g('sunday_school_attendance', 'read'),
+      g('sunday_school_attendance', 'create'),
+      g('sunday_school_attendance', 'update'),
+      g('sunday_school_enrolments', 'read'),
+      g('sunday_school_enrolments', 'create'),
+      g('sunday_school_enrolments', 'update'),
+    ],
+  },
+]
+
+export const MANAGEMENT_TEAM_MODULE_KEYS = [
+  'finance',
+  'reports',
+  'attendance',
+  'people',
+  'events',
+  'sunday_school',
+] as const
+
 export const MINISTRY_ROLE_CATALOG: PositionRoleDef[] = [
   {
     key: 'branch_pastor',
@@ -1132,6 +1216,7 @@ export interface PositionalAccess {
   ministryRoles: string[]
   ministryRoleLabels: string[]
   ministryModules: string[]
+  managementModules: string[]
   departments: PositionalDepartmentAssignment[]
   grants: Grant[]
 }
@@ -1154,6 +1239,7 @@ const EMPTY_ACCESS: PositionalAccess = {
   ministryRoles: [],
   ministryRoleLabels: [],
   ministryModules: [],
+  managementModules: [],
   departments: [],
   grants: [],
 }
@@ -1245,6 +1331,7 @@ export async function resolvePositionalAccess(
     personRes,
     appointmentsRes,
     positionsRes,
+    managementRes,
   ] = await Promise.all([
     directusFetch<{ data: YouthOfficerRow[] }>(event, '/items/youth_officers', {
       accessToken: token,
@@ -1346,6 +1433,16 @@ export async function resolvePositionalAccess(
     }).catch(() => ({
       data: [] as Array<{ id: string; key?: string | null; name?: string | null }>,
     })),
+    directusFetch<{
+      data: Array<{ modules?: unknown }>
+    }>(event, '/items/management_team_members', {
+      accessToken: token,
+      query: {
+        filter: { person: { _eq: person }, status: { _eq: 'active' } },
+        fields: 'modules',
+        limit: 50,
+      },
+    }).catch(() => ({ data: [] as Array<{ modules?: unknown }> })),
   ])
   const linkDeptIds = [
     ...new Set(
@@ -1570,6 +1667,18 @@ export async function resolvePositionalAccess(
     ),
   ]
 
+  const managementModules = [
+    ...new Set(
+      (managementRes.data ?? []).flatMap((row) =>
+        (Array.isArray(row.modules) ? row.modules : [])
+          .map((moduleKey) => String(moduleKey ?? ''))
+          .filter((moduleKey) =>
+            MANAGEMENT_TEAM_MODULES.some((module) => module.key === moduleKey),
+          ),
+      ),
+    ),
+  ]
+
   // Department/group assignments: active junction role wins; a department
   // leader_person pointer without a junction row still gets Leader modules.
   const roleByDept = new Map<string, string>()
@@ -1617,6 +1726,7 @@ export async function resolvePositionalAccess(
     ...collectGrants(TREASURER_POSITION_MODULES, treasurerModules),
     ...collectGrants(USHER_POSITION_MODULES, usherModules),
     ...collectGrants(MINISTRY_POSITION_MODULES, ministryModules),
+    ...collectGrants(MANAGEMENT_TEAM_MODULES, managementModules),
     ...collectGrants(
       DEPARTMENT_POSITION_MODULES,
       departments.flatMap((entry) => entry.modules),
@@ -1643,6 +1753,7 @@ export async function resolvePositionalAccess(
     ministryRoles,
     ministryRoleLabels,
     ministryModules,
+    managementModules,
     departments,
     grants: [...deduped.values()],
   }

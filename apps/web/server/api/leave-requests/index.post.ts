@@ -11,6 +11,13 @@ import {
 import { logScopedQuery, writeOfficeAudit } from '../../utils/office'
 import { notifyTelegramScope, telegramPortalLink } from '../../utils/telegram-notify'
 import { isPastorPerson } from '../../utils/pastor-people'
+import {
+  initialLeaveStatus,
+  leaveLookupToken,
+  leaveStageLabel,
+  loadLeaveUnit,
+  notifyLeaveApprovers,
+} from '../../utils/leave-workflow'
 
 /**
  * POST /api/leave-requests — file a leave request (AFC-1058 cutover over
@@ -113,6 +120,9 @@ export default defineEventHandler(async (event) => {
   const zone = typeof rawZone === 'string' && rawZone.length > 0 ? rawZone : null
 
   const now = new Date().toISOString()
+  const lookupToken = await leaveLookupToken(event, scope)
+  const unit = await loadLeaveUnit(event, lookupToken, branch, zone)
+  const status = initialLeaveStatus(form.requester_person, unit)
   const created = await createItem<Record<string, unknown>>(
     event,
     scope,
@@ -120,34 +130,42 @@ export default defineEventHandler(async (event) => {
     {
       requester_user: scope.session.user.id,
       requester_person: form.requester_person ?? null,
-      branch,
-      zone,
+      branch: unit.branchId ?? branch,
+      zone: unit.zoneId ?? zone,
       start_date: form.start_date,
       end_date: form.end_date,
       leave_type: form.leave_type,
       reason: form.reason,
-      status: 'pending',
+      status,
       created_by: scope.session.user.id,
     },
   )
   await writeOfficeAudit(event, scope, COLLECTIONS.leaveRequestEvents, {
     leave_request: created.id,
     event_type: 'created',
-    detail: 'Request filed',
+    detail: `Request filed — ${leaveStageLabel(status)}`,
     actor_user: scope.session.user.id,
     created_at: now,
   })
-  logScopedQuery(scope, 'leave-requests.create', { id: String(created.id) })
+  logScopedQuery(scope, 'leave-requests.create', { id: String(created.id), status })
+  const openLink = telegramPortalLink(event, '/leave')
+  const notifyText = [
+    `📝 New Pastor leave request — ${leaveStageLabel(status)}`,
+    `Pastor: ${String(pastorCheck.person.last_name ?? '')} ${String(pastorCheck.person.first_name ?? '')}`.trim(),
+    `Filed by: ${scope.session.user.firstName || scope.session.user.email}`,
+    `Dates: ${form.start_date} to ${form.end_date} (${form.leave_type})`,
+    `Open: ${openLink}`,
+  ].join('\n')
   void notifyTelegramScope(event, {
-    branchIds: [branch],
+    branchIds: [unit.branchId ?? branch],
     extraPersonIds: [form.requester_person, scope.session.user.personId],
-    text: [
-      '📝 New Pastor leave request — awaiting approval',
-      `Pastor: ${String(pastorCheck.person.last_name ?? '')} ${String(pastorCheck.person.first_name ?? '')}`.trim(),
-      `Filed by: ${scope.session.user.firstName || scope.session.user.email}`,
-      `Dates: ${form.start_date} to ${form.end_date} (${form.leave_type})`,
-      `Open: ${telegramPortalLink(event, '/leave')}`,
-    ].join('\n'),
+    text: notifyText,
   }).catch(() => undefined)
-  return { data: { ...created, id: String(created.id) } }
+  void notifyLeaveApprovers(
+    event,
+    unit,
+    status === 'pending' ? 'zonal' : 'area',
+    notifyText,
+  ).catch(() => undefined)
+  return { data: { ...created, id: String(created.id), status } }
 })

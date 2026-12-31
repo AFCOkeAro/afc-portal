@@ -5,6 +5,7 @@
  * Counts come from the scoped list endpoints (limit 1 → meta.total), so the
  * figures respect the same branch scope as the lists. No new backend.
  */
+import { COLLECTIONS } from '@afc/shared'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
@@ -114,6 +115,67 @@ const customizing = ref(false)
       description="Minutes, tasks, transfers and departments — the lists stay one tab away."
     />
     <SectionHubTabs group="office" active="dashboard" />
+
+    <div class="mb-4 flex flex-wrap gap-2" aria-label="Church Office quick actions">
+      <PermissionGate :collection="COLLECTIONS.transfers" action="create">
+        <UButton
+          to="/transfers?new=1"
+          size="sm"
+          icon="i-lucide-arrow-right-left"
+          label="Transfer"
+        />
+      </PermissionGate>
+      <PermissionGate :collection="COLLECTIONS.leaveRequests" action="create">
+        <UButton
+          to="/leave?tab=requests&new=1"
+          size="sm"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-calendar-range"
+          label="Leave"
+        />
+      </PermissionGate>
+      <PermissionGate :collection="COLLECTIONS.marriageMatters" action="create">
+        <UButton
+          to="/marriage?tab=matters&new=1"
+          size="sm"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-heart"
+          label="Marriage introduction"
+        />
+      </PermissionGate>
+      <PermissionGate :collection="COLLECTIONS.funeralCases" action="create">
+        <UButton
+          to="/funerals?new=1"
+          size="sm"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-cross"
+          label="Funeral"
+        />
+      </PermissionGate>
+      <PermissionGate :collection="COLLECTIONS.officeMinutes" action="create">
+        <UButton
+          to="/minutes?new=1"
+          size="sm"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-notebook-text"
+          label="Minutes"
+        />
+      </PermissionGate>
+      <PermissionGate :collection="COLLECTIONS.tasks" action="create">
+        <UButton
+          to="/tasks?new=1"
+          size="sm"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-list-checks"
+          label="Task"
+        />
+      </PermissionGate>
+    </div>
 
     <div class="mb-3 flex justify-end">
       <UButton

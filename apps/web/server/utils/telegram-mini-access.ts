@@ -184,6 +184,11 @@ export interface TelegramMiniAccess {
   /** Bible Study Centre / conference centre details visibility. */
   canViewBscs: boolean
   canViewConferenceCentres: boolean
+  /** Leave management and escalation in Telegram. */
+  canViewLeave: boolean
+  canApproveLeave: boolean
+  /** Pastor leader who can manage the church management team. */
+  canManageManagementTeam: boolean
 }
 
 interface BranchRow {
@@ -810,6 +815,17 @@ export async function resolveTelegramMiniAccess(
     can(scope, 'bible_study_centres', 'read') || positionalPastorFallback
   const canViewConferenceCentres =
     can(scope, 'conference_centres', 'read') || positionalPastorFallback
+  const staffLikeAccount = roles.some(
+    (entry) => String(entry) !== 'none' && String(entry) !== 'member',
+  )
+  const canViewLeave =
+    isPastorLeader || staffLikeAccount || can(scope, 'leave_requests', 'read')
+  const canApproveLeave =
+    isPastorLeader ||
+    staffLikeAccount ||
+    can(scope, 'leave_requests', 'update') ||
+    can(scope, 'leave_requests', 'create')
+  const canManageManagementTeam = isPastorLeader && Boolean(profileUnit)
   const canViewCoverage = leaderYouth || can(scope, 'youth_officers', 'read')
   const canManageNewcomers = leaderUsher || can(scope, 'visitors', 'read')
   const canCreateNewcomer = leaderUsher || can(scope, 'visitors', 'create')
@@ -902,6 +918,9 @@ export async function resolveTelegramMiniAccess(
     canEnrolSundaySchool,
     canViewBscs,
     canViewConferenceCentres,
+    canViewLeave,
+    canApproveLeave,
+    canManageManagementTeam,
   }
 }
 

@@ -70,6 +70,9 @@ function exportFuneralsCsv(): void {
 const pending = ref(false)
 const error = ref('')
 const showNew = ref(false)
+onMounted(() => {
+  if (route.query.new !== undefined) showNew.value = true
+})
 const listBranch = ref('')
 const listStage = ref('')
 const listSort = ref('-created_at')

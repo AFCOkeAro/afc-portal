@@ -102,6 +102,10 @@ interface MiniPermissions {
   canEnrolSundaySchool?: boolean
   canViewBscs?: boolean
   canViewConferenceCentres?: boolean
+  canViewLeave?: boolean
+  canApproveLeave?: boolean
+  canManageManagementTeam?: boolean
+  isPastorLeader?: boolean
   profileUnit?: MiniProfileUnit | null
   profileUnits?: MiniProfileUnit[]
   roles: string[]
@@ -276,6 +280,7 @@ type MiniTab =
   | 'avs_weekly'
   | 'feedback'
   | 'coverage'
+  | 'leave'
   | 'newcomers'
   | 'scanner'
   | 'attendee_updates'
@@ -316,6 +321,7 @@ const TILE_LABELS: Record<MiniTab, string> = {
   avs_weekly: 'AVS Weekly Report',
   feedback: 'Feedback',
   coverage: 'Coverage',
+  leave: 'Leave',
   newcomers: 'Newcomers',
   scanner: 'Badge scanner',
   attendee_updates: 'Live updates',
@@ -1096,6 +1102,8 @@ interface MiniFullService {
   service_key: string
   label: string
   held: boolean
+  central_class?: boolean
+  combined_class?: boolean
   rows: MiniAttendanceRow[]
 }
 const FULL_SUNDAY_SERVICES: Array<{ key: string; label: string }> = [
@@ -1120,7 +1128,9 @@ function resetFullAttendanceServices(): void {
     service_key: def.key,
     label: def.label,
     held: true,
-    rows: defaultAttendanceRows(def.key),
+    central_class: false,
+    combined_class: false,
+    rows: defaultAttendanceRows(def.key, { central_class: false, combined_class: false }),
   }))
 }
 function fullServiceTotal(service: MiniFullService): number {
@@ -1223,9 +1233,20 @@ function applyBranchPrayerTimes(times: unknown): void {
     )
   }
 }
-function defaultAttendanceRows(serviceKey: string): MiniAttendanceRow[] {
+function defaultAttendanceRows(
+  serviceKey: string,
+  opts?: { central_class?: boolean; combined_class?: boolean },
+): MiniAttendanceRow[] {
+  const centralClass =
+    opts?.central_class !== undefined
+      ? opts.central_class === true
+      : attendanceForm.central_class === true
+  const combinedClass =
+    opts?.combined_class !== undefined
+      ? opts.combined_class === true
+      : attendanceForm.combined_class === true
   if (serviceKey === 'sunday_school') {
-    if (attendanceForm.central_class) {
+    if (centralClass) {
       return [
         { category: 'adults', label: 'Adults', male: 0, female: 0 },
         { category: 'children', label: 'Children', male: 0, female: 0 },
@@ -1244,7 +1265,7 @@ function defaultAttendanceRows(serviceKey: string): MiniAttendanceRow[] {
     ]
   }
   if (serviceKey === 'elementary') {
-    if (attendanceForm.combined_class) {
+    if (combinedClass) {
       return [{ category: 'children', label: 'Combined class', male: 0, female: 0 }]
     }
     const elementaryClasses = attendanceClasses.value.filter(
@@ -1288,6 +1309,283 @@ function defaultAttendanceRows(serviceKey: string): MiniAttendanceRow[] {
 function resetAttendanceRows(serviceKey = attendanceForm.service_key): void {
   attendanceRows.value = defaultAttendanceRows(serviceKey)
 }
+function resetFullServiceRows(svc: MiniFullService): void {
+  svc.rows = defaultAttendanceRows(svc.service_key, {
+    central_class: svc.central_class === true,
+    combined_class: svc.combined_class === true,
+  })
+}
+interface MiniExistingAttendance {
+  exists: boolean
+  held?: boolean
+  not_held?: boolean
+  sheet_id?: string
+  session_id?: string
+  service_key?: string
+  service_date?: string
+  special_program?: string | null
+  special_title?: string | null
+  centre_id?: string | null
+  rows?: MiniAttendanceRow[]
+  blessings?: {
+    salvation?: number
+    sanctification?: number
+    baptism_holy_ghost?: number
+    healing?: number
+    reanointing?: number
+    other_count?: number
+  }
+  newcomer_total?: number
+  newcomer_entries?: Array<{
+    visitor_first_name?: string
+    visitor_last_name?: string
+    phone?: string
+    email?: string
+    age_group?: string
+    address?: string
+    notes?: string
+  }>
+  child_dedications?: unknown
+  central_class?: boolean
+  combined_class?: boolean
+  extended_sunday_school?: boolean
+}
+
+const attendanceExistingNotice = ref('')
+const attendanceLoadingExisting = ref(false)
+let attendanceExistingSeq = 0
+let attendanceExistingTimer: ReturnType<typeof setTimeout> | null = null
+
+function normalizeExistingRows(rows: MiniAttendanceRow[]): MiniAttendanceRow[] {
+  return rows.map((row) => ({
+    category: String(row.category),
+    label: String(row.label),
+    male: Number(row.male ?? 0),
+    female: Number(row.female ?? 0),
+  }))
+}
+
+function mapExistingChildDedications(raw: unknown): MiniChildDedication[] {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .map((item) => {
+      const entry = item as Record<string, unknown>
+      const childrenRaw = Array.isArray(entry.children) ? entry.children : []
+      const children = childrenRaw.length
+        ? childrenRaw.map((child) => {
+            const row = child as Record<string, unknown>
+            return {
+              name: String(row.name ?? ''),
+              gender: (row.gender === 'female' ? 'female' : 'male') as 'male' | 'female',
+            }
+          })
+        : [{ name: '', gender: 'male' as const }]
+      return {
+        date_of_birth: String(entry.date_of_birth ?? ''),
+        father_not_member: entry.father_is_member === false,
+        father_person: String(entry.father_person ?? ''),
+        father_name: String(entry.father_name ?? ''),
+        mother_not_member: entry.mother_is_member === false,
+        mother_person: String(entry.mother_person ?? ''),
+        mother_name: String(entry.mother_name ?? ''),
+        children,
+      }
+    })
+    .filter(
+      (entry) =>
+        entry.date_of_birth !== '' ||
+        entry.children.some((child: { name: string }) => child.name.trim() !== ''),
+    )
+}
+
+function applyExistingBlessings(
+  blessings: MiniExistingAttendance['blessings'] | undefined,
+): void {
+  attendanceForm.salvation = Number(blessings?.salvation ?? 0)
+  attendanceForm.sanctification = Number(blessings?.sanctification ?? 0)
+  attendanceForm.baptism_holy_ghost = Number(blessings?.baptism_holy_ghost ?? 0)
+  attendanceForm.healing = Number(blessings?.healing ?? 0)
+  attendanceForm.reanointing = Number(blessings?.reanointing ?? 0)
+  attendanceForm.other_count = Number(blessings?.other_count ?? 0)
+}
+
+function clearAttendanceExtras(serviceKey: string): void {
+  applyExistingBlessings(undefined)
+  attendanceNewcomers.value = []
+  attendanceChildDedications.value = []
+  attendanceForm.newcomers = 0
+  if (serviceKey === 'devotional_adults') {
+    attendanceForm.extended_sunday_school = false
+  }
+  if (serviceKey === 'full_sunday') {
+    attendanceForm.extended_sunday_school = false
+  }
+}
+
+async function fetchExistingAttendance(
+  query: Record<string, string>,
+): Promise<MiniExistingAttendance> {
+  const fetcher = $fetch as unknown as (
+    url: string,
+    options: { headers: Record<string, string>; query: Record<string, string> },
+  ) => Promise<{ data: MiniExistingAttendance }>
+  const res = await fetcher('/api/telegram/mini/attendance/existing', {
+    headers: miniHeaders.value,
+    query,
+  })
+  return res.data
+}
+
+function scheduleAttendanceExistingLoad(delay = 120): void {
+  if (typeof attendanceExistingTimer !== 'undefined' && attendanceExistingTimer) {
+    clearTimeout(attendanceExistingTimer)
+  }
+  attendanceExistingTimer = setTimeout(() => {
+    attendanceExistingTimer = null
+    void loadExistingAttendance()
+  }, delay)
+}
+
+async function loadExistingAttendance(): Promise<void> {
+  if (!attendanceForm.branch || !attendanceForm.service_date) return
+  const seq = ++attendanceExistingSeq
+  attendanceLoadingExisting.value = true
+  try {
+    if (attendanceForm.service_key === 'full_sunday') {
+      const results = await Promise.all(
+        fullAttendanceServices.value.map(async (svc) => {
+          const date =
+            svc.service_key === 'bible_study'
+              ? previousWednesdayIso(attendanceForm.service_date)
+              : attendanceForm.service_date
+          const existing = await fetchExistingAttendance({
+            branch: attendanceForm.branch,
+            service_date: date,
+            service_key: svc.service_key,
+            ...(svc.service_key === 'bible_study' && attendanceForm.centre_id
+              ? { centre_id: attendanceForm.centre_id }
+              : {}),
+          })
+          return { svc, existing }
+        }),
+      )
+      if (seq !== attendanceExistingSeq) return
+      let any = false
+      let devotional: MiniExistingAttendance | null = null
+      for (const { svc, existing } of results) {
+        if (existing.exists) {
+          any = true
+          svc.held = existing.held !== false
+          svc.central_class = existing.central_class === true
+          svc.combined_class = existing.combined_class === true
+          svc.rows =
+            existing.rows && existing.rows.length > 0
+              ? normalizeExistingRows(existing.rows)
+              : defaultAttendanceRows(svc.service_key, {
+                  central_class: svc.central_class,
+                  combined_class: svc.combined_class,
+                })
+          if (svc.service_key === 'devotional_adults') devotional = existing
+        } else {
+          svc.held = true
+          svc.central_class = false
+          svc.combined_class = false
+          resetFullServiceRows(svc)
+        }
+      }
+      if (any && devotional) {
+        applyExistingBlessings(devotional.blessings)
+        attendanceNewcomers.value = (devotional.newcomer_entries ?? []).map((entry) => ({
+          visitor_first_name: entry.visitor_first_name ?? '',
+          visitor_last_name: entry.visitor_last_name ?? '',
+          phone: entry.phone ?? '',
+          email: entry.email ?? '',
+          age_group: entry.age_group ?? 'unknown',
+          address: entry.address ?? '',
+          notes: entry.notes ?? '',
+        }))
+        attendanceChildDedications.value = mapExistingChildDedications(
+          devotional.child_dedications,
+        )
+        attendanceForm.extended_sunday_school = devotional.extended_sunday_school === true
+      } else if (!any) {
+        clearAttendanceExtras('full_sunday')
+      }
+      attendanceExistingNotice.value = any
+        ? `Loaded existing full Sunday attendance for ${formatFriendlyDate(attendanceForm.service_date)} — saving updates it.`
+        : ''
+      return
+    }
+    const serviceKey = attendanceForm.service_key
+    const existing = await fetchExistingAttendance({
+      branch: attendanceForm.branch,
+      service_date: attendanceForm.service_date,
+      service_key: serviceKey,
+      ...(serviceKey === 'bible_study' && attendanceForm.centre_id
+        ? { centre_id: attendanceForm.centre_id }
+        : {}),
+      ...(serviceKey === 'special' && attendanceForm.special_program
+        ? { special_program: attendanceForm.special_program }
+        : {}),
+    })
+    if (seq !== attendanceExistingSeq) return
+    if (!existing.exists) {
+      resetAttendanceRows(serviceKey)
+      attendanceForm.central_class = false
+      attendanceForm.combined_class = false
+      clearAttendanceExtras(serviceKey)
+      attendanceExistingNotice.value = ''
+      return
+    }
+    if (serviceKey === 'special') {
+      if (existing.special_program) {
+        attendanceForm.special_program = String(existing.special_program)
+      }
+      if (existing.special_title) {
+        attendanceForm.special_title = String(existing.special_title)
+      }
+    }
+    if (serviceKey === 'bible_study') {
+      attendanceForm.centre_id = existing.centre_id ? String(existing.centre_id) : ''
+      setAttendanceCentre(attendanceForm.centre_id, false)
+    }
+    if (serviceKey === 'sunday_school') {
+      attendanceForm.central_class = existing.central_class === true
+    }
+    if (serviceKey === 'elementary') {
+      attendanceForm.combined_class = existing.combined_class === true
+    }
+    if (serviceKey === 'devotional_adults') {
+      attendanceForm.extended_sunday_school = existing.extended_sunday_school === true
+    }
+    await nextTick()
+    attendanceRows.value =
+      existing.rows && existing.rows.length > 0
+        ? normalizeExistingRows(existing.rows)
+        : defaultAttendanceRows(serviceKey)
+    applyExistingBlessings(existing.blessings)
+    attendanceNewcomers.value = (existing.newcomer_entries ?? []).map((entry) => ({
+      visitor_first_name: entry.visitor_first_name ?? '',
+      visitor_last_name: entry.visitor_last_name ?? '',
+      phone: entry.phone ?? '',
+      email: entry.email ?? '',
+      age_group: entry.age_group ?? 'unknown',
+      address: entry.address ?? '',
+      notes: entry.notes ?? '',
+    }))
+    attendanceChildDedications.value = mapExistingChildDedications(
+      existing.child_dedications,
+    )
+    attendanceExistingNotice.value = existing.not_held
+      ? `${formatFriendlyDate(attendanceForm.service_date)} was marked not held — saving will re-open the record.`
+      : `Loaded existing attendance for ${formatFriendlyDate(attendanceForm.service_date)} — saving updates it.`
+  } catch {
+    if (seq === attendanceExistingSeq) attendanceExistingNotice.value = ''
+  } finally {
+    if (seq === attendanceExistingSeq) attendanceLoadingExisting.value = false
+  }
+}
+
 async function loadAttendanceClasses(): Promise<void> {
   const branch = attendanceForm.branch || branches.value[0]?.id || ''
   if (!branch) return
@@ -1334,9 +1632,10 @@ async function loadAttendanceClasses(): Promise<void> {
     resetFullAttendanceServices()
   }
 }
-function setAttendanceCentre(centreId: string): void {
+function setAttendanceCentre(centreId: string, reload = true): void {
   const centre = attendanceBibleCentres.value.find((c) => c.id === centreId)
   attendanceForm.centre_label = centre?.name ?? 'Church'
+  if (reload) scheduleAttendanceExistingLoad()
 }
 function attendanceRowTotal(row: MiniAttendanceRow): number {
   return Number(row.male || 0) + Number(row.female || 0)
@@ -1371,7 +1670,7 @@ const attendanceShapeHint = computed(() => {
     return 'Bible Study: Adults and Children male/female, with the Bible Study location.'
   }
   if (attendanceForm.service_key === 'special') {
-    return 'Special programme: give the programme a name/title, then Adults and Children male/female.'
+    return 'Special programme: give the programme a name/title, record attendance, blessings and newcomers below.'
   }
   return 'Adult and Children — each male/female.'
 })
@@ -1413,7 +1712,7 @@ watch(
     attendanceForm.centre_id = ''
     attendanceForm.centre_label = ''
     resetAttendanceRows(key)
-    void loadAttendanceClasses()
+    void loadAttendanceClasses().then(() => scheduleAttendanceExistingLoad())
     if (key === 'devotional_adults') return
     attendanceForm.newcomers = 0
     attendanceForm.extended_sunday_school = false
@@ -1435,7 +1734,13 @@ watch(
     if (branch?.prayerRoomTimes) {
       applyBranchPrayerTimes(branch.prayerRoomTimes)
     }
-    void loadAttendanceClasses()
+    void loadAttendanceClasses().then(() => scheduleAttendanceExistingLoad())
+  },
+)
+watch(
+  () => attendanceForm.service_date,
+  () => {
+    scheduleAttendanceExistingLoad()
   },
 )
 watch(
@@ -1596,7 +1901,11 @@ async function refreshFromDashboard(): Promise<void> {
   submitError.value = ''
   try {
     await refreshMini()
-    if (activeTab.value === 'profile') await loadProfile()
+    if (activeTab.value === 'profile') {
+      await loadProfile()
+      await loadManagementTeam()
+    }
+    if (activeTab.value === 'leave') await loadLeave()
     if (activeTab.value === 'attendee_updates') await loadAttendeeUpdates()
     if (activeTab.value === 'attendee_resources') await loadAttendeeResources()
   } catch (cause) {
@@ -1706,8 +2015,8 @@ async function submitFullSundayAttendance(): Promise<void> {
       centre_id:
         isBibleStudy && attendanceForm.centre_id ? attendanceForm.centre_id : null,
       centre_label: isBibleStudy ? (prayerCentre?.name ?? 'Church') : null,
-      central_class: false,
-      combined_class: false,
+      central_class: svc.service_key === 'sunday_school' && svc.central_class === true,
+      combined_class: svc.service_key === 'elementary' && svc.combined_class === true,
       extended_sunday_school:
         svc.service_key === 'devotional_adults' &&
         attendanceForm.extended_sunday_school === true,
@@ -2915,6 +3224,291 @@ async function loadProfile(): Promise<void> {
     profileLoading.value = false
   }
 }
+/* ---- Church management team (Pastor profile) ---- */
+interface MiniManagementModule {
+  key: string
+  label: string
+  description: string
+  icon: string
+}
+interface MiniManagementMember {
+  id: string
+  person: string
+  person_name: string
+  title: string
+  modules: string[]
+  module_labels: string[]
+}
+interface MiniManagementTeamPayload {
+  scope: { kind: string; id: string; name: string; label: string }
+  can_manage: boolean
+  modules: MiniManagementModule[]
+  members: MiniManagementMember[]
+  candidates: Array<{
+    id: string
+    name: string
+    branch: string | null
+    branch_name: string
+  }>
+}
+const managementTeam = ref<MiniManagementTeamPayload | null>(null)
+const managementTeamLoading = ref(false)
+const managementTeamError = ref('')
+const managementSaving = ref(false)
+const managementMessage = ref('')
+const managementForm = reactive({
+  person: '',
+  title: 'Management team',
+  modules: [] as string[],
+})
+async function loadManagementTeam(): Promise<void> {
+  if (!data.value?.permissions.canManageManagementTeam) return
+  managementTeamLoading.value = true
+  managementTeamError.value = ''
+  try {
+    const payload = await fetchMini<MiniManagementTeamPayload>(
+      '/api/telegram/mini/management-team',
+    )
+    managementTeam.value = payload
+    if (
+      !managementForm.person ||
+      !payload.candidates.some((entry) => entry.id === managementForm.person)
+    ) {
+      managementForm.person = payload.candidates[0]?.id ?? ''
+    }
+  } catch (cause) {
+    managementTeamError.value = submitErrorText(cause)
+  } finally {
+    managementTeamLoading.value = false
+  }
+}
+function toggleManagementModule(moduleKey: string): void {
+  const current = managementForm.modules
+  managementForm.modules = current.includes(moduleKey)
+    ? current.filter((entry) => entry !== moduleKey)
+    : [...current, moduleKey]
+  managementMessage.value = ''
+}
+function editManagementMember(member: MiniManagementMember): void {
+  managementForm.person = member.person
+  managementForm.title = member.title || 'Management team'
+  managementForm.modules = [...member.modules]
+  managementMessage.value = ''
+}
+async function saveManagementMember(): Promise<void> {
+  if (!managementForm.person) {
+    managementTeamError.value = 'Choose a person to add to the management team.'
+    return
+  }
+  managementSaving.value = true
+  managementTeamError.value = ''
+  managementMessage.value = ''
+  try {
+    const result = await postMiniData<{
+      member: MiniManagementMember
+      members: MiniManagementMember[]
+    }>('/api/telegram/mini/management-team', {
+      person: managementForm.person,
+      title: managementForm.title.trim() || 'Management team',
+      modules: managementForm.modules,
+    })
+    if (managementTeam.value) {
+      managementTeam.value = { ...managementTeam.value, members: result.members }
+    }
+    const name = result.member?.person_name ?? 'Member'
+    managementMessage.value = `${name} saved — module access updated.`
+    managementForm.modules = []
+    managementForm.title = 'Management team'
+  } catch (cause) {
+    managementTeamError.value = submitErrorText(cause)
+  } finally {
+    managementSaving.value = false
+  }
+}
+async function removeManagementMember(member: MiniManagementMember): Promise<void> {
+  if (
+    typeof window !== 'undefined' &&
+    !window.confirm(`Remove ${member.person_name} from the management team?`)
+  ) {
+    return
+  }
+  managementTeamError.value = ''
+  managementMessage.value = ''
+  try {
+    const fetcher = $fetch as unknown as (
+      url: string,
+      options: { method: 'DELETE'; headers: Record<string, string> },
+    ) => Promise<{ data: { members: MiniManagementMember[] } }>
+    const res = await fetcher(`/api/telegram/mini/management-team/${member.id}`, {
+      method: 'DELETE',
+      headers: miniHeaders.value,
+    })
+    if (managementTeam.value) {
+      managementTeam.value = {
+        ...managementTeam.value,
+        members: res.data?.members ?? [],
+      }
+    }
+    managementMessage.value = `${member.person_name} removed from the management team.`
+  } catch (cause) {
+    managementTeamError.value = submitErrorText(cause)
+  }
+}
+
+/* ---- Pastors' leave management ---- */
+interface MiniLeaveRow {
+  id: string
+  requester_name: string
+  leave_type: string
+  start_date: string
+  end_date: string
+  reason: string | null
+  status: string
+  stage_label: string
+  approval_stage: 'zonal' | 'area' | null
+  can_decide: boolean
+  is_own_pastor: boolean
+  branch_name?: string | null
+  zone_name?: string | null
+  area_name?: string | null
+  created_at?: string | null
+}
+interface MiniLeavePayload {
+  requests: MiniLeaveRow[]
+  pastors: Array<{
+    id: string
+    name: string
+    branch: string | null
+    branch_name: string | null
+  }>
+  can_create: boolean
+  my_person_id: string | null
+  my_user_id: string | null
+  my_role_label: string
+}
+const leaveData = ref<MiniLeavePayload | null>(null)
+const leaveLoading = ref(false)
+const leaveError = ref('')
+const leaveSaving = ref(false)
+const leaveMessage = ref('')
+const leaveDecidingId = ref('')
+const leaveSubTab = ref<'approvals' | 'requests' | 'file'>('approvals')
+const leaveForm = reactive({
+  requester_person: '',
+  start_date: '',
+  end_date: '',
+  leave_type: 'annual',
+  reason: '',
+})
+const leaveApprovals = computed(() =>
+  (leaveData.value?.requests ?? []).filter(
+    (row) =>
+      row.can_decide && (row.status === 'pending' || row.status === 'pending_area'),
+  ),
+)
+const leaveRequests = computed(() => leaveData.value?.requests ?? [])
+const leaveTypeOptions = [
+  { label: 'Annual', value: 'annual' },
+  { label: 'Sick', value: 'sick' },
+  { label: 'Compassionate', value: 'compassionate' },
+  { label: 'Study', value: 'study' },
+  { label: 'Unpaid', value: 'unpaid' },
+  { label: 'Other', value: 'other' },
+]
+async function loadLeave(): Promise<void> {
+  if (!data.value?.permissions.canViewLeave) return
+  leaveLoading.value = true
+  leaveError.value = ''
+  try {
+    const payload = await fetchMini<MiniLeavePayload>('/api/telegram/mini/leave')
+    leaveData.value = payload
+    if (
+      !leaveForm.requester_person ||
+      !payload.pastors.some((entry) => entry.id === leaveForm.requester_person)
+    ) {
+      const self = payload.pastors.find((entry) => entry.id === payload.my_person_id)
+      leaveForm.requester_person = self?.id ?? payload.pastors[0]?.id ?? ''
+    }
+    if (
+      leaveSubTab.value === 'approvals' &&
+      payload.requests.every(
+        (row) =>
+          !(
+            row.can_decide &&
+            (row.status === 'pending' || row.status === 'pending_area')
+          ),
+      )
+    ) {
+      leaveSubTab.value = 'requests'
+    }
+  } catch (cause) {
+    leaveError.value = submitErrorText(cause)
+  } finally {
+    leaveLoading.value = false
+  }
+}
+async function submitLeaveRequest(): Promise<void> {
+  leaveError.value = ''
+  leaveMessage.value = ''
+  if (!leaveForm.requester_person) {
+    leaveError.value = 'Choose the Pastor this leave is for.'
+    return
+  }
+  if (!leaveForm.start_date || !leaveForm.end_date) {
+    leaveError.value = 'Choose the start and end dates.'
+    return
+  }
+  if (!leaveForm.reason.trim()) {
+    leaveError.value = 'Enter a reason for the leave.'
+    return
+  }
+  leaveSaving.value = true
+  try {
+    await postMiniData<unknown>('/api/telegram/mini/leave', {
+      requester_person: leaveForm.requester_person,
+      start_date: leaveForm.start_date,
+      end_date: leaveForm.end_date,
+      leave_type: leaveForm.leave_type,
+      reason: leaveForm.reason.trim(),
+    })
+    leaveForm.start_date = ''
+    leaveForm.end_date = ''
+    leaveForm.reason = ''
+    leaveMessage.value =
+      'Leave request submitted — it now goes to the zonal pastor, then the area.'
+    leaveSubTab.value = 'requests'
+    await loadLeave()
+  } catch (cause) {
+    leaveError.value = submitErrorText(cause)
+  } finally {
+    leaveSaving.value = false
+  }
+}
+async function decideTelegramLeave(
+  row: MiniLeaveRow,
+  decision: 'approved' | 'rejected',
+): Promise<void> {
+  leaveError.value = ''
+  leaveMessage.value = ''
+  leaveDecidingId.value = row.id
+  try {
+    await postMiniData<unknown>(`/api/telegram/mini/leave/${row.id}/decision`, {
+      decision,
+    })
+    leaveMessage.value =
+      decision === 'approved'
+        ? row.status === 'pending'
+          ? 'Approved — moved to area approval for final sign-off.'
+          : 'Approved — final approval recorded.'
+        : 'Rejected — the requester has been notified.'
+    await loadLeave()
+  } catch (cause) {
+    leaveError.value = submitErrorText(cause)
+  } finally {
+    leaveDecidingId.value = ''
+  }
+}
+
 function fmtNumber(value: number | null | undefined): string {
   if (value === null || value === undefined) return '—'
   return Number(value).toLocaleString('en-NG')
@@ -3649,7 +4243,12 @@ watch(activeTab, (tab: MiniTab) => {
   if (tab !== 'attendee_scan') stopAttendeeCamera()
   if (tab !== 'attendee_updates') stopAttendeeUpdatesPolling()
   if (!miniHeaders.value['x-telegram-init-data']) return
-  if (tab === 'profile') void loadProfile()
+  if (tab === 'profile') {
+    void loadProfile()
+    void loadManagementTeam()
+  }
+  if (tab === 'leave') void loadLeave()
+  if (tab === 'attendance') scheduleAttendanceExistingLoad()
   if (tab === 'sunday_school') void loadSundaySchool()
   if (tab === 'coverage') void loadCoverage()
   if (tab === 'newcomers') void loadNewcomers()
@@ -4099,6 +4698,15 @@ onMounted(async () => {
                 Signed in as {{ data.permissions.roleLabel }}. The branch pastor and zonal
                 leaders receive a copy after submission.
               </p>
+              <p v-if="attendanceLoadingExisting" class="text-xs text-gray-500">
+                Checking existing attendance…
+              </p>
+              <p
+                v-else-if="attendanceExistingNotice"
+                class="rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200"
+              >
+                {{ attendanceExistingNotice }}
+              </p>
               <div class="grid gap-3 sm:grid-cols-2">
                 <label class="text-xs text-gray-500">
                   Branch
@@ -4158,6 +4766,7 @@ onMounted(async () => {
                     :class="inputClass"
                     class="mt-1"
                     aria-label="Special programme type"
+                    @change="scheduleAttendanceExistingLoad()"
                   >
                     <option
                       v-for="option in attendanceSpecialProgramOptions"
@@ -4309,6 +4918,17 @@ onMounted(async () => {
                   {{ formatFriendlyDate(attendanceForm.service_date) }}. All services,
                   Bible Study, blessings, newcomers and child dedications save together.
                 </p>
+                <label
+                  class="flex min-h-11 items-center gap-2 rounded-lg bg-gray-50 px-2 text-xs dark:bg-gray-950"
+                >
+                  <input
+                    v-model="attendanceForm.extended_sunday_school"
+                    type="checkbox"
+                    class="size-5"
+                  />
+                  Extended Sunday School (Sunday School continued into Adults Devotional
+                  Service)
+                </label>
                 <div
                   v-for="svc in fullAttendanceServices"
                   :key="svc.service_key"
@@ -4321,6 +4941,30 @@ onMounted(async () => {
                       Held
                     </label>
                   </div>
+                  <label
+                    v-if="svc.service_key === 'sunday_school'"
+                    class="mt-2 flex min-h-9 items-center gap-2 text-xs text-gray-600 dark:text-gray-300"
+                  >
+                    <input
+                      v-model="svc.central_class"
+                      type="checkbox"
+                      class="size-4"
+                      @change="resetFullServiceRows(svc)"
+                    />
+                    Central / combined class (Adults and Children male/female)
+                  </label>
+                  <label
+                    v-if="svc.service_key === 'elementary'"
+                    class="mt-2 flex min-h-9 items-center gap-2 text-xs text-gray-600 dark:text-gray-300"
+                  >
+                    <input
+                      v-model="svc.combined_class"
+                      type="checkbox"
+                      class="size-4"
+                      @change="resetFullServiceRows(svc)"
+                    />
+                    Combined class (one Combined Elementary class row)
+                  </label>
                   <p
                     v-if="svc.service_key === 'bible_study'"
                     class="mt-1 text-[11px] text-gray-500"
@@ -4410,6 +5054,7 @@ onMounted(async () => {
                 v-if="
                   attendanceForm.service_key === 'devotional_adults' ||
                   attendanceForm.service_key === 'devotional_children' ||
+                  attendanceForm.service_key === 'special' ||
                   attendanceForm.service_key === 'elementary' ||
                   attendanceForm.service_key === 'full_sunday'
                 "
@@ -4510,6 +5155,7 @@ onMounted(async () => {
                 v-if="
                   attendanceForm.service_key !== 'devotional_adults' &&
                   attendanceForm.service_key !== 'devotional_children' &&
+                  attendanceForm.service_key !== 'special' &&
                   attendanceForm.service_key !== 'elementary' &&
                   attendanceForm.service_key !== 'full_sunday'
                 "
@@ -4709,6 +5355,7 @@ onMounted(async () => {
               <div
                 v-if="
                   attendanceForm.service_key === 'devotional_adults' ||
+                  attendanceForm.service_key === 'special' ||
                   attendanceForm.service_key === 'full_sunday'
                 "
               >
@@ -6285,6 +6932,183 @@ onMounted(async () => {
                 </p>
               </div>
 
+              <div
+                v-if="data.permissions.canManageManagementTeam"
+                class="rounded-xl bg-white p-4 dark:bg-gray-900"
+              >
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 class="text-sm font-semibold">
+                      Church profile — Management team
+                    </h2>
+                    <p class="text-xs text-gray-500">
+                      Add members to your church management team and choose which modules
+                      they can open (Finance, Reports, Attendance and more).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    class="min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
+                    @click="loadManagementTeam()"
+                  >
+                    Refresh
+                  </button>
+                </div>
+                <p v-if="managementTeamLoading" class="mt-3 text-sm text-gray-500">
+                  Loading management team…
+                </p>
+                <p
+                  v-if="managementTeamError"
+                  class="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/40 dark:text-red-200"
+                >
+                  {{ managementTeamError }}
+                </p>
+                <p
+                  v-if="managementMessage"
+                  class="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200"
+                >
+                  {{ managementMessage }}
+                </p>
+                <template v-if="managementTeam">
+                  <p class="mt-3 text-xs text-gray-500">
+                    {{ managementTeam.scope.label }} ·
+                    {{ managementTeam.members.length }} member{{
+                      managementTeam.members.length === 1 ? '' : 's'
+                    }}
+                  </p>
+                  <p
+                    v-if="managementTeam.members.length === 0"
+                    class="mt-2 text-sm text-gray-500"
+                  >
+                    No management team members added yet.
+                  </p>
+                  <ul v-else class="mt-2 space-y-2">
+                    <li
+                      v-for="member in managementTeam.members"
+                      :key="member.id"
+                      class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+                    >
+                      <div class="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <p class="text-sm font-semibold">{{ member.person_name }}</p>
+                          <p class="text-xs text-gray-500">{{ member.title }}</p>
+                        </div>
+                        <div class="flex flex-wrap gap-1">
+                          <button
+                            type="button"
+                            class="min-h-9 rounded-md border border-gray-300 px-2.5 text-xs font-medium dark:border-gray-700"
+                            @click="editManagementMember(member)"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            class="min-h-9 rounded-md border border-red-300 px-2.5 text-xs font-medium text-red-700 dark:border-red-800 dark:text-red-300"
+                            @click="removeManagementMember(member)"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </div>
+                      <div class="mt-2 flex flex-wrap gap-1">
+                        <span
+                          v-if="member.module_labels.length === 0"
+                          class="text-xs text-gray-500"
+                        >
+                          No modules selected
+                        </span>
+                        <span
+                          v-for="label in member.module_labels"
+                          :key="label"
+                          class="rounded-full bg-primary-50 px-2 py-0.5 text-[11px] font-medium text-primary-700 dark:bg-primary-950 dark:text-primary-200"
+                        >
+                          {{ label }}
+                        </span>
+                      </div>
+                    </li>
+                  </ul>
+
+                  <div
+                    class="mt-4 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+                  >
+                    <p
+                      class="text-xs font-semibold uppercase tracking-wide text-gray-500"
+                    >
+                      Add / update management team member
+                    </p>
+                    <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                      <label class="text-xs text-gray-500 sm:col-span-2">
+                        Person
+                        <select
+                          v-model="managementForm.person"
+                          :class="inputClass"
+                          class="mt-1"
+                          aria-label="Management team person"
+                        >
+                          <option value="">Choose person…</option>
+                          <option
+                            v-for="candidate in managementTeam.candidates"
+                            :key="candidate.id"
+                            :value="candidate.id"
+                          >
+                            {{ candidate.name
+                            }}{{
+                              candidate.branch_name ? ` · ${candidate.branch_name}` : ''
+                            }}
+                          </option>
+                        </select>
+                      </label>
+                      <label class="text-xs text-gray-500 sm:col-span-2">
+                        Role / title (optional)
+                        <input
+                          v-model="managementForm.title"
+                          :class="inputClass"
+                          class="mt-1"
+                          placeholder="e.g. Secretary, Treasurer, Management team"
+                        />
+                      </label>
+                    </div>
+                    <p
+                      class="mt-3 text-xs font-semibold text-gray-600 dark:text-gray-300"
+                    >
+                      Modules this member can open
+                    </p>
+                    <div class="mt-2 grid gap-2 sm:grid-cols-2">
+                      <label
+                        v-for="module in managementTeam.modules"
+                        :key="module.key"
+                        class="flex min-h-11 items-start gap-2 rounded-lg bg-gray-50 p-2 text-xs dark:bg-gray-950"
+                      >
+                        <input
+                          type="checkbox"
+                          class="mt-0.5 size-4"
+                          :checked="managementForm.modules.includes(module.key)"
+                          @change="toggleManagementModule(module.key)"
+                        />
+                        <span>
+                          <span class="block font-medium">{{ module.label }}</span>
+                          <span class="block text-[11px] text-gray-500">
+                            {{ module.description }}
+                          </span>
+                        </span>
+                      </label>
+                    </div>
+                    <button
+                      type="button"
+                      class="mt-3 min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+                      :disabled="managementSaving || !managementForm.person"
+                      @click="saveManagementMember()"
+                    >
+                      {{
+                        managementSaving
+                          ? 'Saving…'
+                          : 'Save management team member & access'
+                      }}
+                    </button>
+                  </div>
+                </template>
+              </div>
+
               <template v-if="profileData">
                 <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
                   <p
@@ -7274,6 +8098,268 @@ onMounted(async () => {
                   </table>
                 </div>
               </template>
+            </div>
+          </template>
+
+          <template v-else-if="activeTab === 'leave'">
+            <div class="space-y-4">
+              <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 class="text-sm font-semibold">Leave management</h2>
+                    <p class="text-xs text-gray-500">
+                      Pastor leave requests escalate to the zonal pastor first, then to
+                      the area for final approval.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    class="min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
+                    @click="loadLeave()"
+                  >
+                    Refresh
+                  </button>
+                </div>
+                <div class="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    class="min-h-10 rounded-lg px-3 text-xs font-semibold"
+                    :class="
+                      leaveSubTab === 'approvals'
+                        ? 'bg-primary-600 text-white'
+                        : 'border border-gray-300 dark:border-gray-700'
+                    "
+                    @click="leaveSubTab = 'approvals'"
+                  >
+                    Awaiting my approval ({{ leaveApprovals.length }})
+                  </button>
+                  <button
+                    type="button"
+                    class="min-h-10 rounded-lg px-3 text-xs font-semibold"
+                    :class="
+                      leaveSubTab === 'requests'
+                        ? 'bg-primary-600 text-white'
+                        : 'border border-gray-300 dark:border-gray-700'
+                    "
+                    @click="leaveSubTab = 'requests'"
+                  >
+                    Requests ({{ leaveRequests.length }})
+                  </button>
+                  <button
+                    v-if="leaveData?.can_create"
+                    type="button"
+                    class="min-h-10 rounded-lg px-3 text-xs font-semibold"
+                    :class="
+                      leaveSubTab === 'file'
+                        ? 'bg-primary-600 text-white'
+                        : 'border border-gray-300 dark:border-gray-700'
+                    "
+                    @click="leaveSubTab = 'file'"
+                  >
+                    File leave
+                  </button>
+                </div>
+                <p v-if="leaveLoading" class="mt-3 text-sm text-gray-500">
+                  Loading leave requests…
+                </p>
+                <p
+                  v-if="leaveError"
+                  class="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/40 dark:text-red-200"
+                >
+                  {{ leaveError }}
+                </p>
+                <p
+                  v-if="leaveMessage"
+                  class="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200"
+                >
+                  {{ leaveMessage }}
+                </p>
+              </div>
+
+              <div
+                v-if="leaveSubTab === 'approvals'"
+                class="rounded-xl bg-white p-4 dark:bg-gray-900"
+              >
+                <h3 class="text-sm font-semibold">Awaiting your decision</h3>
+                <p v-if="leaveApprovals.length === 0" class="mt-2 text-sm text-gray-500">
+                  No leave requests are waiting for your approval.
+                </p>
+                <ul v-else class="mt-3 space-y-3">
+                  <li
+                    v-for="row in leaveApprovals"
+                    :key="row.id"
+                    class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+                  >
+                    <div class="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p class="text-sm font-semibold">{{ row.requester_name }}</p>
+                        <p class="text-xs text-gray-500">
+                          {{ row.leave_type }} · {{ row.start_date }} →
+                          {{ row.end_date }}
+                        </p>
+                        <p class="mt-1 text-xs text-gray-600 dark:text-gray-300">
+                          {{ row.reason || 'No reason provided' }}
+                        </p>
+                        <p
+                          class="mt-1 text-[11px] font-medium text-amber-700 dark:text-amber-300"
+                        >
+                          {{ row.stage_label }}
+                          <span v-if="row.branch_name"> · {{ row.branch_name }}</span>
+                        </p>
+                      </div>
+                      <div class="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          class="min-h-10 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white disabled:opacity-60"
+                          :disabled="leaveDecidingId === row.id"
+                          @click="decideTelegramLeave(row, 'approved')"
+                        >
+                          {{
+                            row.approval_stage === 'zonal' ? 'Approve → area' : 'Approve'
+                          }}
+                        </button>
+                        <button
+                          type="button"
+                          class="min-h-10 rounded-lg border border-red-300 px-3 text-xs font-semibold text-red-700 disabled:opacity-60 dark:border-red-800 dark:text-red-300"
+                          :disabled="leaveDecidingId === row.id"
+                          @click="decideTelegramLeave(row, 'rejected')"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  </li>
+                </ul>
+              </div>
+
+              <div
+                v-else-if="leaveSubTab === 'requests'"
+                class="rounded-xl bg-white p-4 dark:bg-gray-900"
+              >
+                <h3 class="text-sm font-semibold">Pastor leave requests</h3>
+                <p v-if="leaveRequests.length === 0" class="mt-2 text-sm text-gray-500">
+                  No leave requests yet.
+                </p>
+                <ul v-else class="mt-3 space-y-3">
+                  <li
+                    v-for="row in leaveRequests"
+                    :key="row.id"
+                    class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+                  >
+                    <div class="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p class="text-sm font-semibold">{{ row.requester_name }}</p>
+                        <p class="text-xs text-gray-500">
+                          {{ row.leave_type }} · {{ row.start_date }} →
+                          {{ row.end_date }}
+                        </p>
+                        <p class="mt-1 text-xs text-gray-600 dark:text-gray-300">
+                          {{ row.reason || 'No reason provided' }}
+                        </p>
+                        <p class="mt-1 text-[11px] text-gray-500">
+                          {{ row.stage_label }}
+                          <span v-if="row.branch_name"> · {{ row.branch_name }}</span>
+                        </p>
+                      </div>
+                      <span
+                        class="rounded-full px-2 py-0.5 text-[11px] font-semibold"
+                        :class="
+                          row.status === 'approved'
+                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-200'
+                            : row.status === 'rejected'
+                              ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-200'
+                              : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200'
+                        "
+                      >
+                        {{ row.status.replace('_', ' ') }}
+                      </span>
+                    </div>
+                  </li>
+                </ul>
+              </div>
+
+              <div
+                v-else-if="leaveSubTab === 'file' && leaveData?.can_create"
+                class="rounded-xl bg-white p-4 dark:bg-gray-900"
+              >
+                <h3 class="text-sm font-semibold">File a Pastor leave request</h3>
+                <div class="mt-3 space-y-3">
+                  <label class="block text-xs text-gray-500">
+                    Pastor
+                    <select
+                      v-model="leaveForm.requester_person"
+                      :class="inputClass"
+                      class="mt-1"
+                      aria-label="Pastor for leave"
+                    >
+                      <option value="">Choose Pastor…</option>
+                      <option
+                        v-for="pastor in leaveData.pastors"
+                        :key="pastor.id"
+                        :value="pastor.id"
+                      >
+                        {{ pastor.name
+                        }}{{ pastor.branch_name ? ` · ${pastor.branch_name}` : '' }}
+                      </option>
+                    </select>
+                  </label>
+                  <label class="block text-xs text-gray-500">
+                    Leave type
+                    <select
+                      v-model="leaveForm.leave_type"
+                      :class="inputClass"
+                      class="mt-1"
+                      aria-label="Leave type"
+                    >
+                      <option
+                        v-for="option in leaveTypeOptions"
+                        :key="option.value"
+                        :value="option.value"
+                      >
+                        {{ option.label }}
+                      </option>
+                    </select>
+                  </label>
+                  <div class="grid gap-3 sm:grid-cols-2">
+                    <label class="block text-xs text-gray-500">
+                      Start date
+                      <input
+                        v-model="leaveForm.start_date"
+                        type="date"
+                        :class="inputClass"
+                        class="mt-1"
+                      />
+                    </label>
+                    <label class="block text-xs text-gray-500">
+                      End date
+                      <input
+                        v-model="leaveForm.end_date"
+                        type="date"
+                        :class="inputClass"
+                        class="mt-1"
+                      />
+                    </label>
+                  </div>
+                  <label class="block text-xs text-gray-500">
+                    Reason
+                    <textarea
+                      v-model="leaveForm.reason"
+                      :class="inputClass"
+                      class="mt-1"
+                      rows="3"
+                      placeholder="Reason for the leave"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+                    :disabled="leaveSaving"
+                    @click="submitLeaveRequest()"
+                  >
+                    {{ leaveSaving ? 'Submitting…' : 'Submit leave request' }}
+                  </button>
+                </div>
+              </div>
             </div>
           </template>
 

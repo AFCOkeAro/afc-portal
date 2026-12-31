@@ -32,6 +32,7 @@ export type MiniTabKey =
   | 'avs_weekly'
   | 'feedback'
   | 'coverage'
+  | 'leave'
   | 'newcomers'
   | 'scanner'
   | 'attendee_updates'
@@ -473,6 +474,14 @@ export const MINI_SECTION_DEFS: readonly MiniSectionDef[] = [
         tab: 'quarterly',
         allowed: (access) => access.canSubmitQuarterlyReport,
       },
+      {
+        key: 'leave',
+        label: 'Leave',
+        description: 'File and approve Pastor leave requests',
+        icon: 'i-lucide-calendar-range',
+        tab: 'leave',
+        allowed: (access) => access.canViewLeave,
+      },
     ],
   },
   {
@@ -533,6 +542,9 @@ const SECTION_WEB_GROUP: Partial<Record<string, NavigationGroup>> = {
   office: 'office',
   events: 'events',
   worship: 'sunday_school',
+  // AVS & Outreach are one module: merge the outreach portal group into the
+  // native AVS section instead of rendering a second "Outreach modules" group.
+  avs: 'outreach',
 }
 
 const ORGANISER_TILE_DEFS: ReadonlyArray<{

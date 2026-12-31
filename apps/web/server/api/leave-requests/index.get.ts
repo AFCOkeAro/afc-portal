@@ -6,6 +6,15 @@ import {
   stripHiddenMany,
 } from '../../utils/portal'
 import { logScopedQuery, officeBranchScope } from '../../utils/office'
+import {
+  canDecideLeaveStage,
+  leaveDecisionStage,
+  leaveLookupToken,
+  leaveStageLabel,
+  loadLeaveUnit,
+  type LeaveDecisionStage,
+  type LeaveUnit,
+} from '../../utils/leave-workflow'
 
 /**
  * GET /api/leave-requests?mine=1&status=&page=&limit=&sort= — scoped leave
@@ -31,6 +40,8 @@ const LEAVE_FIELDS = [
   'status',
   'decided_by',
   'decided_at',
+  'zonal_decided_by',
+  'zonal_decided_at',
   'branch',
   'zone',
   'created_at',
@@ -63,6 +74,12 @@ export default defineEventHandler(async (event) => {
     : { page: 1, limit: 25 as number, sort: '-created_at' }
   const status = typeof query.status === 'string' ? query.status : undefined
   const mine = query.mine === '1'
+  const statusFilter =
+    status === 'open'
+      ? { status: { _in: ['pending', 'pending_area'] } }
+      : status
+        ? { status: { _eq: status } }
+        : undefined
   logScopedQuery(scope, 'leave-requests.list', {
     status: status ?? 'all',
     mine,
@@ -76,7 +93,7 @@ export default defineEventHandler(async (event) => {
       fields: LEAVE_FIELDS,
       filter: {
         ...officeBranchScope(scope),
-        ...(status ? { status: { _eq: status } } : {}),
+        ...(statusFilter ?? {}),
         ...(mine ? { requester_user: { _eq: scope.session.user.id } } : {}),
       },
       page: paging.page,
@@ -105,16 +122,47 @@ export default defineEventHandler(async (event) => {
   }
 
   const sessionUserId = scope.session.user.id
-  const rows = stripped.map((row) => ({
-    ...row,
-    requester_name:
-      typeof row.requester_person === 'string'
-        ? (names.get(row.requester_person) ?? null)
-        : null,
-    // AFC-864 wire point: person photos do not exist yet; the UI falls
-    // back to name initials while this stays null.
-    requester_photo: null,
-    can_edit: row.status === 'pending' && row.requester_user === sessionUserId,
-  }))
+  const roles = new Set<string>(
+    [...(scope.roles ?? []), scope.role].map((entry) => String(entry)),
+  )
+  const canDelete = roles.has('super_admin')
+  const lookupToken = await leaveLookupToken(event, scope)
+  const unitCache = new Map<string, LeaveUnit>()
+  const unitFor = async (row: Record<string, unknown>): Promise<LeaveUnit> => {
+    const key = `${String(row.branch ?? '')}|${String(row.zone ?? '')}`
+    const cached = unitCache.get(key)
+    if (cached) return cached
+    const unit = await loadLeaveUnit(
+      event,
+      lookupToken,
+      typeof row.branch === 'string' ? row.branch : null,
+      typeof row.zone === 'string' ? row.zone : null,
+    )
+    unitCache.set(key, unit)
+    return unit
+  }
+  const rows = await Promise.all(
+    stripped.map(async (row) => {
+      const unit = await unitFor(row)
+      const stage: LeaveDecisionStage | null = leaveDecisionStage(row.status)
+      return {
+        ...row,
+        requester_name:
+          typeof row.requester_person === 'string'
+            ? (names.get(row.requester_person) ?? null)
+            : null,
+        // AFC-864 wire point: person photos do not exist yet; the UI falls
+        // back to name initials while this stays null.
+        requester_photo: null,
+        approval_stage: stage,
+        stage_label: leaveStageLabel(row.status),
+        can_edit:
+          (row.status === 'pending' || row.status === 'pending_area') &&
+          row.requester_user === sessionUserId,
+        can_decide: stage ? canDecideLeaveStage(scope, unit, stage) : false,
+        can_delete: canDelete,
+      }
+    }),
+  )
   return { data: rows, meta }
 })

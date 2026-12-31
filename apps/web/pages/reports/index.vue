@@ -91,6 +91,16 @@ const reportFamilies: ReportFamily[] = [
     accent: 'violet' as const,
   },
   {
+    key: 'multi-year',
+    label: '2023–2026 comparison',
+    description:
+      'Side-by-side comparison of attendance by service, special programmes, newcomers, blessings by type and Bible Study centres across 2023–2026.',
+    to: '/reports/multi-year',
+    icon: 'i-lucide-table-2',
+    requires: ['attendance_sessions', 'read'] as const,
+    accent: 'teal' as const,
+  },
+  {
     key: 'programmes',
     label: 'Programme reports',
     description:

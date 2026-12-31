@@ -281,8 +281,10 @@ export default defineEventHandler(async (event) => {
   const devotional = form.service_key === 'devotional_adults'
   const supportsNewcomers =
     devotional ||
+    form.service_key === 'special' ||
     form.service_key === 'elementary' ||
     form.service_key === 'devotional_children'
+  const blessingService = devotional || form.service_key === 'special'
   const inputRows =
     form.rows && form.rows.length > 0
       ? form.rows.map((row) => ({
@@ -341,7 +343,54 @@ export default defineEventHandler(async (event) => {
   const totalFemale = inputRows.reduce((sum, row) => sum + Number(row.female ?? 0), 0)
   try {
     if (supportsNewcomers && form.newcomer_entries && form.newcomer_entries.length > 0) {
+      const existingVisitors = await directusFetch<{
+        data: Array<{
+          visitor_first_name?: string | null
+          visitor_last_name?: string | null
+          phone?: string | null
+          email?: string | null
+        }>
+      }>(event, '/items/visitors', {
+        accessToken: token,
+        query: {
+          filter: {
+            _and: [
+              { branch: { _eq: form.branch } },
+              { visit_date: { _eq: form.service_date } },
+              { event: { _null: true } },
+            ],
+          },
+          fields: 'visitor_first_name,visitor_last_name,phone,email',
+          limit: -1,
+        },
+      }).catch(() => ({ data: [] }))
+      const seenVisitorKeys = new Set(
+        (existingVisitors.data ?? []).map((row) =>
+          [
+            String(row.visitor_first_name ?? '')
+              .trim()
+              .toLowerCase(),
+            String(row.visitor_last_name ?? '')
+              .trim()
+              .toLowerCase(),
+            String(row.phone ?? '').trim(),
+            String(row.email ?? '')
+              .trim()
+              .toLowerCase(),
+          ].join('|'),
+        ),
+      )
       for (const entry of form.newcomer_entries) {
+        const visitorKey = [
+          entry.visitor_first_name.trim().toLowerCase(),
+          entry.visitor_last_name.trim().toLowerCase(),
+          String(entry.phone ?? '').trim(),
+          String(entry.email ?? '')
+            .trim()
+            .toLowerCase(),
+        ].join('|')
+        if (seenVisitorKeys.has(visitorKey)) continue
+        seenVisitorKeys.add(visitorKey)
         await directusFetch(event, '/items/visitors', {
           method: 'POST',
           accessToken: token,
@@ -392,6 +441,9 @@ export default defineEventHandler(async (event) => {
             branch: { _eq: form.branch },
             service_date: { _eq: form.service_date },
             kind: { _eq: cfg.kind },
+            ...(cfg.kind === 'special'
+              ? { special_program: { _eq: specialProgram } }
+              : {}),
           },
           fields: 'id',
           sort: '-updated_at',
@@ -421,7 +473,7 @@ export default defineEventHandler(async (event) => {
       submitted_by: access.userId,
       updated_at: now,
     }
-    if (devotional) {
+    if (blessingService) {
       for (const key of blessingKeys) {
         sheetBody[key] = form[key] ?? null
       }
@@ -449,7 +501,7 @@ export default defineEventHandler(async (event) => {
           accessToken: token,
           body: {
             ...sheetBody,
-            ...(devotional
+            ...(blessingService
               ? Object.fromEntries(blessingKeys.map((key) => [key, form[key] ?? null]))
               : {}),
           },
@@ -611,7 +663,7 @@ export default defineEventHandler(async (event) => {
         body: { count: 0 },
       }).catch(() => undefined)
     }
-    const blessingsTotal = devotional
+    const blessingsTotal = blessingService
       ? Number(form.salvation ?? 0) +
         Number(form.sanctification ?? 0) +
         Number(form.baptism_holy_ghost ?? 0) +
@@ -639,7 +691,7 @@ export default defineEventHandler(async (event) => {
               ...rowSummaryLines,
               `Total attendance: ${total} (Male ${totalMale} · Female ${totalFemale})`,
               ...(supportsNewcomers ? [`Newcomers: ${newcomers}`] : []),
-              ...(devotional ? [`Blessings: ${blessingsTotal}`] : []),
+              ...(blessingService ? [`Blessings: ${blessingsTotal}`] : []),
               ...(form.child_dedications?.length
                 ? [
                     `Child dedications: ${form.child_dedications.reduce((sum, row) => sum + row.children.length, 0)}`,

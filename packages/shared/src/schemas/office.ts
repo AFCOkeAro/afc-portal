@@ -276,7 +276,7 @@ export const LEAVE_TYPES = [
 ] as const
 export type LeaveType = (typeof LEAVE_TYPES)[number]
 
-export const LEAVE_STATUSES = ['pending', 'approved', 'rejected'] as const
+export const LEAVE_STATUSES = ['pending', 'pending_area', 'approved', 'rejected'] as const
 export type LeaveStatus = (typeof LEAVE_STATUSES)[number]
 
 /** Decisions a deciding officer may record; `pending` is the initial state, never a transition. */

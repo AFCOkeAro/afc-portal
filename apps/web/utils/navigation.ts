@@ -558,6 +558,14 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
+    label: '2023–2026 comparison',
+    to: '/reports/multi-year',
+    icon: 'i-lucide-table-2',
+    requires: ['attendance_sessions', 'read'],
+    group: 'reports',
+    inSidebar: true,
+  },
+  {
     // Phase 3 report additions: scoped Outreach & AVS report.
     label: 'Outreach & AVS reports',
     to: '/reports/outreach',
