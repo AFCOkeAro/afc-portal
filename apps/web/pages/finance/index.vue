@@ -22,7 +22,9 @@ type Tab =
   | 'allowances'
   | 'weekly-budget'
   | 'cash-certificates'
+  | 'bank-accounts'
   | 'bank-transfers'
+  | 'branch-settings'
   | 'bank-reconciliation'
   | 'requisitions'
 const VALID_TABS: Tab[] = [
@@ -36,7 +38,9 @@ const VALID_TABS: Tab[] = [
   'allowances',
   'weekly-budget',
   'cash-certificates',
+  'bank-accounts',
   'bank-transfers',
+  'branch-settings',
   'bank-reconciliation',
   'requisitions',
 ]
@@ -83,10 +87,7 @@ function selectFinanceTab(next: string): void {
     <FinanceHubTabs :active="tab" @select="selectFinanceTab" />
 
     <FinanceRealDashboard v-if="tab === 'dashboard'" />
-    <FinanceRealWeeklySection
-      v-else-if="tab === 'weekly'"
-      :initial="route.query.tab === 'cash-certificates' ? 'cash' : 'weekly'"
-    />
+    <FinanceRealWeeklySection v-else-if="tab === 'weekly'" />
     <FinanceRealSubmissionChart v-else-if="tab === 'submission'" />
     <FinanceRealExpenses v-else-if="tab === 'expenses'" />
     <FinanceRealStatements v-else-if="tab === 'statements'" />
@@ -94,7 +95,9 @@ function selectFinanceTab(next: string): void {
     <FinanceRealAllowances v-else-if="tab === 'allowances' && canReadAllowances" />
     <FinanceRealChart v-else-if="tab === 'chart'" />
     <FinanceRealWeeklyBudget v-else-if="tab === 'weekly-budget'" />
+    <FinanceRealBankAccounts v-else-if="tab === 'bank-accounts'" />
     <FinanceRealBankTransfers v-else-if="tab === 'bank-transfers'" />
+    <FinanceRealBranchSettings v-else-if="tab === 'branch-settings'" />
     <FinanceRealBankReconciliation v-else-if="tab === 'bank-reconciliation'" />
     <FinanceRealRequisitions v-else-if="tab === 'requisitions'" />
     <UAlert
