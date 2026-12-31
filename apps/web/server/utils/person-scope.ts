@@ -185,7 +185,10 @@ export async function resolvePersonScopeHints(
       {
         accessToken: token,
         query: {
-          filter: { person: { _eq: personId }, status: { _eq: 'current' } },
+          filter: {
+            status: { _eq: 'current' },
+            _or: [{ person: { _eq: personId } }, { assistant_person: { _eq: personId } }],
+          },
           fields: 'scope_type,branch,zone,area',
           limit: 20,
         },

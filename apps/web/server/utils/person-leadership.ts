@@ -84,6 +84,8 @@ export async function loadPersonLeadershipRoles(
         ? directusFetch<{
             data: Array<{
               id: string
+              person?: string | null
+              assistant_person?: string | null
               position?: string | null
               scope_type?: string | null
               branch?: string | null
@@ -95,9 +97,14 @@ export async function loadPersonLeadershipRoles(
             accessToken: token,
             query: {
               filter: {
-                _and: [{ person: { _eq: personId } }, { status: { _eq: 'current' } }],
+                status: { _eq: 'current' },
+                _or: [
+                  { person: { _eq: personId } },
+                  { assistant_person: { _eq: personId } },
+                ],
               },
-              fields: 'id,position,scope_type,branch,zone,area,acting',
+              fields:
+                'id,person,assistant_person,position,scope_type,branch,zone,area,acting',
               limit: -1,
             },
           }).catch(() => ({ data: [] }))
@@ -261,11 +268,19 @@ export async function loadPersonLeadershipRoles(
     if (scopeType === 'area' && !scope.isArea && scope.areaId !== scopeId) continue
     const position = positions.get(String(appointment.position ?? ''))
     if (!position) continue
+    const isAssistant =
+      String(appointment.assistant_person ?? '') === personId &&
+      String(appointment.person ?? '') !== personId
     const acting = appointment.acting === true
-    const label = String(position.name ?? position.key ?? 'Leadership role')
+    const baseLabel = String(position.name ?? position.key ?? 'Leadership role')
+    const label = isAssistant
+      ? `Assistant ${baseLabel}`
+      : acting
+        ? `Acting ${baseLabel}`
+        : baseLabel
     roles.push({
       key: `appointment-${String(appointment.id)}`,
-      label: acting ? `Acting ${label}` : label,
+      label,
       scope_level: scopeType as 'branch' | 'zone' | 'area',
       scope_id: scopeId,
       scope_name:

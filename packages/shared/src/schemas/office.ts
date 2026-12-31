@@ -266,14 +266,7 @@ export type TransferStatusChange = z.infer<typeof transferStatusSchema>
  * cannot know the actor), and audit rows are written by the route, never
  * by the client.
  */
-export const LEAVE_TYPES = [
-  'annual',
-  'sick',
-  'compassionate',
-  'study',
-  'unpaid',
-  'other',
-] as const
+export const LEAVE_TYPES = ['annual', 'sick', 'other'] as const
 export type LeaveType = (typeof LEAVE_TYPES)[number]
 
 export const LEAVE_STATUSES = ['pending', 'pending_area', 'approved', 'rejected'] as const

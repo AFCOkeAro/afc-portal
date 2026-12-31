@@ -34,6 +34,8 @@ export interface LeadershipRoleView {
   appointment_id: string | null
   person: string | null
   person_name: string | null
+  assistant_person: string | null
+  assistant_person_name: string | null
   acting: boolean
   started_at: string | null
   linked_departments: Array<{ id: string; name: string }>
@@ -394,6 +396,7 @@ export async function loadLeadershipRegistry(
       data: Array<{
         id: string
         person?: string | null
+        assistant_person?: string | null
         position?: string | null
         acting?: boolean | null
         started_at?: string | null
@@ -405,7 +408,7 @@ export async function loadLeadershipRegistry(
         filter: {
           _and: [{ status: { _eq: 'current' } }, scopeFilterForLeadership(placement)],
         },
-        fields: 'id,person,position,acting,started_at,notes',
+        fields: 'id,person,assistant_person,position,acting,started_at,notes',
         sort: 'started_at',
         limit: -1,
       },
@@ -413,6 +416,7 @@ export async function loadLeadershipRegistry(
       data: [] as Array<{
         id: string
         person?: string | null
+        assistant_person?: string | null
         position?: string | null
         acting?: boolean | null
         started_at?: string | null
@@ -438,6 +442,7 @@ export async function loadLeadershipRegistry(
     {
       id: string
       person: string | null
+      assistant_person: string | null
       acting: boolean
       started_at: string | null
     }
@@ -448,6 +453,7 @@ export async function loadLeadershipRegistry(
     appointmentByPosition.set(positionId, {
       id: String(row.id),
       person: row.person ? String(row.person) : null,
+      assistant_person: row.assistant_person ? String(row.assistant_person) : null,
       acting: row.acting === true,
       started_at: row.started_at ?? null,
     })
@@ -456,7 +462,10 @@ export async function loadLeadershipRegistry(
     event,
     token,
     [...appointmentByPosition.values()]
-      .map((appointment) => appointment.person ?? '')
+      .flatMap((appointment) => [
+        appointment.person ?? '',
+        appointment.assistant_person ?? '',
+      ])
       .filter(Boolean),
   )
   const roles: LeadershipRoleView[] = positions.map((position) => {
@@ -475,6 +484,10 @@ export async function loadLeadershipRegistry(
       appointment_id: appointment?.id ?? null,
       person: appointment?.person ?? null,
       person_name: appointment?.person ? (names.get(appointment.person) ?? null) : null,
+      assistant_person: appointment?.assistant_person ?? null,
+      assistant_person_name: appointment?.assistant_person
+        ? (names.get(appointment.assistant_person) ?? null)
+        : null,
       acting: appointment?.acting === true,
       started_at: appointment?.started_at ?? null,
       linked_departments: linkedDepartments,

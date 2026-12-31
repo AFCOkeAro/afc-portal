@@ -237,9 +237,6 @@ interface LeaveRow {
 const TYPE_LABELS: Record<string, string> = {
   annual: 'Annual',
   sick: 'Sick',
-  compassionate: 'Compassionate',
-  study: 'Study',
-  unpaid: 'Unpaid',
   other: 'Other',
 }
 

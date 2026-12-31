@@ -44,13 +44,13 @@ describe('time off — shared leave schemas', () => {
 
   it('pins the leave vocabularies', () => {
     assert.match(schemas, /export const LEAVE_TYPES = \[/)
-    for (const t of ['annual', 'sick', 'compassionate', 'study', 'unpaid', 'other']) {
+    for (const t of ['annual', 'sick', 'other']) {
       assert.ok(schemas.includes(`'${t}'`), `leave type includes ${t}`)
     }
-    assert.doesNotMatch(schemas, /'maternity'/)
+    assert.doesNotMatch(schemas, /'maternity'|'compassionate'|'study'|'unpaid'/)
     assert.match(
       schemas,
-      /export const LEAVE_STATUSES = \['pending', 'approved', 'rejected'\]/,
+      /export const LEAVE_STATUSES = \['pending', 'pending_area', 'approved', 'rejected'\]/,
     )
     assert.match(schemas, /export const LEAVE_DECISIONS = \['approved', 'rejected'\]/)
   })
@@ -101,14 +101,13 @@ describe('time off — PATCH route', () => {
   it('restricts decisions to the update grant with session stamps', () => {
     assert.match(route, /requireCan\(scope, COLLECTIONS\.leaveRequests, 'update'\)/)
     assert.match(route, /leaveDecisionSchema\.safeParse/)
-    assert.match(route, /decided_by: scope\.session\.user\.id/)
-    assert.match(route, /decided_at: now/)
+    assert.match(route, /decideLeaveRequest\(/)
   })
 
   it('audits both paths with the explicit trail', () => {
     assert.match(route, /COLLECTIONS\.leaveRequestEvents/)
     assert.ok(route.includes(`'updated'`), 'edit path audits updated')
-    assert.ok(route.includes(`'status_changed'`), 'decision path audits status_changed')
+    assert.match(read('apps/web/server/utils/leave-workflow.ts'), /status_changed/)
   })
 })
 
@@ -212,7 +211,6 @@ describe('AFC-1026 deltas: Mine-default, avatars, pending-row correct, Approvals
   const src = read(PAGE)
   const script = src.split('<template>')[0]
   const template = src.split('<template>').slice(1).join('<template>')
-
 
   it('gates Approvals on the update grant with a restricted notice', () => {
     assert.match(script, /leaveRequests.*'update'|COLLECTIONS\.leaveRequests/)

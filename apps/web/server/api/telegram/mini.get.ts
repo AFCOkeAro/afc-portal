@@ -345,6 +345,7 @@ export default defineEventHandler(async (event) => {
         canViewLeave: miniAccess?.canViewLeave ?? false,
         canApproveLeave: miniAccess?.canApproveLeave ?? false,
         canManageManagementTeam: miniAccess?.canManageManagementTeam ?? false,
+        canSetCoordinates: miniAccess?.canSetCoordinates ?? false,
         isPastorLeader: miniAccess?.isPastorLeader ?? false,
         profileUnit: miniAccess?.canViewProfile ? (miniAccess.profileUnit ?? null) : null,
         profileUnits: miniAccess?.canViewProfile ? (miniAccess.profileUnits ?? []) : [],
