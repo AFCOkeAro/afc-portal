@@ -147,7 +147,7 @@ export function batchTotal(batch: { rows: Array<{ count: number }> }): number {
 export const attendanceReportQuerySchema = z.object({
   group_by: z.enum(['branch', 'zone']).default('branch'),
   session_type: z.enum(SERVICE_TYPE_KEYS).optional(),
-  /** Special-programme subtype when session_type is special (childrens_program, wedding, ...). */
+  /** Special-programme subtype when session_type is special (christmas_program, wedding, ...). */
   special_program: z.enum(ATTENDANCE_SPECIAL_PROGRAMS).optional(),
   /** Worship report excludes special-programme sessions (separate report tab). */
   worship_only: z.coerce.boolean().default(false),

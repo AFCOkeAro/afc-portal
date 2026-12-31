@@ -382,7 +382,7 @@ async function importFile(event: Event): Promise<void> {
       class="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900"
     >
       No bank accounts are configured for this branch yet. Add them under Finance →
-      Monthly → Monthly financial summary → Bank accounts.
+      Accounts → Bank accounts.
     </div>
 
     <div v-if="accounts.length > 0" class="flex flex-wrap gap-2">

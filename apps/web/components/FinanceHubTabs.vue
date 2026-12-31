@@ -69,6 +69,15 @@ const groups = computed<FinanceHubGroup[]>(() => {
           label: 'Requisitions',
           icon: 'i-lucide-clipboard-list',
         },
+        ...(permissions.can(COLLECTIONS.financeAllowances, 'read')
+          ? [
+              {
+                key: 'allowances',
+                label: 'Allowances',
+                icon: 'i-lucide-hand-coins',
+              },
+            ]
+          : []),
       ],
     },
     {
@@ -99,6 +108,11 @@ const groups = computed<FinanceHubGroup[]>(() => {
           icon: 'i-lucide-calculator',
         },
         {
+          key: 'bank-accounts',
+          label: 'Bank accounts',
+          icon: 'i-lucide-landmark',
+        },
+        {
           key: 'bank-transfers',
           label: 'Bank withdrawals & cash lodgements',
           icon: 'i-lucide-arrow-right-left',
@@ -109,15 +123,11 @@ const groups = computed<FinanceHubGroup[]>(() => {
           label: 'Bank Reconciliation',
           icon: 'i-lucide-landmark',
         },
-        ...(permissions.can(COLLECTIONS.financeAllowances, 'read')
-          ? [
-              {
-                key: 'allowances',
-                label: 'Allowances',
-                icon: 'i-lucide-hand-coins',
-              },
-            ]
-          : []),
+        {
+          key: 'branch-settings',
+          label: 'Branch settings',
+          icon: 'i-lucide-settings-2',
+        },
       ],
     },
   ]
