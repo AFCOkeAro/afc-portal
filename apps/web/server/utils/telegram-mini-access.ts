@@ -189,6 +189,8 @@ export interface TelegramMiniAccess {
   canApproveLeave: boolean
   /** Pastor leader who can manage the church management team. */
   canManageManagementTeam: boolean
+  /** Linked member with a branch scope who can capture missing coordinates. */
+  canSetCoordinates: boolean
 }
 
 interface BranchRow {
@@ -826,6 +828,7 @@ export async function resolveTelegramMiniAccess(
     can(scope, 'leave_requests', 'update') ||
     can(scope, 'leave_requests', 'create')
   const canManageManagementTeam = isPastorLeader && Boolean(profileUnit)
+  const canSetCoordinates = Boolean(recipient.personId && branches.length > 0)
   const canViewCoverage = leaderYouth || can(scope, 'youth_officers', 'read')
   const canManageNewcomers = leaderUsher || can(scope, 'visitors', 'read')
   const canCreateNewcomer = leaderUsher || can(scope, 'visitors', 'create')
@@ -921,6 +924,7 @@ export async function resolveTelegramMiniAccess(
     canViewLeave,
     canApproveLeave,
     canManageManagementTeam,
+    canSetCoordinates,
   }
 }
 

@@ -9,7 +9,14 @@ DECLARE
   v_basic uuid;
   v_nd uuid;
   v_got text;
+  v_prev_academic_start date;
 BEGIN
+  v_prev_academic_start := (
+    CASE WHEN current_date >= make_date(extract(year from current_date)::int, 9, 1)
+         THEN make_date(extract(year from current_date)::int, 9, 1)
+         ELSE make_date(extract(year from current_date)::int - 1, 9, 1)
+    END
+  ) - interval '1 year';
   INSERT INTO people (first_name, last_name, date_of_birth)
     VALUES ('Class', 'Two', current_date - interval '2 years')
     RETURNING id INTO v_two;
@@ -39,12 +46,12 @@ BEGIN
   INSERT INTO people (first_name, last_name, education_level, primary_level,
                       education_class_as_of)
     VALUES ('Class', 'BasicThree', 'primary', 'basic_3',
-            make_date(extract(year from current_date)::int - 1, 9, 1))
+            v_prev_academic_start)
     RETURNING id INTO v_basic;
   INSERT INTO people (first_name, last_name, education_level, post_secondary_level,
                       education_class_as_of)
     VALUES ('Class', 'NDOne', 'post_secondary', 'nd_1',
-            make_date(extract(year from current_date)::int - 1, 9, 1))
+            v_prev_academic_start)
     RETURNING id INTO v_nd;
 
   PERFORM afc_refresh_people_classes();

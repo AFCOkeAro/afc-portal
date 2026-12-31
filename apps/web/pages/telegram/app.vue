@@ -22,6 +22,7 @@ import {
   resolveSundaySchoolAgeBand,
   sundaySchoolAgeBandLabel,
 } from '@afc/shared'
+import { getPhoneLocation } from '~/utils/geolocation'
 /**
  * Telegram mini app MVP: weekly attendance, upcoming events and latest branch
  * reports for the person linked to the Telegram chat. Telegram supplies
@@ -105,6 +106,7 @@ interface MiniPermissions {
   canViewLeave?: boolean
   canApproveLeave?: boolean
   canManageManagementTeam?: boolean
+  canSetCoordinates?: boolean
   isPastorLeader?: boolean
   profileUnit?: MiniProfileUnit | null
   profileUnits?: MiniProfileUnit[]
@@ -290,6 +292,7 @@ type MiniTab =
   | 'attendee_updates'
   | 'attendee_resources'
   | 'attendee_scan'
+  | 'coordinates'
 interface MiniTile {
   key: string
   label: string
@@ -331,6 +334,7 @@ const TILE_LABELS: Record<MiniTab, string> = {
   attendee_updates: 'Live updates',
   attendee_resources: 'Event resources',
   attendee_scan: 'Scan contact',
+  coordinates: 'Set coordinates',
 }
 const activeTileLabel = computed(() => TILE_LABELS[activeTab.value] ?? 'Page')
 
@@ -1842,11 +1846,19 @@ const quarterlyForm = reactive({
   other_notes: '',
 })
 const avsLocations = ref<
-  Array<{ id: string; name: string; branch_name?: string | null }>
+  Array<{
+    id: string
+    name: string
+    branch_name?: string | null
+    has_coordinates?: boolean
+  }>
 >([])
 const avsLocationsLoading = ref(false)
 const avsLocationsError = ref('')
 const avsLocationsLoaded = ref(false)
+const settingSchoolLocation = ref(false)
+const schoolLocationMessage = ref('')
+const schoolLocationError = ref('')
 const avsForm = reactive({
   location: '',
   week_start: outreachWeekStartKey(new Date()),
@@ -1856,6 +1868,9 @@ const avsForm = reactive({
   victories: '',
   notes: '',
 })
+const selectedAvsLocation = computed(
+  () => avsLocations.value.find((row) => row.id === avsForm.location) ?? null,
+)
 const feedbackForm = reactive({
   event: '',
   branch: '',
@@ -2212,7 +2227,12 @@ async function loadAvsLocations(): Promise<void> {
   avsLocationsError.value = ''
   try {
     const payload = await fetchMini<{
-      locations: Array<{ id: string; name: string; branch_name?: string | null }>
+      locations: Array<{
+        id: string
+        name: string
+        branch_name?: string | null
+        has_coordinates?: boolean
+      }>
       default_week?: string
       secretary_name?: string
     }>('/api/telegram/mini/avs-weekly-report')
@@ -2228,6 +2248,30 @@ async function loadAvsLocations(): Promise<void> {
     avsLocationsError.value = submitErrorText(cause)
   } finally {
     avsLocationsLoading.value = false
+  }
+}
+
+async function setSelectedSchoolLocation(): Promise<void> {
+  const location = selectedAvsLocation.value
+  if (!location) return
+  settingSchoolLocation.value = true
+  schoolLocationMessage.value = ''
+  schoolLocationError.value = ''
+  try {
+    const coords = await getPhoneLocation()
+    await postMini('/api/telegram/mini/coordinates', {
+      kind: 'school',
+      id: location.id,
+      latitude: coords.latitude,
+      longitude: coords.longitude,
+    })
+    location.has_coordinates = true
+    schoolLocationMessage.value = `${location.name} location saved from your phone.`
+  } catch (cause) {
+    schoolLocationError.value =
+      cause instanceof Error ? cause.message : submitErrorText(cause)
+  } finally {
+    settingSchoolLocation.value = false
   }
 }
 
@@ -3485,9 +3529,6 @@ const leaveRequests = computed(() => leaveData.value?.requests ?? [])
 const leaveTypeOptions = [
   { label: 'Annual', value: 'annual' },
   { label: 'Sick', value: 'sick' },
-  { label: 'Compassionate', value: 'compassionate' },
-  { label: 'Study', value: 'study' },
-  { label: 'Unpaid', value: 'unpaid' },
   { label: 'Other', value: 'other' },
 ]
 async function loadLeave(): Promise<void> {
@@ -6268,6 +6309,39 @@ onMounted(async () => {
                     </option>
                   </select>
                 </label>
+                <div
+                  v-if="selectedAvsLocation && !selectedAvsLocation.has_coordinates"
+                  class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+                >
+                  <p class="text-xs text-gray-500">
+                    This school has no coordinates yet. Set them while visiting with phone
+                    location on.
+                  </p>
+                  <button
+                    type="button"
+                    class="mt-2 min-h-11 w-full rounded-lg border border-primary-300 px-3 text-xs font-semibold text-primary-700 disabled:opacity-60 dark:border-primary-800 dark:text-primary-200"
+                    :disabled="settingSchoolLocation"
+                    @click="setSelectedSchoolLocation()"
+                  >
+                    {{
+                      settingSchoolLocation
+                        ? 'Getting phone location…'
+                        : 'Set this school location from my phone'
+                    }}
+                  </button>
+                  <p
+                    v-if="schoolLocationMessage"
+                    class="mt-2 text-xs text-emerald-700 dark:text-emerald-300"
+                  >
+                    {{ schoolLocationMessage }}
+                  </p>
+                  <p
+                    v-if="schoolLocationError"
+                    class="mt-2 text-xs text-red-600 dark:text-red-300"
+                  >
+                    {{ schoolLocationError }}
+                  </p>
+                </div>
                 <label class="block text-xs text-gray-500">
                   Week starting (Monday)
                   <input
@@ -6325,6 +6399,10 @@ onMounted(async () => {
                 </button>
               </template>
             </form>
+          </template>
+
+          <template v-else-if="activeTab === 'coordinates'">
+            <TelegramCoordinateTool :headers="miniHeaders" />
           </template>
 
           <template v-else-if="activeTab === 'feedback'">

@@ -38,6 +38,7 @@ export type MiniTabKey =
   | 'attendee_updates'
   | 'attendee_resources'
   | 'attendee_scan'
+  | 'coordinates'
 
 export interface MiniTileDef {
   key: string
@@ -458,6 +459,15 @@ export const MINI_SECTION_DEFS: readonly MiniSectionDef[] = [
         tab: 'avs_weekly',
         allowed: (access) => access.canSubmitAvsWeekly,
       },
+      {
+        key: 'coordinates',
+        label: 'Set coordinates',
+        description:
+          'Use phone location for missing churches, Bible Study Centres, schools and households',
+        icon: 'i-lucide-map-pin',
+        tab: 'coordinates',
+        allowed: (access) => access.canSetCoordinates,
+      },
     ],
   },
   {
@@ -781,7 +791,8 @@ export function buildMiniSections(access: TelegramMiniAccess): MiniSection[] {
       memberOnlyAccount &&
       section.key !== 'registration' &&
       section.key !== 'youth' &&
-      section.key !== 'avs'
+      section.key !== 'avs' &&
+      section.key !== 'usher'
     )
       continue
     if (

@@ -609,6 +609,12 @@ export const TREASURER_ROLE_CATALOG: PositionRoleDef[] = [
     label: 'Witness',
     description: 'Weekly budget / finance committee witness',
   },
+  {
+    key: 'assistant_treasurer',
+    label: 'Assistant Treasurer',
+    description:
+      'Assistant for a Treasurer who captures weekly remittances / cash certificates only',
+  },
 ]
 
 const usherModule = (
@@ -677,6 +683,11 @@ export const USHER_ROLE_CATALOG: PositionRoleDef[] = [
   { key: 'branch_usher', label: 'Branch Usher', description: 'Usher at branch level' },
   { key: 'zone_usher', label: 'Zone Usher', description: 'Usher at zone level' },
   { key: 'area_usher', label: 'Area Usher', description: 'Usher at area level' },
+  {
+    key: 'assistant_usher',
+    label: 'Assistant Usher',
+    description: 'Assistant for an Usher who records weekly attendance only',
+  },
 ]
 
 const ministryModule = (
@@ -888,11 +899,15 @@ export const POSITION_DEFAULT_MODULES: Record<
   department: emptyRoleModules('department'),
   group: emptyRoleModules('group'),
   outreach: emptyRoleModules('outreach'),
-  treasurer: emptyRoleModules('treasurer'),
+  treasurer: {
+    ...emptyRoleModules('treasurer'),
+    assistant_treasurer: ['finance_weekly'],
+  },
   usher: {
     branch_usher: ['weekly_attendance', 'special_programmes', 'reports'],
     zone_usher: ['weekly_attendance', 'special_programmes', 'reports'],
     area_usher: ['weekly_attendance', 'special_programmes', 'reports'],
+    assistant_usher: ['weekly_attendance'],
   },
   ministry: Object.fromEntries(
     MINISTRY_ROLE_CATALOG.map((role) => [role.key, ['reports']]),
@@ -1404,6 +1419,8 @@ export async function resolvePositionalAccess(
     ).catch(() => ({ data: null })),
     directusFetch<{
       data: Array<{
+        person?: string | null
+        assistant_person?: string | null
         position?: string | null
         scope_type?: string | null
         branch?: string | null
@@ -1413,12 +1430,17 @@ export async function resolvePositionalAccess(
     }>(event, '/items/leadership_appointments', {
       accessToken: token,
       query: {
-        filter: { person: { _eq: person }, status: { _eq: 'current' } },
-        fields: 'position,scope_type,branch,zone,area',
+        filter: {
+          status: { _eq: 'current' },
+          _or: [{ person: { _eq: person } }, { assistant_person: { _eq: person } }],
+        },
+        fields: 'person,assistant_person,position,scope_type,branch,zone,area',
         limit: 30,
       },
     }).catch(() => ({
       data: [] as Array<{
+        person?: string | null
+        assistant_person?: string | null
         position?: string | null
         scope_type?: string | null
         branch?: string | null
@@ -1557,6 +1579,7 @@ export async function resolvePositionalAccess(
   for (const appointment of appointmentsRes.data ?? []) {
     const key = positionByKey.get(String(appointment.position ?? '')) ?? ''
     if (key !== 'secretary' && !key.includes('secretary')) continue
+    if (String(appointment.person ?? '') !== person) continue
     const scopeType = String(appointment.scope_type ?? '')
       .trim()
       .toLowerCase()
@@ -1571,15 +1594,19 @@ export async function resolvePositionalAccess(
     const rawScope = String(appointment.scope_type ?? '')
       .trim()
       .toLowerCase()
+    const isMain = String(appointment.person ?? '') === person
+    const isAssistant = !isMain && String(appointment.assistant_person ?? '') === person
+    if (!isMain && !isAssistant) continue
     if (key === 'witness' || key.includes('witness')) {
-      treasurerRoleSet.add('witness')
+      if (isMain) treasurerRoleSet.add('witness')
       continue
     }
     if (key === 'treasurer' || key.includes('treasurer')) {
       const scopeType: 'branch' | 'zone' | 'area' =
         rawScope === 'area' ? 'area' : rawScope === 'zone' ? 'zone' : 'branch'
-      const role =
-        scopeType === 'area'
+      const role = isAssistant
+        ? 'assistant_treasurer'
+        : scopeType === 'area'
           ? 'area_treasurer'
           : scopeType === 'zone'
             ? 'zone_treasurer'
@@ -1625,8 +1652,12 @@ export async function resolvePositionalAccess(
     const scopeType = String(appointment.scope_type ?? '')
       .trim()
       .toLowerCase()
+    const isMain = String(appointment.person ?? '') === person
+    const isAssistant = !isMain && String(appointment.assistant_person ?? '') === person
+    if (!isMain && !isAssistant) continue
     if (key === 'usher' || key.includes('usher')) {
-      if (scopeType === 'area') usherRoleSet.add('area_usher')
+      if (isAssistant) usherRoleSet.add('assistant_usher')
+      else if (scopeType === 'area') usherRoleSet.add('area_usher')
       else if (scopeType === 'zone') usherRoleSet.add('zone_usher')
       else usherRoleSet.add('branch_usher')
     }

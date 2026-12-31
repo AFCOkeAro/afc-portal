@@ -92,6 +92,15 @@ export const leadershipPositionPatchSchema = z.object({
   is_active: z.boolean().optional(),
 })
 
+export const leadershipRoleAssistantSchema = z.object({
+  scope_type: leadershipScopeTypeSchema,
+  scope_id: uuidSchema,
+  position_key: z.string().trim().min(1).max(60),
+  /** Null clears the assistant from the current appointment. */
+  person: uuidSchema.nullable(),
+})
+
+export type LeadershipRoleAssistant = z.infer<typeof leadershipRoleAssistantSchema>
 export type LeadershipRoleAssignment = z.infer<typeof leadershipRoleAssignmentSchema>
 export type LeadershipPositionCreate = z.infer<typeof leadershipPositionCreateSchema>
 export type LeadershipPositionPatch = z.infer<typeof leadershipPositionPatchSchema>

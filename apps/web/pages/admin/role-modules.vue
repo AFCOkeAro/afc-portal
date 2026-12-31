@@ -58,10 +58,10 @@ const addRoleHint = computed(() => {
     return 'Tick modules for Area Coordinator, Zone Strategy & Planning, Zone Secretariat & Services and Branch Leader. Grants follow the church profile worker roles.'
   }
   if (activeScope.value?.kind === 'treasurer') {
-    return 'Tick modules for Branch, Zone and Area Treasurer. Grants follow the church profile Treasurer appointment at each scope.'
+    return 'Tick modules for Branch, Zone and Area Treasurer. Grants follow the church profile Treasurer appointment at each scope. Assistant Treasurer defaults to Weekly Remittances & Cash Certificate only.'
   }
   if (activeScope.value?.kind === 'usher') {
-    return 'Usher roles come from the church profile Usher appointment at branch, zone or area level. Weekly attendance is enabled by default.'
+    return 'Usher roles come from the church profile Usher appointment at branch, zone or area level. Weekly attendance is enabled by default; Assistant Usher defaults to weekly attendance only.'
   }
   if (activeScope.value?.kind === 'ministry') {
     return 'Ministry roles come from live church leadership: branch/zone pastors, area overseer and current branch/zone/area secretary appointments. Reports is enabled by default.'

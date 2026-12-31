@@ -1,5 +1,6 @@
 import { outreachWeekStartKey } from '@afc/shared'
 import { telegramBotServerToken } from '../../../utils/telegram-bot'
+import { hasUsableCoordinates } from '../../../utils/location-coordinates'
 import { loadOutreachLocationsList } from '../../../utils/outreach-weekly-report'
 import {
   resolveTelegramMiniAccess,
@@ -28,7 +29,12 @@ export default defineEventHandler(async (event) => {
         ],
       }
     : { status: { _eq: 'active' } }
-  const rows = await loadOutreachLocationsList(event, token, filter, 'id,name,branch')
+  const rows = await loadOutreachLocationsList(
+    event,
+    token,
+    filter,
+    'id,name,branch,geo_lat,geo_lng',
+  )
   return {
     data: {
       locations: rows.map((row) => ({
@@ -36,6 +42,7 @@ export default defineEventHandler(async (event) => {
         name: String(row.name ?? 'School'),
         branch: row.branch ? String(row.branch) : null,
         branch_name: row.branch_name ? String(row.branch_name) : 'Area-wide',
+        has_coordinates: hasUsableCoordinates(row.geo_lat, row.geo_lng),
       })),
       default_week: outreachWeekStartKey(new Date()),
       secretary_name: access.recipient.name,

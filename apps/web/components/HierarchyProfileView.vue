@@ -231,6 +231,8 @@ interface LeadershipRoleRow {
   appointment_id: string | null
   person: string | null
   person_name: string | null
+  assistant_person: string | null
+  assistant_person_name: string | null
   acting: boolean
   started_at: string | null
   linked_departments?: Array<{ id: string; name: string }>
@@ -294,6 +296,11 @@ const roleActing = ref(false)
 const roleExtraScopes = ref<string[]>([])
 const roleSaving = ref(false)
 const roleError = ref('')
+const showAssistantModal = ref(false)
+const assistantTarget = ref<LeadershipRoleRow | null>(null)
+const assistantPersonPick = ref('')
+const assistantSaving = ref(false)
+const assistantError = ref('')
 const {
   personOptions: rolePersonOptions,
   personPending: rolePersonPending,
@@ -324,8 +331,58 @@ const rolePersonItems = computed(() => {
   }
   return items
 })
+const assistantPersonItems = computed(() => {
+  const current = assistantTarget.value
+  const items = rolePersonOptions.value.filter(
+    (option) => option.value !== current?.person,
+  )
+  if (
+    current?.assistant_person &&
+    current.assistant_person_name &&
+    !items.some((option) => option.value === current.assistant_person)
+  ) {
+    items.unshift({
+      label: current.assistant_person_name,
+      value: current.assistant_person,
+    })
+  }
+  return items
+})
+function roleSupportsAssistant(role: LeadershipRoleRow): boolean {
+  return /usher|treasurer/i.test(String(role.key ?? ''))
+}
 function onRoleSearch(term: string): void {
   onRolePersonSearch(term)
+}
+function openAssistantModal(role: LeadershipRoleRow): void {
+  assistantTarget.value = role
+  assistantPersonPick.value = role.assistant_person ?? ''
+  assistantError.value = ''
+  showAssistantModal.value = true
+}
+async function saveAssistant(): Promise<void> {
+  if (!assistantTarget.value) return
+  assistantSaving.value = true
+  assistantError.value = ''
+  try {
+    await api.post('/api/leadership/roles/assistant', {
+      scope_type: kind.value,
+      scope_id: id.value,
+      position_key: assistantTarget.value.key,
+      person: assistantPersonPick.value.trim() || null,
+    })
+    showAssistantModal.value = false
+    await refreshLeadershipRoles()
+  } catch (cause) {
+    assistantError.value =
+      cause instanceof Error ? cause.message : 'Could not update that role assistant'
+  } finally {
+    assistantSaving.value = false
+  }
+}
+async function clearAssistant(): Promise<void> {
+  assistantPersonPick.value = ''
+  await saveAssistant()
 }
 function openRoleModal(role: LeadershipRoleRow): void {
   roleTarget.value = role
@@ -1359,6 +1416,19 @@ const branchColSpan = computed(
                   {{ index > 0 ? ', ' : '' }}{{ department.name }}
                 </NuxtLink>
               </p>
+              <p
+                v-if="roleSupportsAssistant(role)"
+                class="text-xs text-gray-500 dark:text-gray-400"
+              >
+                Assistant:
+                <span
+                  v-if="role.assistant_person"
+                  class="font-medium text-gray-700 dark:text-gray-200"
+                >
+                  {{ role.assistant_person_name || 'Linked person' }}
+                </span>
+                <span v-else>Not assigned</span>
+              </p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
               <NuxtLink
@@ -1374,6 +1444,21 @@ const branchColSpan = computed(
               <UBadge v-if="role.acting" color="warning" variant="subtle" size="xs">
                 Acting
               </UBadge>
+              <UButton
+                v-if="canAssignRoles && roleSupportsAssistant(role)"
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                icon="i-lucide-user-plus"
+                :label="role.assistant_person ? 'Assistant' : 'Add assistant'"
+                :disabled="!role.person"
+                :title="
+                  role.person
+                    ? 'Add or change the assistant for this role'
+                    : 'Assign the main role holder first'
+                "
+                @click="openAssistantModal(role)"
+              />
               <UButton
                 v-if="canAssignRoles"
                 size="xs"
@@ -3465,6 +3550,73 @@ const branchColSpan = computed(
               label="Save role"
               :loading="roleSaving"
               @click="saveRole"
+            />
+          </div>
+        </template>
+      </UModal>
+
+      <UModal
+        v-model:open="showAssistantModal"
+        :title="`${assistantTarget?.name ?? 'Leadership role'} assistant — ${profile.name}`"
+        :dismissible="false"
+      >
+        <template #body>
+          <UAlert
+            v-if="assistantError"
+            class="mb-3"
+            color="error"
+            variant="subtle"
+            title="Could not update the assistant"
+            :description="assistantError"
+          />
+          <p
+            class="mb-3 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:bg-gray-950 dark:text-gray-300"
+          >
+            The assistant helps when the main holder is not digitally literate. They keep
+            their own role head and receive only the capture access needed:
+            <strong>{{
+              assistantTarget?.key?.includes('treasurer')
+                ? 'Weekly Remittances & Cash Certificate'
+                : 'weekly attendance'
+            }}</strong>
+            — not the full role.
+          </p>
+          <UFormField label="Assistant">
+            <EntitySelect
+              v-model="assistantPersonPick"
+              :items="assistantPersonItems"
+              server-search
+              :loading="rolePersonPending"
+              placeholder="Type a name or worker ID to search…"
+              class="w-full"
+              @update:search-term="onRoleSearch"
+            />
+          </UFormField>
+          <p class="mt-2 text-xs text-gray-500">
+            Leave empty and save to remove the assistant. The main holder stays unchanged.
+          </p>
+        </template>
+        <template #footer>
+          <div class="flex w-full flex-wrap justify-end gap-2">
+            <UButton
+              v-if="assistantTarget?.assistant_person"
+              color="error"
+              variant="ghost"
+              label="Remove assistant"
+              :loading="assistantSaving"
+              @click="clearAssistant"
+            />
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showAssistantModal = false"
+            />
+            <UButton
+              icon="i-lucide-save"
+              label="Save assistant"
+              :loading="assistantSaving"
+              @click="saveAssistant"
             />
           </div>
         </template>
