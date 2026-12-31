@@ -1183,6 +1183,15 @@ export async function buildAnnualReport(
     attendanceRecords.filter((r) => dateOfYear(r.date) === priorYear),
   )
   const serviceKeys = new Set<string>([...curGroups.keys(), ...priorGroups.keys()])
+  for (const key of notHeldByServiceYear.keys()) {
+    const [recordedYear, serviceKey] = key.split('|')
+    if (
+      (Number(recordedYear) === year || Number(recordedYear) === priorYear) &&
+      serviceKey
+    ) {
+      serviceKeys.add(serviceKey)
+    }
+  }
   const orderedKeys = [
     ...SERVICE_ORDER.map((s) => s.key).filter((key) => serviceKeys.has(key)),
     ...[...serviceKeys]
