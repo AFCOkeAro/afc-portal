@@ -694,15 +694,17 @@ const leadershipMembers = computed(() =>
 const roleChanging = ref<string | null>(null)
 /** Change a member's junction role in place — no unlink/relink needed.
  *  The server demotes/promotes leader rows and syncs leader_person. */
+const NO_ROLE_VALUE = '__no_role__'
 async function changeMemberRole(personId: string, role: string): Promise<void> {
   const member = (department.value?.members ?? []).find((m) => m.id === personId)
-  if (!member || (member.role ?? '') === role) return
+  const normalized = role === NO_ROLE_VALUE ? '' : role
+  if (!member || (member.role ?? '') === normalized) return
   roleChanging.value = personId
   actionError.value = ''
   try {
     await api.post(`/api/departments/${departmentId}/members`, {
       person: personId,
-      role: role === '' ? null : role,
+      role: normalized === '' ? null : normalized,
     })
     await refresh()
   } catch (cause) {
@@ -733,12 +735,13 @@ const lowerDepartmentOptions = computed(() =>
     value: child.id,
   })),
 )
+const CHOOSE_CHILD_VALUE = '__choose_child__'
 const lowerLevelOptions = computed(() => [
-  { label: 'Choose a lower-level department…', value: '' },
+  { label: 'Choose a lower-level department…', value: CHOOSE_CHILD_VALUE },
   ...lowerDepartmentOptions.value,
 ])
 function openChildDepartment(childId: string): void {
-  if (!childId) return
+  if (!childId || childId === CHOOSE_CHILD_VALUE) return
   void navigateTo(`/departments/${childId}`)
 }
 watch(showLink, (open: boolean) => {
@@ -764,7 +767,7 @@ const syncedGlobalRoles = computed<PositionRoleOption[]>(() => {
 })
 const roleOptions = computed(() => {
   const standard = [
-    { label: 'No role', value: '' },
+    { label: 'No role', value: NO_ROLE_VALUE },
     { label: 'Leader', value: 'leader' },
     { label: 'Assistant', value: 'assistant' },
     { label: 'Treasurer', value: 'treasurer' },
@@ -865,7 +868,8 @@ async function linkMember(personId: string): Promise<void> {
   try {
     await api.post(`/api/departments/${departmentId}/members`, {
       person: personId,
-      role: linkRole.value === '' ? null : linkRole.value,
+      role:
+        linkRole.value === '' || linkRole.value === NO_ROLE_VALUE ? null : linkRole.value,
       ...(linkLowerDept.value !== '' ? { lower_department: linkLowerDept.value } : {}),
     })
     showLink.value = false
@@ -1156,7 +1160,7 @@ async function saveLeaderActing(value: unknown): Promise<void> {
                 <dt class="text-gray-500 dark:text-gray-400">Lower-level departments</dt>
                 <dd class="mt-1">
                   <USelect
-                    :model-value="''"
+                    :model-value="CHOOSE_CHILD_VALUE"
                     :items="lowerLevelOptions"
                     class="w-full"
                     aria-label="Open a lower-level department"
@@ -1557,7 +1561,7 @@ async function saveLeaderActing(value: unknown): Promise<void> {
                     <div class="flex shrink-0 items-center gap-2">
                       <USelect
                         v-if="canEdit"
-                        :model-value="member.role ?? ''"
+                        :model-value="member.role ?? NO_ROLE_VALUE"
                         :items="roleOptions"
                         size="xs"
                         class="w-40"
