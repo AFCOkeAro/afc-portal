@@ -26,6 +26,9 @@ watch(
   },
 )
 const showForm = ref(false)
+onMounted(() => {
+  if (route.query.new !== undefined) showForm.value = true
+})
 const form = ref({
   person: '',
   from_branch: '',

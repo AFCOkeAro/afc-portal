@@ -7,6 +7,7 @@
  * the dashboard answers "where is everyone" without the area/zone clutter
  * of the full map page.
  */
+import { COLLECTIONS } from '@afc/shared'
 import ChurchMap from '~/components/ChurchMap.vue'
 import PeopleHubTabs from '~/components/PeopleHubTabs.vue'
 
@@ -452,6 +453,36 @@ const pins = computed<MapPin[]>(() =>
       </template>
     </PageHeader>
     <PeopleHubTabs active="dashboard" />
+
+    <div class="mb-4 flex flex-wrap gap-2" aria-label="People quick actions">
+      <UButton to="/people" size="sm" icon="i-lucide-list" label="People list" />
+      <UButton
+        to="/households"
+        size="sm"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-home"
+        label="Households"
+      />
+      <PermissionGate :collection="COLLECTIONS.people" action="create">
+        <UButton
+          to="/people?new=1"
+          size="sm"
+          icon="i-lucide-user-plus"
+          label="Add new person"
+        />
+      </PermissionGate>
+      <PermissionGate :collection="COLLECTIONS.households" action="create">
+        <UButton
+          to="/households/new"
+          size="sm"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-users"
+          label="New household"
+        />
+      </PermissionGate>
+    </div>
 
     <ScopeFilter v-model="dashboardScope" class="mb-4" />
 

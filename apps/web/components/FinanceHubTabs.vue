@@ -44,13 +44,8 @@ const groups = computed<FinanceHubGroup[]>(() => {
       items: [
         {
           key: 'weekly',
-          label: 'Weekly Remittances',
+          label: 'Weekly Remittances & Cash Certificate',
           icon: 'i-lucide-calendar-days',
-        },
-        {
-          key: 'cash-certificates',
-          label: 'Cash Certificate',
-          icon: 'i-lucide-banknote',
         },
       ],
     },
@@ -86,12 +81,6 @@ const groups = computed<FinanceHubGroup[]>(() => {
           label: 'Monthly Financial Summary',
           icon: 'i-lucide-file-text',
         },
-        { key: 'budgets', label: 'Budgets', icon: 'i-lucide-target' },
-        {
-          key: 'bank-reconciliation',
-          label: 'Bank Reconciliation',
-          icon: 'i-lucide-landmark',
-        },
       ],
     },
     {
@@ -108,6 +97,17 @@ const groups = computed<FinanceHubGroup[]>(() => {
           key: 'formulas',
           label: 'Current Formula',
           icon: 'i-lucide-calculator',
+        },
+        {
+          key: 'bank-transfers',
+          label: 'Bank withdrawals & cash lodgements',
+          icon: 'i-lucide-arrow-right-left',
+        },
+        { key: 'budgets', label: 'Budgets', icon: 'i-lucide-target' },
+        {
+          key: 'bank-reconciliation',
+          label: 'Bank Reconciliation',
+          icon: 'i-lucide-landmark',
         },
         ...(permissions.can(COLLECTIONS.financeAllowances, 'read')
           ? [

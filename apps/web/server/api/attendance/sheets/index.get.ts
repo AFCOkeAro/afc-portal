@@ -6,7 +6,7 @@ import {
   weeklyFetch,
   type WeeklyAccess,
 } from '../../../utils/attendance-weekly'
-import { branchNames, mergeFilters, throwStoreUnavailable } from '../../../utils/portal'
+import { branchNames, throwStoreUnavailable } from '../../../utils/portal'
 import { resolvePrayerRoomTimes } from '@afc/shared'
 import { sundaySchoolServerToken } from '../../../utils/teaching-workers'
 
@@ -504,7 +504,12 @@ export async function assembleWeeklySheet(
           '/items/bible_study_centres',
           {
             query: {
-              filter: mergeFilters({ parent_branch: { _eq: branchId } }),
+              filter: {
+                _and: [
+                  { parent_branch: { _eq: branchId } },
+                  { status: { _eq: 'active' } },
+                ],
+              },
               fields: 'id,name',
               sort: 'name',
               limit: -1,

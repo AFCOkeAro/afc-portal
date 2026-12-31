@@ -33,19 +33,6 @@ interface ExpenseRow {
   status: string
 }
 
-interface TransferRow {
-  id: string
-  scope_type: 'branch' | 'area'
-  scope_id: string
-  scope_name: string | null
-  period_month: string
-  transfer_date: string
-  kind: 'bank_withdrawal' | 'cash_lodgement'
-  amount: string
-  reference: string | null
-  note: string | null
-}
-
 const api = useApi()
 const route = useRoute()
 const now = new Date()
@@ -64,7 +51,6 @@ const month = ref(typeof route.query.month === 'string' ? route.query.month : ''
 const quarters = ref<FinanceQuarter[]>([...FINANCE_QUARTERS])
 const statusFilter = ref('all')
 const formError = ref('')
-const transferError = ref('')
 
 const scopeOptions = computed(() =>
   scopeType.value === 'branch'
@@ -112,18 +98,6 @@ const {
     }),
   { watch: [listQuery] },
 )
-const {
-  data: transferData,
-  pending: transfersPending,
-  refresh: refreshTransfers,
-} = await useAsyncData(
-  'finance-transfers-list',
-  () =>
-    api.get<{ data: TransferRow[]; meta: { total: number } }>('/api/finance/transfers', {
-      query: listQuery.value,
-    }),
-  { watch: [listQuery] },
-)
 const { data: chartData } = await useAsyncData('finance-expenses-chart', () =>
   api.get<{ data: AccountRow[] }>('/api/finance/chart', {
     query: { active: 'active' },
@@ -157,7 +131,6 @@ const expenseRows = computed<ExpenseRow[]>(() => {
   if (statusFilter.value === 'all') return rows
   return rows.filter((row) => row.status === statusFilter.value)
 })
-const transferRows = computed<TransferRow[]>(() => transferData.value?.data ?? [])
 const groupedExpenses = computed(() => {
   const months = new Map<
     string,
@@ -360,126 +333,6 @@ async function deleteExpense(row: ExpenseRow): Promise<void> {
   }
 }
 
-/* ---- Transfers form ---- */
-const showTransferForm = ref(false)
-const savingTransfer = ref(false)
-const transferForm = reactive({
-  scope_type: 'branch' as 'branch' | 'area',
-  scope_id: '',
-  transfer_date: todayIso,
-  kind: 'bank_withdrawal' as 'bank_withdrawal' | 'cash_lodgement',
-  amount: '',
-  reference: '',
-  note: '',
-})
-const transferScopeOptions = computed(() =>
-  transferForm.scope_type === 'branch' ? branchOptions.value : areaOptions.value,
-)
-const availableFunds = ref<{ bank: number; cash: number; as_of: string } | null>(null)
-const availableFundsLoading = ref(false)
-async function loadAvailableFunds(): Promise<void> {
-  if (!transferForm.scope_id || !transferForm.transfer_date) {
-    availableFunds.value = null
-    return
-  }
-  availableFundsLoading.value = true
-  try {
-    const res = await api.get<{ data: { bank: number; cash: number; as_of: string } }>(
-      '/api/finance/available-funds',
-      {
-        query: {
-          scope_type: transferForm.scope_type,
-          scope_id: transferForm.scope_id,
-          date: transferForm.transfer_date,
-        },
-      },
-    )
-    availableFunds.value = res.data ?? null
-  } catch {
-    availableFunds.value = null
-  } finally {
-    availableFundsLoading.value = false
-  }
-}
-watch(
-  () => [transferForm.scope_type, transferForm.scope_id, transferForm.transfer_date],
-  () => {
-    if (showTransferForm.value) void loadAvailableFunds()
-  },
-)
-function onTransferScopeChange(): void {
-  transferForm.scope_id = transferScopeOptions.value[0]?.value ?? ''
-  void loadAvailableFunds()
-}
-function openCreateTransfer(): void {
-  transferError.value = ''
-  Object.assign(transferForm, {
-    scope_type: scopeType.value,
-    scope_id:
-      scopeId.value !== 'all'
-        ? scopeId.value
-        : (transferScopeOptions.value[0]?.value ?? ''),
-    transfer_date: todayIso,
-    kind: 'bank_withdrawal',
-    amount: '',
-    reference: '',
-    note: '',
-  })
-  showTransferForm.value = true
-  void loadAvailableFunds()
-}
-async function saveTransfer(): Promise<void> {
-  transferError.value = ''
-  if (!transferForm.scope_id) {
-    transferError.value = 'Choose the branch or area.'
-    return
-  }
-  if (!transferForm.transfer_date || transferForm.transfer_date > todayIso) {
-    transferError.value = 'Transfers cannot be posted to a future date.'
-    return
-  }
-  if (Number(transferForm.amount || 0) <= 0) {
-    transferError.value = 'Enter a transfer amount.'
-    return
-  }
-  savingTransfer.value = true
-  try {
-    await api.post('/api/finance/transfers', {
-      scope_type: transferForm.scope_type,
-      scope_id: transferForm.scope_id,
-      transfer_date: transferForm.transfer_date,
-      kind: transferForm.kind,
-      amount: String(transferForm.amount),
-      ...(transferForm.reference ? { reference: transferForm.reference } : {}),
-      ...(transferForm.note ? { note: transferForm.note } : {}),
-    })
-    showTransferForm.value = false
-    await refreshTransfers()
-  } catch (cause) {
-    transferError.value =
-      (cause as { message?: string }).message ?? 'Could not save the transfer.'
-  } finally {
-    savingTransfer.value = false
-  }
-}
-async function deleteTransfer(row: TransferRow): Promise<void> {
-  if (typeof window !== 'undefined' && !window.confirm('Delete this transfer entry?'))
-    return
-  transferError.value = ''
-  try {
-    await api.remove(`/api/finance/transfers/${row.id}`)
-    await refreshTransfers()
-  } catch (cause) {
-    transferError.value =
-      (cause as { message?: string }).message ?? 'Could not delete the transfer.'
-  }
-}
-
-function kindLabel(kind: string): string {
-  return kind === 'bank_withdrawal'
-    ? 'Bank withdrawal (bank → cash)'
-    : 'Cash lodgement (cash → bank)'
-}
 function sectionLabel(section: string | null): string {
   if (section === 'capital') return 'Capital'
   if (section === 'programme') return 'Programme'
@@ -696,77 +549,6 @@ function sectionLabel(section: string | null): string {
       </div>
     </UCard>
 
-    <UCard>
-      <template #header>
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 class="font-semibold">Bank withdrawals and cash lodgements</h2>
-            <p class="text-xs text-gray-500">
-              Record transfers between bank and cash. Withdrawals add to cash and reduce
-              bank; lodgements do the opposite.
-            </p>
-          </div>
-          <UButton
-            label="Record transfer"
-            icon="i-lucide-arrow-right-left"
-            @click="openCreateTransfer"
-          />
-        </div>
-      </template>
-      <UAlert
-        v-if="transferError"
-        class="mb-3"
-        color="error"
-        variant="subtle"
-        :description="transferError"
-      />
-      <div v-if="transfersPending" class="flex justify-center py-6">
-        <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
-      </div>
-      <EmptyState
-        v-else-if="transferRows.length === 0"
-        title="No bank withdrawals or cash lodgements"
-        description="Record a transfer when cash is withdrawn from bank or lodged to bank."
-      />
-      <div v-else class="overflow-x-auto">
-        <table class="min-w-full text-left text-sm">
-          <thead>
-            <tr class="text-xs uppercase tracking-wide text-gray-500">
-              <th class="px-2 py-2 font-medium">Date</th>
-              <th class="px-2 py-2 font-medium">Scope</th>
-              <th class="px-2 py-2 font-medium">Transfer</th>
-              <th class="px-2 py-2 text-right font-medium">Amount</th>
-              <th class="px-2 py-2 font-medium">Reference / note</th>
-              <th class="px-2 py-2 font-medium"></th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-            <tr v-for="row in transferRows" :key="row.id">
-              <td class="px-2 py-2">{{ row.transfer_date.slice(0, 10) }}</td>
-              <td class="px-2 py-2">{{ row.scope_name || row.scope_id }}</td>
-              <td class="px-2 py-2">{{ kindLabel(row.kind) }}</td>
-              <td class="px-2 py-2 text-right font-medium">
-                {{ formatNaira(Number(row.amount)) }}
-              </td>
-              <td class="px-2 py-2">
-                {{ [row.reference, row.note].filter(Boolean).join(' · ') || '—' }}
-              </td>
-              <td class="px-2 py-2 text-right">
-                <UButton
-                  size="xs"
-                  color="error"
-                  variant="ghost"
-                  icon="i-lucide-trash-2"
-                  label="Delete"
-                  @click="deleteTransfer(row)"
-                />
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </UCard>
-
     <UModal
       v-model:open="showExpenseForm"
       :title="editingExpenseId ? 'Edit expense' : 'Add expense'"
@@ -857,119 +639,6 @@ function sectionLabel(section: string | null): string {
             @click="showExpenseForm = false"
           />
           <UButton label="Save expense" :loading="savingExpense" @click="saveExpense" />
-        </div>
-      </template>
-    </UModal>
-
-    <UModal
-      v-model:open="showTransferForm"
-      title="Record bank withdrawal or cash lodgement"
-      :dismissible="false"
-    >
-      <template #body>
-        <UAlert
-          v-if="transferError"
-          class="mb-3"
-          color="error"
-          variant="subtle"
-          :description="transferError"
-        />
-        <div
-          v-if="availableFunds || availableFundsLoading"
-          class="mb-3 grid gap-2 rounded-lg border border-gray-200 p-3 text-sm sm:grid-cols-2 dark:border-gray-800"
-        >
-          <div>
-            <p class="text-xs uppercase tracking-wide text-gray-500">
-              Available bank before transfer
-            </p>
-            <p class="font-semibold">
-              {{
-                availableFundsLoading
-                  ? 'Checking…'
-                  : formatNaira(availableFunds?.bank ?? 0)
-              }}
-            </p>
-          </div>
-          <div>
-            <p class="text-xs uppercase tracking-wide text-gray-500">
-              Available cash before transfer
-            </p>
-            <p class="font-semibold">
-              {{
-                availableFundsLoading
-                  ? 'Checking…'
-                  : formatNaira(availableFunds?.cash ?? 0)
-              }}
-            </p>
-          </div>
-        </div>
-        <div class="grid gap-3 sm:grid-cols-2">
-          <UFormField label="Level" required>
-            <USelect
-              v-model="transferForm.scope_type"
-              :items="[
-                { label: 'Branch', value: 'branch' },
-                { label: 'Area', value: 'area' },
-              ]"
-              class="w-full"
-              @update:model-value="onTransferScopeChange"
-            />
-          </UFormField>
-          <UFormField label="Branch / Area" required>
-            <USelect
-              v-model="transferForm.scope_id"
-              :items="transferScopeOptions"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="Transfer date" required>
-            <UInput
-              v-model="transferForm.transfer_date"
-              type="date"
-              :max="todayIso"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="Transfer type" required>
-            <USelect
-              v-model="transferForm.kind"
-              :items="[
-                { label: 'Bank withdrawal (bank to cash)', value: 'bank_withdrawal' },
-                { label: 'Cash lodgement (cash to bank)', value: 'cash_lodgement' },
-              ]"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="Amount" required>
-            <UInput
-              v-model="transferForm.amount"
-              type="number"
-              min="0"
-              step="0.01"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="Reference">
-            <UInput v-model="transferForm.reference" class="w-full" />
-          </UFormField>
-          <UFormField label="Note" class="sm:col-span-2">
-            <UInput v-model="transferForm.note" class="w-full" />
-          </UFormField>
-        </div>
-      </template>
-      <template #footer>
-        <div class="flex justify-end gap-2">
-          <UButton
-            color="neutral"
-            variant="ghost"
-            label="Cancel"
-            @click="showTransferForm = false"
-          />
-          <UButton
-            label="Save transfer"
-            :loading="savingTransfer"
-            @click="saveTransfer"
-          />
         </div>
       </template>
     </UModal>

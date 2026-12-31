@@ -3,7 +3,7 @@ import {
   resolveWeeklyAccess,
   weeklyFetch,
 } from '../../../utils/attendance-weekly'
-import { mergeFilters, throwStoreUnavailable } from '../../../utils/portal'
+import { throwStoreUnavailable } from '../../../utils/portal'
 import { directusAdminToken } from '../../../utils/directus-admin'
 import { resolveBranchAreaId } from '../../../utils/branch-area'
 import { resolvePrayerRoomTimes } from '@afc/shared'
@@ -131,7 +131,9 @@ export default defineEventHandler(async (event) => {
         '/items/bible_study_centres',
         {
           query: {
-            filter: mergeFilters({ parent_branch: { _eq: branch } }),
+            filter: {
+              _and: [{ parent_branch: { _eq: branch } }, { status: { _eq: 'active' } }],
+            },
             fields: 'id,name',
             sort: 'name',
             limit: -1,

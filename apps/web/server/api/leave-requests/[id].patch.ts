@@ -1,4 +1,5 @@
 import { COLLECTIONS, leaveDecisionSchema, leaveEditSchema } from '@afc/shared'
+import type { PortalScope } from '../../utils/portal'
 import {
   findScopedItem,
   getPortalScope,
@@ -7,101 +8,55 @@ import {
   updateItem,
 } from '../../utils/portal'
 import { logScopedQuery, officeBranchScope, writeOfficeAudit } from '../../utils/office'
-import { notifyTelegramUser, telegramPortalLink } from '../../utils/telegram-notify'
+import { telegramPortalLink } from '../../utils/telegram-notify'
+import {
+  decideLeaveRequest,
+  leaveLookupToken,
+  loadLeaveUnit,
+} from '../../utils/leave-workflow'
 
-/**
- * PATCH /api/leave-requests/:id (AFC-1058 cutover over AFC-930, ADR-0012
- * Dec.2 — edits are route rules, not CHECKs; forward-port of the AFC-927
- * shape onto the main route path).
- *
- * Two mutually exclusive paths, chosen by the body:
- *
- * - Requester edit `{ leave_type?, start_date?, end_date?, reason? }`:
- *   the row must be `pending` and `requester_user` must be the session
- *   user. Dates are merged with the stored row before the order check so
- *   a single-date edit still validates end >= start.
- * - Deciding-officer decision `{ status: approved | rejected }`: requires
- *   the `update` grant (zonal/area deciding officers), pending-only,
- *   separation-of-duties (decider != requester, AFC-1067), and stamps
- *   `decided_by`/`decided_at` from the session. A CHECK cannot know
- *   the actor, so the stamp lives here.
- *
- * Both paths write the explicit audit row (`updated` / `status_changed`).
- * No status-escalation widening: nothing here moves a decided row.
- */
-export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
-  requireCan(scope, COLLECTIONS.leaveRequests, 'read')
-
-  const body = (await readBody(event)) as Record<string, unknown>
-  const isDecision = body.status !== undefined
-
-  const id = String(getRouterParam(event, 'id'))
-  const row = await findScopedItem<Record<string, unknown>>(
+async function handleDecision(
+  event: Parameters<typeof getPortalScope>[0],
+  scope: PortalScope,
+  row: Record<string, unknown>,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  requireCan(scope, COLLECTIONS.leaveRequests, 'update')
+  const parsed = leaveDecisionSchema.safeParse(body)
+  if (!parsed.success) throwValidation(parsed.error)
+  if (row.requester_user === scope.session.user.id) {
+    throw createError({
+      statusCode: 403,
+      statusMessage:
+        'A deciding officer cannot decide their own request — direct it to another officer',
+      data: { code: 'not_own_decision' },
+    })
+  }
+  const lookupToken = await leaveLookupToken(event, scope)
+  const unit = await loadLeaveUnit(
     event,
-    scope,
-    COLLECTIONS.leaveRequests,
-    id,
-    { scope: officeBranchScope(scope) },
+    lookupToken,
+    typeof row.branch === 'string' ? row.branch : null,
+    typeof row.zone === 'string' ? row.zone : null,
   )
-  logScopedQuery(scope, 'leave-requests.patch', {
-    id,
-    kind: isDecision ? 'decision' : 'edit',
+  const result = await decideLeaveRequest(event, {
+    scope,
+    row,
+    decision: parsed.data.status,
+    unit,
+    portalLink: telegramPortalLink(event, '/leave'),
   })
+  return result.row
+}
 
-  if (row.status !== 'pending') {
+function assertEditable(scope: PortalScope, row: Record<string, unknown>): void {
+  if (row.status !== 'pending' && row.status !== 'pending_area') {
     throw createError({
       statusCode: 409,
       statusMessage: 'Only a pending request can be changed',
       data: { code: 'not_pending' },
     })
   }
-
-  const now = new Date().toISOString()
-
-  if (isDecision) {
-    requireCan(scope, COLLECTIONS.leaveRequests, 'update')
-    if (row.requester_user === scope.session.user.id) {
-      throw createError({
-        statusCode: 403,
-        statusMessage:
-          'A deciding officer cannot decide their own request — direct it to another officer',
-        data: { code: 'not_own_decision' },
-      })
-    }
-    const parsed = leaveDecisionSchema.safeParse(body)
-    if (!parsed.success) throwValidation(parsed.error)
-
-    const updated = await updateItem<Record<string, unknown>>(
-      event,
-      scope,
-      COLLECTIONS.leaveRequests,
-      id,
-      {
-        status: parsed.data.status,
-        decided_by: scope.session.user.id,
-        decided_at: now,
-      },
-    )
-    await writeOfficeAudit(event, scope, COLLECTIONS.leaveRequestEvents, {
-      leave_request: id,
-      event_type: 'status_changed',
-      detail: `Status → ${parsed.data.status}`,
-      actor_user: scope.session.user.id,
-      created_at: now,
-    })
-    void notifyTelegramUser(
-      event,
-      row.requester_user ? String(row.requester_user) : null,
-      [
-        `📝 Leave request ${parsed.data.status}`,
-        `${String(row.start_date ?? '')} to ${String(row.end_date ?? '')}`,
-        `Open: ${telegramPortalLink(event, '/leave')}`,
-      ].join('\n'),
-    ).catch(() => undefined)
-    return { data: updated }
-  }
-
   if (row.requester_user !== scope.session.user.id) {
     throw createError({
       statusCode: 403,
@@ -109,8 +64,12 @@ export default defineEventHandler(async (event) => {
       data: { code: 'not_requester' },
     })
   }
-  const parsed = leaveEditSchema.safeParse(body)
-  if (!parsed.success) throwValidation(parsed.error)
+}
+
+function assertValidEdit(
+  row: Record<string, unknown>,
+  parsed: { data: Record<string, unknown> },
+): void {
   if (Object.keys(parsed.data).length === 0) {
     throw createError({
       statusCode: 400,
@@ -118,7 +77,6 @@ export default defineEventHandler(async (event) => {
       data: { code: 'empty_patch' },
     })
   }
-
   const start = (parsed.data.start_date ?? row.start_date) as string
   const end = (parsed.data.end_date ?? row.end_date) as string
   if (start > end) {
@@ -131,7 +89,19 @@ export default defineEventHandler(async (event) => {
       },
     })
   }
+}
 
+async function handleEdit(
+  event: Parameters<typeof getPortalScope>[0],
+  scope: PortalScope,
+  row: Record<string, unknown>,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  assertEditable(scope, row)
+  const parsed = leaveEditSchema.safeParse(body)
+  if (!parsed.success) throwValidation(parsed.error)
+  assertValidEdit(row, parsed)
+  const id = String(row.id)
   const updated = await updateItem<Record<string, unknown>>(
     event,
     scope,
@@ -144,7 +114,36 @@ export default defineEventHandler(async (event) => {
     event_type: 'updated',
     detail: `Edited ${Object.keys(parsed.data).join(', ')}`,
     actor_user: scope.session.user.id,
-    created_at: now,
+    created_at: new Date().toISOString(),
   })
+  return updated
+}
+
+/**
+ * PATCH /api/leave-requests/:id — requester edits or staged officer decisions.
+ * `pending` awaits the zonal pastor; `pending_area` awaits area approval. The
+ * decision path delegates to leave-workflow so portal and Telegram share the
+ * same escalation, audit and notification rules.
+ */
+export default defineEventHandler(async (event) => {
+  const scope = await getPortalScope(event)
+  requireCan(scope, COLLECTIONS.leaveRequests, 'read')
+  const body = (await readBody(event)) as Record<string, unknown>
+  const id = String(getRouterParam(event, 'id'))
+  const row = await findScopedItem<Record<string, unknown>>(
+    event,
+    scope,
+    COLLECTIONS.leaveRequests,
+    id,
+    { scope: officeBranchScope(scope) },
+  )
+  const isDecision = body.status !== undefined
+  logScopedQuery(scope, 'leave-requests.patch', {
+    id,
+    kind: isDecision ? 'decision' : 'edit',
+  })
+  const updated = isDecision
+    ? await handleDecision(event, scope, row, body)
+    : await handleEdit(event, scope, row, body)
   return { data: updated }
 })
