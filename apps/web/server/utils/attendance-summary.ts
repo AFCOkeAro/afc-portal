@@ -505,7 +505,12 @@ export async function loadAttendanceSummaryReport(
       (row) => (row.male ?? 0) + (row.female ?? 0) + (row.total ?? 0) > 0,
     )
     const held = session.held !== false
-    const total = held ? rows.reduce((sum, row) => sum + rowTotal(row), 0) : 0
+    const total = held
+      ? rows.reduce(
+          (sum, row) => (row.category === 'newcomers' ? sum : sum + rowTotal(row)),
+          0,
+        )
+      : 0
     return {
       key,
       label,
