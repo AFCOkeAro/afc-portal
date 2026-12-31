@@ -1,9 +1,15 @@
 import { writeZip } from './xlsx'
 
+export interface ReportDocumentTable {
+  headers: string[]
+  rows: Array<Array<string | number | null | undefined>>
+}
+
 export interface ReportDocumentSection {
   heading: string
   paragraphs?: string[]
   bullets?: string[]
+  tables?: ReportDocumentTable[]
 }
 
 export interface ReportDocument {
@@ -34,6 +40,46 @@ function docxParagraph(
   return `<w:p><w:pPr>${props}</w:pPr><w:r><w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p>`
 }
 
+function docxTableCell(
+  value: string | number | null | undefined,
+  options: { bold?: boolean; shade?: string; width?: number } = {},
+): string {
+  const text = value === null || value === undefined || value === '' ? '—' : String(value)
+  const props = [
+    options.width ? `<w:tcW w:w="${options.width}" w:type="dxa"/>` : '',
+    options.shade
+      ? `<w:shd w:val="clear" w:color="auto" w:fill="${options.shade}"/>`
+      : '',
+    '<w:tcMar><w:top w:w="40" w:type="dxa"/><w:left w:w="70" w:type="dxa"/><w:bottom w:w="40" w:type="dxa"/><w:right w:w="70" w:type="dxa"/></w:tcMar>',
+  ].join('')
+  const runProps = [
+    options.bold ? '<w:b/>' : '',
+    '<w:sz w:val="17"/><w:szCs w:val="17"/>',
+  ].join('')
+  return `<w:tc><w:tcPr>${props}</w:tcPr><w:p><w:pPr><w:spacing w:after="0"/></w:pPr><w:r><w:rPr>${runProps}</w:rPr><w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p></w:tc>`
+}
+
+function docxTable(table: ReportDocumentTable): string {
+  const columns = Math.max(1, table.headers.length)
+  const totalWidth = 9638
+  const width = Math.floor(totalWidth / columns)
+  const borders = `<w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="8A8A8A"/><w:left w:val="single" w:sz="4" w:space="0" w:color="8A8A8A"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="8A8A8A"/><w:right w:val="single" w:sz="4" w:space="0" w:color="8A8A8A"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="A6A6A6"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="A6A6A6"/></w:tblBorders>`
+  const header = `<w:tr><w:trPr><w:tblHeader/></w:trPr>${table.headers.map((h) => docxTableCell(h, { bold: true, shade: 'D9E2F3', width })).join('')}</w:tr>`
+  const rows = table.rows
+    .map(
+      (row, index) =>
+        `<w:tr>${Array.from({ length: columns }, (_, i) =>
+          docxTableCell(row[i], {
+            bold: i === 0,
+            shade: index % 2 === 0 ? 'F7F9FC' : undefined,
+            width,
+          }),
+        ).join('')}</w:tr>`,
+    )
+    .join('')
+  return `<w:tbl><w:tblPr><w:tblW w:w="${totalWidth}" w:type="dxa"/><w:tblLayout w:type="fixed"/>${borders}</w:tblPr><w:tblGrid>${Array.from({ length: columns }, () => `<w:gridCol w:w="${width}"/>`).join('')}</w:tblGrid>${header}${rows}</w:tbl><w:p><w:pPr><w:spacing w:after="80"/></w:pPr></w:p>`
+}
+
 export function buildDocx(doc: ReportDocument): Buffer {
   const body: string[] = []
   body.push(docxParagraph(doc.title, { bold: true, size: 36 }))
@@ -45,6 +91,9 @@ export function buildDocx(doc: ReportDocument): Buffer {
     }
     for (const bullet of section.bullets ?? []) {
       body.push(docxParagraph(`• ${bullet}`))
+    }
+    for (const table of section.tables ?? []) {
+      if (table.headers.length > 0) body.push(docxTable(table))
     }
   }
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -124,6 +173,18 @@ function buildPdfLines(doc: ReportDocument): PdfLine[] {
     }
     for (const bullet of section.bullets ?? []) {
       for (const line of wrapText(`• ${bullet}`, 92)) lines.push({ text: line, size: 10 })
+    }
+    for (const table of section.tables ?? []) {
+      if (table.headers.length > 0) {
+        for (const line of wrapText(table.headers.join(' | '), 96)) {
+          lines.push({ text: line, size: 9, bold: true })
+        }
+      }
+      for (const row of table.rows) {
+        const rowText = row.map((value) => String(value ?? '—')).join(' | ')
+        for (const line of wrapText(rowText, 96)) lines.push({ text: line, size: 9 })
+      }
+      lines.push({ text: '', size: 8 })
     }
   }
   return lines
