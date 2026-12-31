@@ -86,6 +86,8 @@ describe('annual report pages, charts and DOCX controls', () => {
       assert.ok(exists(`apps/web/pages/reports/${route}.vue`), route)
     }
     const nav = codeOf('apps/web/utils/navigation.ts')
+    assert.match(nav, /\/reports\/annual/)
+    const subnav = codeOf('apps/web/components/AnnualReportWorkspace.vue')
     for (const route of [
       '/reports/annual',
       '/reports/quarters',
@@ -93,10 +95,10 @@ describe('annual report pages, charts and DOCX controls', () => {
       '/reports/weeks',
       '/reports/charts',
     ]) {
-      assert.match(nav, new RegExp(route), route)
+      assert.match(subnav, new RegExp(route), route)
     }
     const hub = codeOf('apps/web/pages/reports/index.vue')
-    assert.match(hub, /Annual report & growth/)
+    assert.match(hub, /Annual reports & growth/)
   })
 
   it('shows summary, growth, charts and scoped DOCX download', () => {

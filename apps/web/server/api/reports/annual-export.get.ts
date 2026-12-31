@@ -122,6 +122,7 @@ function buildAnnualDocument(
       `${currentLabel} Freq`,
       'Total',
       'Average',
+      'Peak',
       `${priorLabel} Freq`,
       'Total',
       'Average',
@@ -132,6 +133,7 @@ function buildAnnualDocument(
       n(row.current.frequency),
       n(row.current.total),
       n(row.current.average),
+      n(row.current.peak),
       n(row.prior.frequency),
       n(row.prior.total),
       n(row.prior.average),
@@ -140,6 +142,11 @@ function buildAnnualDocument(
   }
   sections.push({
     heading: 'Attendance by service',
+    paragraphs: [
+      report.filters.scopeType === 'branch'
+        ? 'Frequency is the number of recorded services; average is attendance per service; peak is the highest weekly/branch attendance recorded.'
+        : 'For zone/area scopes, average and peak are the sum of each branch’s average and peak, matching the branch annual compilation.',
+    ],
     tables: [serviceTable],
   })
 
@@ -348,7 +355,7 @@ function buildAnnualDocument(
 
   return {
     title: `APOSTOLIC FAITH CHURCH — ${filters.scopeLabel.toUpperCase()}`,
-    subtitle: `ANNUAL MINISTRY REPORT ${filters.year} · compared with ${filters.priorYear} · generated ${filters.generatedAt}`,
+    subtitle: `ANNUAL MINISTRY REPORT ${filters.year} · compared with ${filters.priorYear}${filters.service ? ` · service filter: ${filters.service}` : ''} · generated ${filters.generatedAt}`,
     sections,
   }
 }

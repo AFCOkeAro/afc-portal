@@ -18,6 +18,18 @@ const route = useRoute()
 const pageScope = ref({ area: '', zone: '', branch: '' })
 const currentYear = new Date().getUTCFullYear()
 const year = ref(String(currentYear))
+const service = ref('')
+const sortWeeksBy = ref('date-asc')
+const weekSortOptions = [
+  { label: 'Chronological (oldest first)', value: 'date-asc' },
+  { label: 'Latest first', value: 'date-desc' },
+  { label: 'Attendance high–low', value: 'total-desc' },
+  { label: 'Attendance low–high', value: 'total-asc' },
+  { label: 'WoW growth high–low', value: 'wow-desc' },
+  { label: 'YoY growth high–low', value: 'yoy-desc' },
+  { label: 'Newcomers high–low', value: 'newcomers-desc' },
+  { label: 'Blessings high–low', value: 'blessings-desc' },
+]
 const yearOptions = computed(() =>
   Array.from({ length: 4 }, (_, index) => {
     const value = String(currentYear - index)
@@ -30,6 +42,7 @@ const query = computed(() => ({
   ...(pageScope.value.area ? { area: pageScope.value.area } : {}),
   ...(pageScope.value.zone ? { zone: pageScope.value.zone } : {}),
   ...(pageScope.value.branch ? { branch: pageScope.value.branch } : {}),
+  ...(service.value ? { service: service.value } : {}),
 }))
 const queryString = computed(() => {
   const params = new URLSearchParams()
@@ -50,6 +63,46 @@ const { data, pending, error } = await useAsyncData(
 )
 const report = computed<AnnualReport | null>(() => data.value?.data ?? null)
 const warnings = computed(() => report.value?.warnings ?? [])
+const serviceOptions = computed(() => [
+  { label: 'All services', value: '' },
+  ...(report.value?.serviceOptions ?? []).map(
+    (option: { key: string; label: string }) => ({
+      label: option.label,
+      value: option.key,
+    }),
+  ),
+])
+const selectedServiceLabel = computed(() => {
+  const selected = report.value?.filters.service
+  if (!selected) return ''
+  return (
+    report.value?.serviceOptions.find(
+      (option: { key: string; label: string }) => option.key === selected,
+    )?.label ?? selected
+  )
+})
+const sortedWeeks = computed(() => {
+  const rows = [...(report.value?.weeks ?? [])]
+  const [key, direction] = sortWeeksBy.value.split('-') as [string, 'asc' | 'desc']
+  const sign = direction === 'asc' ? 1 : -1
+  const valueOf = (row: (typeof rows)[number]): number | string => {
+    if (key === 'date') return row.weekStart
+    if (key === 'total') return row.current.attendance.total
+    if (key === 'wow') return row.wowPct ?? -Infinity
+    if (key === 'yoy') return row.growthPct ?? -Infinity
+    if (key === 'newcomers') return row.current.newcomers
+    if (key === 'blessings') return row.current.blessings.total
+    return row.weekStart
+  }
+  return rows.sort((a, b) => {
+    const av = valueOf(a)
+    const bv = valueOf(b)
+    if (typeof av === 'string' || typeof bv === 'string') {
+      return String(av).localeCompare(String(bv)) * sign
+    }
+    return (av - bv) * sign
+  })
+})
 
 const title = computed(() => {
   if (props.view === 'quarters') return 'Quarterly comparison report'
@@ -216,18 +269,63 @@ const branchNewcomerChart = computed(() => {
         />
       </template>
     </PageHeader>
-    <SectionHubTabs group="reports" :active="String(route.path)" />
+    <SectionHubTabs group="reports" active="/reports/annual" />
+
+    <nav
+      aria-label="Annual report views"
+      class="mb-4 flex flex-wrap gap-1 rounded-xl border border-gray-200 bg-white p-1 dark:border-gray-800 dark:bg-gray-900"
+    >
+      <UButton
+        v-for="tab in [
+          { label: 'Annual', to: '/reports/annual', title: 'Annual year report' },
+          {
+            label: 'Qtr',
+            to: '/reports/quarters',
+            title: 'Quarterly comparisons (Q1–Q4)',
+          },
+          { label: 'Mth', to: '/reports/months', title: 'Monthly growth' },
+          { label: 'Wks', to: '/reports/weeks', title: 'Weekly growth' },
+          { label: 'Charts', to: '/reports/charts', title: 'Charts and trends' },
+        ]"
+        :key="tab.to"
+        :to="tab.to"
+        size="sm"
+        :variant="route.path === tab.to ? 'soft' : 'ghost'"
+        :color="route.path === tab.to ? 'primary' : 'neutral'"
+        :label="tab.label"
+        :title="tab.title"
+      />
+    </nav>
 
     <UCard class="mb-4">
-      <div class="grid gap-3 lg:grid-cols-[1fr_auto] lg:items-end">
+      <div class="grid gap-3 lg:grid-cols-[1fr_auto_auto] lg:items-end">
         <PageFilterBar v-model:scope="pageScope" />
+        <UFormField label="Service type">
+          <USelect
+            v-model="service"
+            :items="serviceOptions"
+            class="w-64"
+            aria-label="Filter report by service type"
+          />
+        </UFormField>
         <UFormField label="Report year">
           <USelect v-model="year" :items="yearOptions" class="w-32" />
         </UFormField>
       </div>
       <p v-if="report" class="mt-2 text-xs text-gray-500">
         {{ report.filters.scopeLabel }} · {{ report.filters.year }} compared with
-        {{ report.filters.priorYear }} · generated {{ report.filters.generatedAt }}
+        {{ report.filters.priorYear }}
+        <template v-if="selectedServiceLabel">
+          · service: {{ selectedServiceLabel }}
+        </template>
+        · generated {{ report.filters.generatedAt }}
+      </p>
+      <p
+        v-if="report?.filters.service"
+        class="mt-1 text-xs text-sky-700 dark:text-sky-300"
+      >
+        Service filter applies to attendance totals, growth and charts; newcomers,
+        blessings, programmes and milestones remain branch-wide.
       </p>
     </UCard>
 
@@ -355,6 +453,7 @@ const branchNewcomerChart = computed(() => {
                   </th>
                   <th class="px-2 py-2 text-right font-medium">Total</th>
                   <th class="px-2 py-2 text-right font-medium">Average</th>
+                  <th class="px-2 py-2 text-right font-medium">Peak</th>
                   <th class="px-2 py-2 text-right font-medium">
                     {{ report.filters.priorYear }} Freq
                   </th>
@@ -374,6 +473,9 @@ const branchNewcomerChart = computed(() => {
                   </td>
                   <td class="px-2 py-2 text-right tabular-nums">
                     {{ num(row.current.average) }}
+                  </td>
+                  <td class="px-2 py-2 text-right tabular-nums">
+                    {{ num(row.current.peak) }}
                   </td>
                   <td class="px-2 py-2 text-right tabular-nums">
                     {{ num(row.prior.frequency) }}
@@ -396,13 +498,18 @@ const branchNewcomerChart = computed(() => {
                   </td>
                 </tr>
                 <tr v-if="report.services.length === 0">
-                  <td colspan="8" class="px-2 py-4 text-gray-500">
+                  <td colspan="9" class="px-2 py-4 text-gray-500">
                     No attendance sessions found for this scope/year.
                   </td>
                 </tr>
               </tbody>
             </table>
           </div>
+          <p class="mt-2 text-xs text-gray-500">
+            For a branch, Average = total ÷ frequency and Peak = highest weekly
+            attendance. For a zone/area total, Average and Peak are the sum of each
+            branch's own average and peak, matching the branch annual compilation.
+          </p>
         </UCard>
 
         <div class="mb-4 grid gap-4 xl:grid-cols-2">
@@ -937,11 +1044,17 @@ const branchNewcomerChart = computed(() => {
           />
         </UCard>
         <UCard class="mb-4">
-          <template #header
-            ><h3 class="text-sm font-semibold">
-              Weekly growth — {{ report.filters.year }} vs {{ report.filters.priorYear }}
-            </h3></template
-          >
+          <template #header>
+            <div class="flex flex-wrap items-end justify-between gap-2">
+              <h3 class="text-sm font-semibold">
+                Weekly growth — {{ report.filters.year }} vs
+                {{ report.filters.priorYear }}
+              </h3>
+              <UFormField label="Sort weeks by">
+                <USelect v-model="sortWeeksBy" :items="weekSortOptions" class="w-60" />
+              </UFormField>
+            </div>
+          </template>
           <div class="max-h-[34rem] overflow-auto">
             <table class="min-w-full text-left text-sm">
               <thead class="sticky top-0 bg-white dark:bg-gray-900">
@@ -959,7 +1072,7 @@ const branchNewcomerChart = computed(() => {
                 </tr>
               </thead>
               <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                <tr v-for="w in report.weeks" :key="w.weekStart">
+                <tr v-for="w in sortedWeeks" :key="w.weekStart">
                   <td class="px-2 py-2 font-medium">{{ w.label }}</td>
                   <td class="px-2 py-2 text-right tabular-nums">
                     {{ num(w.current.attendance.frequency) }}

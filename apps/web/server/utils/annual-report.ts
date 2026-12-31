@@ -22,6 +22,7 @@ export interface AnnualReportFilters {
   area: string | null
   zone: string | null
   branch: string | null
+  service: string | null
   branchIds: string[]
   generatedAt: string
 }
@@ -30,6 +31,7 @@ export interface AnnualMetrics {
   frequency: number
   total: number
   average: number
+  peak: number
 }
 
 export interface AnnualBlessings {
@@ -166,6 +168,7 @@ export interface AnnualPeriodCard {
 
 export interface AnnualReport {
   filters: AnnualReportFilters
+  serviceOptions: Array<{ key: string; label: string }>
   summary: {
     current: AnnualPeriodStats
     prior: AnnualPeriodStats
@@ -404,10 +407,43 @@ function sheetBlessings(sheet: SheetRow): AnnualBlessings {
 }
 function aggregateMetrics(records: AttendanceRecord[]): AnnualMetrics {
   const total = records.reduce((sum, row) => sum + row.total, 0)
+  const peak = records.reduce((max, row) => Math.max(max, row.total), 0)
   return {
     frequency: records.length,
     total,
     average: records.length > 0 ? Math.round(total / records.length) : 0,
+    peak,
+  }
+}
+
+/** Service-row aggregate: frequency/total summed across branches; average and
+ * peak are the sum of each branch's own average/peak (the annual compilation
+ * convention used by the branch/zone/area annual table). For a single branch
+ * this equals total/frequency and max weekly attendance. */
+function aggregateServiceMetrics(records: AttendanceRecord[]): AnnualMetrics {
+  const byBranch = new Map<string, AttendanceRecord[]>()
+  for (const record of records) {
+    const list = byBranch.get(record.branchId) ?? []
+    list.push(record)
+    byBranch.set(record.branchId, list)
+  }
+  let frequency = 0
+  let total = 0
+  let averageSum = 0
+  let peakSum = 0
+  for (const branchRecords of byBranch.values()) {
+    const branchTotal = branchRecords.reduce((sum, row) => sum + row.total, 0)
+    const branchPeak = branchRecords.reduce((max, row) => Math.max(max, row.total), 0)
+    frequency += branchRecords.length
+    total += branchTotal
+    averageSum += branchRecords.length > 0 ? branchTotal / branchRecords.length : 0
+    peakSum += branchPeak
+  }
+  return {
+    frequency,
+    total,
+    average: frequency > 0 ? Math.round(averageSum) : 0,
+    peak: peakSum,
   }
 }
 function dateOfYear(date: string | null | undefined): number {
@@ -685,6 +721,17 @@ export async function buildAnnualReport(
   }
   const sheetById = new Map(sheets.map((s) => [String(s.id), s]))
   const totalBySheetId = new Map<string, number>()
+  const sheetServiceKeys = new Set<string>()
+  for (const session of sessions) {
+    if (!session.sheet_id || !branchIn(session.branch)) continue
+    const date = String(session.session_date ?? '').slice(0, 10)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !inRange(date, from, to)) continue
+    const total = Math.max(0, int(session.headcount_total))
+    if (total <= 0 || session.held === false) continue
+    const sheet = sheetById.get(String(session.sheet_id))
+    const info = serviceKeyFor(session, sheet)
+    sheetServiceKeys.add(`${String(session.branch)}|${date}|${info.key}`)
+  }
   const attendanceRecords: AttendanceRecord[] = []
   for (const session of sessions) {
     if (!branchIn(session.branch)) continue
@@ -695,6 +742,8 @@ export async function buildAnnualReport(
     if (total <= 0 || session.held === false) continue
     const sheet = session.sheet_id ? sheetById.get(String(session.sheet_id)) : undefined
     const info = serviceKeyFor(session, sheet)
+    const dedupeKey = `${String(session.branch)}|${date}|${info.key}`
+    if (!session.sheet_id && sheetServiceKeys.has(dedupeKey)) continue
     attendanceRecords.push({
       date,
       branchId: String(session.branch),
@@ -707,6 +756,35 @@ export async function buildAnnualReport(
       totalBySheetId.set(key, (totalBySheetId.get(key) ?? 0) + total)
     }
   }
+  // Service filter options come from the unfiltered attendance records.
+  const serviceOptionKeys = new Set(attendanceRecords.map((r) => r.serviceKey))
+  const serviceOptionOrder = [
+    ...SERVICE_ORDER.map((s) => s.key).filter((key) => serviceOptionKeys.has(key)),
+    ...[...serviceOptionKeys]
+      .filter((key) => key.startsWith('special:'))
+      .sort((a, b) => {
+        const curA = attendanceRecords
+          .filter((r) => r.serviceKey === a)
+          .reduce((sum, r) => sum + r.total, 0)
+        const curB = attendanceRecords
+          .filter((r) => r.serviceKey === b)
+          .reduce((sum, r) => sum + r.total, 0)
+        return curB - curA || serviceLabel(a).localeCompare(serviceLabel(b))
+      }),
+    ...[...serviceOptionKeys]
+      .filter(
+        (key) => !SERVICE_ORDER.some((s) => s.key === key) && !key.startsWith('special:'),
+      )
+      .sort(),
+  ]
+  const serviceOptions = serviceOptionOrder.map((key) => ({
+    key,
+    label: serviceLabel(key),
+  }))
+  const selectedService = String(query.service ?? '').trim()
+  const effectiveRecords = selectedService
+    ? attendanceRecords.filter((r) => r.serviceKey === selectedService)
+    : attendanceRecords
 
   // Newcomers: imported weekly newcomer count rows, with visitors register
   // fallback only when a branch/year has no sheet newcomer counts.
@@ -865,7 +943,7 @@ export async function buildAnnualReport(
     toDate: string,
     branchFilterSet?: Set<string>,
   ): AnnualPeriodStats => {
-    const recs = attendanceRecords.filter(
+    const recs = effectiveRecords.filter(
       (r) =>
         inRange(r.date, fromDate, toDate) &&
         (!branchFilterSet || branchFilterSet.has(r.branchId)),
@@ -918,10 +996,12 @@ export async function buildAnnualReport(
     }
     return map
   }
-  const currentRecords = attendanceRecords.filter((r) => dateOfYear(r.date) === year)
-  const priorRecords = attendanceRecords.filter((r) => dateOfYear(r.date) === priorYear)
-  const curGroups = groupServices(currentRecords)
-  const priorGroups = groupServices(priorRecords)
+  const allCurrentRecords = attendanceRecords.filter((r) => dateOfYear(r.date) === year)
+  const currentRecords = effectiveRecords.filter((r) => dateOfYear(r.date) === year)
+  const curGroups = groupServices(allCurrentRecords)
+  const priorGroups = groupServices(
+    attendanceRecords.filter((r) => dateOfYear(r.date) === priorYear),
+  )
   const serviceKeys = new Set<string>([...curGroups.keys(), ...priorGroups.keys()])
   const orderedKeys = [
     ...SERVICE_ORDER.map((s) => s.key).filter((key) => serviceKeys.has(key)),
@@ -939,8 +1019,8 @@ export async function buildAnnualReport(
       .sort(),
   ]
   const services: AnnualServiceRow[] = orderedKeys.map((key) => {
-    const cur = aggregateMetrics(curGroups.get(key) ?? [])
-    const pre = aggregateMetrics(priorGroups.get(key) ?? [])
+    const cur = aggregateServiceMetrics(curGroups.get(key) ?? [])
+    const pre = aggregateServiceMetrics(priorGroups.get(key) ?? [])
     return {
       key,
       label: serviceLabel(key),
@@ -1377,10 +1457,10 @@ export async function buildAnnualReport(
     periodCard('ytd', 'Year to date', ytdFrom, cutoff),
   ]
 
-  const currentBible = currentRecords
+  const currentBible = allCurrentRecords
     .filter((r) => r.serviceKey === 'bible_study')
     .reduce((sum, r) => sum + r.total, 0)
-  const currentConference = currentRecords
+  const currentConference = allCurrentRecords
     .filter((r) => r.serviceKey === 'conference_centre')
     .reduce((sum, r) => sum + r.total, 0)
 
@@ -1393,9 +1473,11 @@ export async function buildAnnualReport(
       area: areaParam || null,
       zone: zoneParam || null,
       branch: branchParam || null,
+      service: selectedService || null,
       branchIds,
       generatedAt: now,
     },
+    serviceOptions,
     summary: {
       current,
       prior,
