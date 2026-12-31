@@ -78,12 +78,20 @@ async function setStatus(status: string) {
             <dd>{{ data.data.effective_date ?? '—' }}</dd>
           </div>
           <div class="flex justify-between gap-4">
+            <dt class="text-gray-500">Person</dt>
+            <dd>{{ data.data.person_name ?? data.data.person }}</dd>
+          </div>
+          <div class="flex justify-between gap-4">
             <dt class="text-gray-500">From</dt>
-            <dd>{{ data.data.from_branch }}</dd>
+            <dd>{{ data.data.from_branch_name ?? data.data.from_branch }}</dd>
           </div>
           <div class="flex justify-between gap-4">
             <dt class="text-gray-500">To</dt>
-            <dd>{{ data.data.to_branch }}</dd>
+            <dd>
+              {{
+                data.data.to_display ?? data.data.to_branch_name ?? data.data.to_branch
+              }}
+            </dd>
           </div>
           <div class="col-span-2">
             <dt class="text-gray-500">Reason</dt>

@@ -6,6 +6,7 @@ import {
   stripHiddenMany,
 } from '../../utils/portal'
 import { logScopedQuery, transferScope } from '../../utils/office'
+import { enrichTransferRows } from '../../utils/transfer-display'
 
 /**
  * GET /api/transfers?status=&page=&limit=&sort=
@@ -46,5 +47,6 @@ export default defineEventHandler(async (event) => {
       sort: filters.sort,
     },
   )
-  return { data: stripHiddenMany(scope, 'transfers', data), meta }
+  const visible = stripHiddenMany(scope, 'transfers', data)
+  return { data: await enrichTransferRows(event, scope, visible), meta }
 })

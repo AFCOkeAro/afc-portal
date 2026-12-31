@@ -26,6 +26,10 @@ function pct(value: number | null | undefined): string {
 function range(from: string, to: string): string {
   return `${from} to ${to}`
 }
+function freqCell(metrics: { frequency: number }, notHeld: number): string {
+  if (metrics.frequency === 0 && notHeld > 0) return 'Not held'
+  return n(metrics.frequency)
+}
 function growthPct(current: number, prior: number): number | null {
   if (!Number.isFinite(current) || !Number.isFinite(prior) || prior === 0) return null
   return Math.round(((current - prior) / prior) * 100)
@@ -172,11 +176,11 @@ function buildAnnualDocument(
     headerRows: comparisonHeaderRows(currentLabel, priorLabel, 'Service', serviceMetrics),
     rows: coreServices.map((row) => [
       row.label,
-      n(row.current.frequency),
+      freqCell(row.current, row.notHeld?.current ?? 0),
       n(row.current.total),
       n(row.current.average),
       n(row.current.peak),
-      n(row.prior.frequency),
+      freqCell(row.prior, row.notHeld?.prior ?? 0),
       n(row.prior.total),
       n(row.prior.average),
       n(row.prior.peak),
@@ -286,7 +290,7 @@ function buildAnnualDocument(
       row.date,
       row.branchName,
       row.programme,
-      n(row.attendance),
+      row.notHeld ? 'Not held' : n(row.attendance),
       `₦${money(row.cost)}`,
       n(row.blessings.total),
     ]),

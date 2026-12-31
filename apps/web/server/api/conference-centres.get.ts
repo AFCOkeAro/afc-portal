@@ -138,24 +138,43 @@ export default defineEventHandler(async (event): Promise<ConferenceCentreSummary
         .map((entry) => (entry.row.leader ? String(entry.row.leader) : ''))
         .filter(Boolean),
     )
-    return [...grouped.values()].map(({ row, branches }) => {
-      const anchorId = branches.find(
-        (entry) => normName(entry.name) === normName(row.name),
-      )?.id
-      const ordered = [...branches].sort((a, b) => {
-        if (a.id === anchorId) return -1
-        if (b.id === anchorId) return 1
-        return a.name.localeCompare(b.name)
-      })
-      return {
-        ...row,
-        id: String(row.id),
-        leader_name: row.leader
-          ? (peopleMap.get(String(row.leader))?.name ?? null)
-          : null,
-        branches: ordered,
-      }
-    })
+    return (
+      [...grouped.values()]
+        // A conference centre only belongs to the branch that actually serves
+        // as that centre (anchor branch name matches the centre name). Connected
+        // branches remain listed under `branches` but never masquerade as the
+        // centre itself.
+        .filter(({ row, branches }) => {
+          const rowBranchName = row.branch
+            ? (branchNameMap.get(String(row.branch)) ?? '')
+            : ''
+          const hasAnchor = branches.some(
+            (entry) => normName(entry.name) === normName(row.name),
+          )
+          return (
+            hasAnchor ||
+            (rowBranchName !== '' && normName(rowBranchName) === normName(row.name))
+          )
+        })
+        .map(({ row, branches }) => {
+          const anchorId = branches.find(
+            (entry) => normName(entry.name) === normName(row.name),
+          )?.id
+          const ordered = [...branches].sort((a, b) => {
+            if (a.id === anchorId) return -1
+            if (b.id === anchorId) return 1
+            return a.name.localeCompare(b.name)
+          })
+          return {
+            ...row,
+            id: String(row.id),
+            leader_name: row.leader
+              ? (peopleMap.get(String(row.leader))?.name ?? null)
+              : null,
+            branches: ordered,
+          }
+        })
+    )
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error
     throwStoreUnavailable(error, 'conference_centre_store', '0002')

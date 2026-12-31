@@ -138,6 +138,10 @@ function pct(value: number | null | undefined): string {
   if (value === null || value === undefined) return '—'
   return `${value > 0 ? '+' : ''}${value}%`
 }
+function freqText(metrics: { frequency: number }, notHeld: number): string {
+  if (metrics.frequency === 0 && notHeld > 0) return 'Not held'
+  return num(metrics.frequency)
+}
 function num(value: number | null | undefined): string {
   return formatInt(value ?? 0)
 }
@@ -469,7 +473,7 @@ const branchNewcomerChart = computed(() => {
                 <tr v-for="row in report.services" :key="row.key">
                   <td class="px-2 py-2 font-medium">{{ row.label }}</td>
                   <td class="px-2 py-2 text-right tabular-nums">
-                    {{ num(row.current.frequency) }}
+                    {{ freqText(row.current, row.notHeld?.current ?? 0) }}
                   </td>
                   <td class="px-2 py-2 text-right tabular-nums">
                     {{ num(row.current.total) }}
@@ -481,7 +485,7 @@ const branchNewcomerChart = computed(() => {
                     {{ num(row.current.peak) }}
                   </td>
                   <td class="px-2 py-2 text-right tabular-nums">
-                    {{ num(row.prior.frequency) }}
+                    {{ freqText(row.prior, row.notHeld?.prior ?? 0) }}
                   </td>
                   <td class="px-2 py-2 text-right tabular-nums">
                     {{ num(row.prior.total) }}

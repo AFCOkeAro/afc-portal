@@ -1337,6 +1337,9 @@ export async function buildHierarchyProfile(
         )
       for (const centre of centres) {
         const centreName = String(centre.name)
+        // A branch profile only carries its own conference centre when that
+        // branch is the centre location; connected branches are not centres.
+        if (kind === 'branch' && !centreAnchorRow(centreName, centre)) continue
         const existing = firstRowByCentre.get(centreName)
         if (
           !existing ||

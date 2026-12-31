@@ -53,6 +53,23 @@ export function exactClaimMatches(
 }
 
 /**
+ * Tolerant surname match for review candidates (not auto-linking): the
+ * public claim form asks for a surname, and many workers type their full
+ * name there ("Omopariola Emmanuel Seun"). Match the person's surname when
+ * it is one of the claim's name tokens; exact-surname matches still pass.
+ */
+function candidateSurnameMatches(personLast: unknown, claimSurname: string): boolean {
+  const last = normalizeSurname(String(personLast ?? ''))
+  const claim = normalizeSurname(claimSurname)
+  if (!last || !claim) return false
+  if (last === claim) return true
+  const claimTokens = claim.split(/[\s-]+/).filter(Boolean)
+  const lastTokens = last.split(/[\s-]+/).filter(Boolean)
+  if (claimTokens.includes(last)) return true
+  return lastTokens.length > 0 && lastTokens.every((token) => claimTokens.includes(token))
+}
+
+/**
  * Candidate lookup with the server token (public claimants have no token
  * of their own). DOB narrows first, then a loose surname fragment, then the
  * exact pass in code. Best-effort: a store failure yields no candidates,
@@ -63,29 +80,50 @@ export async function findClaimCandidates(
   serverToken: string,
   surname: string,
   dateOfBirth: string,
+  email?: string | null,
 ): Promise<ClaimPersonRow[]> {
   try {
     const key = normalizeSurname(surname)
     const dob = String(dateOfBirth ?? '').slice(0, 10)
-    if (!key || !dob || !serverToken) return []
+    const claimEmail = String(email ?? '')
+      .trim()
+      .toLowerCase()
+    if ((!key || !dob) && !claimEmail) return []
+    if (!serverToken) return []
     const fragment = key.replace(/[^a-z]/g, '').slice(0, 4) || key.slice(0, 2)
-    const response = await directusFetch<{ data: ClaimPersonRow[] }>(
-      event,
-      '/items/people',
-      {
-        accessToken: serverToken,
-        query: {
-          filter: {
-            date_of_birth: { _eq: dob },
-            last_name: { _icontains: fragment },
-            status: { _eq: 'active' },
-          },
-          fields: 'id,first_name,last_name,date_of_birth,photo_file,branch',
-          limit: 25,
-        },
+    const clauses: Array<Record<string, unknown>> = []
+    if (key) {
+      clauses.push({
+        date_of_birth: { _eq: dob },
+        last_name: { _icontains: fragment },
+        status: { _eq: 'active' },
+      })
+    }
+    if (claimEmail) {
+      clauses.push({ email: { _icontains: claimEmail }, status: { _eq: 'active' } })
+    }
+    const response = await directusFetch<{
+      data: Array<ClaimPersonRow & { email?: string | null }>
+    }>(event, '/items/people', {
+      accessToken: serverToken,
+      query: {
+        filter: clauses.length === 1 ? clauses[0] : { _or: clauses },
+        fields: 'id,first_name,last_name,date_of_birth,photo_file,branch,email',
+        limit: 25,
       },
-    ).catch(() => null)
-    return exactClaimMatches(response?.data ?? [], surname, dateOfBirth)
+    }).catch(() => null)
+    return (response?.data ?? []).filter((row) => {
+      const emailHit =
+        claimEmail !== '' &&
+        String(row.email ?? '')
+          .trim()
+          .toLowerCase() === claimEmail
+      const surnameHit =
+        key !== '' &&
+        String(row.date_of_birth ?? '').slice(0, 10) === dob &&
+        candidateSurnameMatches(row.last_name, surname)
+      return emailHit || surnameHit
+    })
   } catch {
     return []
   }

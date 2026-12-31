@@ -196,6 +196,7 @@ export default defineEventHandler(async (event) => {
       token,
       String(claim.surname ?? ''),
       String(claim.date_of_birth ?? ''),
+      claimEmail || null,
     )
     if (candidates.length === 1) personId = candidates[0]!.id
   }

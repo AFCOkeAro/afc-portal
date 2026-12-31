@@ -76,6 +76,51 @@ const rejectReason = ref('')
 const actionError = ref('')
 const actionBusy = ref(false)
 const actionDone = ref('')
+const personQuery = ref('')
+const personResults = ref<Array<{ id: string; label: string }>>([])
+const personSearching = ref(false)
+
+function errText(cause: unknown, fallback: string): string {
+  const message = (cause as { message?: string } | null)?.message
+  if (typeof message === 'string' && message.trim() !== '') return message
+  const dataMessage = (cause as { data?: { message?: string } } | null)?.data?.message
+  return typeof dataMessage === 'string' && dataMessage.trim() !== ''
+    ? dataMessage
+    : fallback
+}
+
+async function searchClaimPerson(): Promise<void> {
+  const term = personQuery.value.trim()
+  if (term.length < 2) {
+    personResults.value = []
+    return
+  }
+  personSearching.value = true
+  try {
+    const response = await api.get<{ data: Array<Record<string, unknown>> }>(
+      '/api/people',
+      { query: { search: term, limit: 8, status: 'active' } },
+    )
+    personResults.value = (response.data ?? []).map((row) => ({
+      id: String(row.id),
+      label: String(
+        row.preferred_name ||
+          [row.first_name, row.last_name].filter(Boolean).join(' ') ||
+          'Unnamed person',
+      ),
+    }))
+  } catch {
+    personResults.value = []
+  } finally {
+    personSearching.value = false
+  }
+}
+
+function chooseClaimPerson(row: { id: string }): void {
+  personChoice.value = row.id
+  personResults.value = []
+  personQuery.value = ''
+}
 
 const statusOptions = [
   { label: 'Pending', value: 'pending' },
@@ -93,9 +138,7 @@ async function load(): Promise<void> {
     })
     rows.value = response.data
   } catch (cause) {
-    error.value =
-      (cause as { data?: { message?: string } })?.data?.message ??
-      'Could not load the claims.'
+    error.value = errText(cause, 'Could not load the claims.')
   } finally {
     loading.value = false
   }
@@ -122,9 +165,7 @@ async function open(row: ClaimRow): Promise<void> {
     else if (response.candidates.length === 1)
       personChoice.value = response.candidates[0]!.id
   } catch (cause) {
-    actionError.value =
-      (cause as { data?: { message?: string } })?.data?.message ??
-      'Could not open the claim.'
+    actionError.value = errText(cause, 'Could not open the claim.')
     selected.value = null
   } finally {
     detailLoading.value = false
@@ -157,9 +198,7 @@ async function approve(): Promise<void> {
     selected.value = null
     await load()
   } catch (cause) {
-    actionError.value =
-      (cause as { data?: { message?: string } })?.data?.message ??
-      'Could not approve the claim.'
+    actionError.value = errText(cause, 'Could not approve the claim.')
   } finally {
     actionBusy.value = false
   }
@@ -181,9 +220,7 @@ async function reject(): Promise<void> {
     selected.value = null
     await load()
   } catch (cause) {
-    actionError.value =
-      (cause as { data?: { message?: string } })?.data?.message ??
-      'Could not reject the claim.'
+    actionError.value = errText(cause, 'Could not reject the claim.')
   } finally {
     actionBusy.value = false
   }
@@ -350,7 +387,8 @@ watch(status, () => {
         <div class="mt-3">
           <p class="text-sm font-medium">Matching worker records (surname + DOB)</p>
           <p v-if="selected.candidates.length === 0" class="text-sm text-gray-500">
-            No exact match — confirm identity in person before approving.
+            No exact match — search for the worker record below or confirm identity in
+            person before approving.
           </p>
           <label
             v-for="candidate in selected.candidates"
@@ -360,6 +398,37 @@ watch(status, () => {
             <input v-model="personChoice" type="radio" :value="candidate.id" />
             {{ candidate.display_name }} · {{ candidate.date_of_birth }}
           </label>
+          <div class="mt-2 flex gap-2">
+            <UInput
+              v-model="personQuery"
+              placeholder="Search worker record by name…"
+              class="flex-1"
+              aria-label="Search worker record for this claim"
+              @keyup.enter="searchClaimPerson"
+            />
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
+              label="Search"
+              :loading="personSearching"
+              @click="searchClaimPerson"
+            />
+          </div>
+          <div v-if="personResults.length > 0" class="mt-2 space-y-1">
+            <button
+              v-for="person in personResults"
+              :key="person.id"
+              type="button"
+              class="block w-full rounded border px-2 py-1 text-left text-sm hover:bg-gray-50"
+              @click="chooseClaimPerson(person)"
+            >
+              {{ person.label }}
+            </button>
+          </div>
+          <p v-if="personChoice" class="mt-1 text-xs text-gray-500">
+            Linked person selected — approval will use this record.
+          </p>
         </div>
 
         <UAlert

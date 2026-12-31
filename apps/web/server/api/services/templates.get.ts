@@ -4,6 +4,7 @@ import {
   type WorshipTemplate,
 } from '@afc/shared'
 import { getPortalScope, requireCan } from '../../utils/portal'
+import { loadEffectiveWorshipTemplates } from '../../utils/service-templates'
 
 export interface WorshipTemplateRow extends WorshipTemplate {
   durationMin: number
@@ -26,8 +27,11 @@ export default defineEventHandler(
     const scope = await getPortalScope(event)
     requireCan(scope, 'sunday_services', 'read')
 
+    const templates = await loadEffectiveWorshipTemplates(event, scope).catch(() =>
+      WORSHIP_TEMPLATES.map((template) => ({ ...template, items: [...template.items] })),
+    )
     return {
-      data: WORSHIP_TEMPLATES.map((template) => ({
+      data: templates.map((template) => ({
         ...template,
         durationMin: worshipTemplateDuration(template),
       })),

@@ -60,6 +60,7 @@ export default defineEventHandler(async (event) => {
     token,
     String(claim.surname ?? ''),
     String(claim.date_of_birth ?? ''),
+    typeof claim.email === 'string' ? claim.email : null,
   )
 
   let linked: Record<string, unknown> | null = null

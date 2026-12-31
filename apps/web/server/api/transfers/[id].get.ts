@@ -1,5 +1,6 @@
 import { findScopedItem, getPortalScope, listItems, requireCan } from '../../utils/portal'
 import { transferScope } from '../../utils/office'
+import { enrichTransferRows, humaniseTransferDetail } from '../../utils/transfer-display'
 
 /**
  * GET /api/transfers/:id — scoped detail with the audit trail.
@@ -31,5 +32,12 @@ export default defineEventHandler(async (event) => {
       limit: 100,
     },
   )
-  return { data: row, audit: trail.data }
+  const [enriched] = await enrichTransferRows(event, scope, [row])
+  return {
+    data: enriched ?? row,
+    audit: trail.data.map((entry) => ({
+      ...entry,
+      detail: humaniseTransferDetail(entry.detail, enriched ? [enriched] : [row]),
+    })),
+  }
 })

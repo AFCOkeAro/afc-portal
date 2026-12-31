@@ -10,6 +10,7 @@ import {
 } from '../../utils/portal'
 import { logScopedQuery, writeOfficeAudit } from '../../utils/office'
 import { notifyTelegramScope, telegramPortalLink } from '../../utils/telegram-notify'
+import { isPastorPerson } from '../../utils/pastor-people'
 
 /**
  * POST /api/leave-requests — file a leave request (AFC-1058 cutover over
@@ -37,6 +38,34 @@ export default defineEventHandler(async (event) => {
       data: {
         code: 'validation_error',
         fields: { end_date: 'Must not precede start date' },
+      },
+    })
+  }
+  if (!form.requester_person) {
+    throw createError({
+      statusCode: 422,
+      statusMessage: 'Choose the Pastor this leave request is for',
+      data: {
+        code: 'validation_error',
+        fields: { requester_person: 'Choose the Pastor' },
+      },
+    })
+  }
+  const pastorCheck = await isPastorPerson(event, scope, form.requester_person)
+  if (!pastorCheck.person) {
+    throw createError({
+      statusCode: 404,
+      statusMessage: 'That Pastor record was not found in your scope',
+      data: { code: 'not_found' },
+    })
+  }
+  if (!pastorCheck.isPastor) {
+    throw createError({
+      statusCode: 422,
+      statusMessage: 'Leave requests can only be submitted for Pastors',
+      data: {
+        code: 'pastor_only',
+        fields: { requester_person: 'Choose a Pastor' },
       },
     })
   }
@@ -113,8 +142,9 @@ export default defineEventHandler(async (event) => {
     branchIds: [branch],
     extraPersonIds: [form.requester_person, scope.session.user.personId],
     text: [
-      '📝 New leave request — awaiting approval',
-      `Requester: ${scope.session.user.firstName || scope.session.user.email}`,
+      '📝 New Pastor leave request — awaiting approval',
+      `Pastor: ${String(pastorCheck.person.last_name ?? '')} ${String(pastorCheck.person.first_name ?? '')}`.trim(),
+      `Filed by: ${scope.session.user.firstName || scope.session.user.email}`,
       `Dates: ${form.start_date} to ${form.end_date} (${form.leave_type})`,
       `Open: ${telegramPortalLink(event, '/leave')}`,
     ].join('\n'),

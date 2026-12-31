@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { COLLECTIONS } from '@afc/shared'
+import {
+  COLLECTIONS,
+  FUNERAL_PROGRAMME_TEMPLATE,
+  FUNERAL_SAMPLE_SONGS,
+  programmeTemplateLines,
+} from '@afc/shared'
 
 /**
  * Funeral detail (AFC-884, AFC-899 tabbed submenu): one Family menu entry,
@@ -66,6 +71,33 @@ const newSong = ref('')
 const datesForm = ref({ service_of_songs_date: '', funeral_date: '' })
 const attendanceForm = ref({ service_of_songs_attendance: '', funeral_attendance: '' })
 const notesForm = ref('')
+const programmePreview = computed(() =>
+  programmeTemplateLines(
+    FUNERAL_PROGRAMME_TEMPLATE,
+    detail.value?.songs ?? [],
+    FUNERAL_SAMPLE_SONGS,
+  ),
+)
+
+async function loadSampleSongs(): Promise<void> {
+  if (!detail.value) return
+  const existing = detail.value.songs.map((song: string) => song.trim().toLowerCase())
+  const merged = [
+    ...detail.value.songs,
+    ...FUNERAL_SAMPLE_SONGS.filter((song) => !existing.includes(song.toLowerCase())),
+  ]
+  saving.value = true
+  actionError.value = ''
+  try {
+    await api.patch(`/api/funerals/${detail.value.id}`, { songs: merged })
+    await loadFuneral()
+  } catch (cause) {
+    actionError.value =
+      (cause as { message?: string }).message ?? 'Could not load the sample songs'
+  } finally {
+    saving.value = false
+  }
+}
 
 function docHref(slot: 'death_certificate' | 'consent_letter'): string {
   return `/api/funerals/${id}/documents?slot=${slot}`
@@ -489,7 +521,7 @@ onMounted(() => {
             <div class="mt-3 flex gap-2">
               <UInput
                 v-model="newSong"
-                placeholder="Song title — choir, hymn, special…"
+                placeholder="e.g. Amazing Grace — choir, hymn, special…"
                 class="flex-1"
                 aria-label="New song title"
                 @keyup.enter="addSong"
@@ -497,8 +529,17 @@ onMounted(() => {
               <UButton size="sm" label="Add" :loading="saving" @click="addSong" />
             </div>
             <UButton
-              v-if="detail.stage === 'reported'"
               class="mt-3"
+              size="sm"
+              color="neutral"
+              variant="outline"
+              label="Use sample songs"
+              :loading="saving"
+              @click="loadSampleSongs"
+            />
+            <UButton
+              v-if="detail.stage === 'reported'"
+              class="mt-3 ml-2"
               size="sm"
               label="Music director: approve programme"
               :loading="saving"
@@ -508,6 +549,21 @@ onMounted(() => {
               Approved {{ detail.programme_approved_at.slice(0, 10) }}
             </p>
           </PermissionGate>
+        </UCard>
+        <UCard class="mt-4">
+          <template #header>
+            <h2 class="text-sm font-semibold">Funeral programme template</h2>
+          </template>
+          <p class="mb-2 text-xs text-gray-500">
+            Sample order of service — song slots use the selected songs, or the
+            placeholder sample until songs are added.
+          </p>
+          <ol class="space-y-1 text-sm text-gray-700 dark:text-gray-300">
+            <li v-for="(row, index) in programmePreview" :key="index">
+              <span class="font-medium">{{ index + 1 }}. {{ row.label }}</span>
+              <span v-if="row.song" class="text-gray-500"> — {{ row.song }}</span>
+            </li>
+          </ol>
         </UCard>
       </section>
 
