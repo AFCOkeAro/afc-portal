@@ -23,6 +23,7 @@ interface SheetHistoryRow {
   approval_status?: string | null
   approval_note?: string | null
   total_cost?: number | null
+  is_quarterly_combined?: boolean | null
 }
 
 /**
@@ -59,7 +60,7 @@ export default defineEventHandler(async (event) => {
         query: {
           filter: { branch: { _eq: branch } },
           fields:
-            'id,kind,service_date,special_program,special_note,source,created_at,updated_at,salvation,sanctification,baptism_holy_ghost,healing,reanointing,other_count,approval_status,approval_note,total_cost',
+            'id,kind,service_date,special_program,special_note,source,created_at,updated_at,salvation,sanctification,baptism_holy_ghost,healing,reanointing,other_count,approval_status,approval_note,total_cost,is_quarterly_combined',
           sort: '-service_date,-updated_at',
           limit,
         },
@@ -190,6 +191,7 @@ export default defineEventHandler(async (event) => {
         approval_status: row.approval_status ?? 'approved',
         approval_note: row.approval_note ?? null,
         total_cost: Number(row.total_cost ?? 0),
+        is_quarterly_combined: row.is_quarterly_combined === true,
       }
     })
     // Sudden increase/decrease signal: compare each Sunday sheet total with

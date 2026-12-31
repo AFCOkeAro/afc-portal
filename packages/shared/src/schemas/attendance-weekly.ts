@@ -335,6 +335,8 @@ export const attendanceSheetPutSchema = z.object({
   child_dedications: z.array(attendanceChildDedicationSchema).max(100).optional(),
   bible_study_submitted: z.boolean().optional(),
   teachers_conference_submitted: z.boolean().optional(),
+  /** True for a quarterly combined area conference meeting (0306). */
+  is_quarterly_combined: z.boolean().optional(),
   blessings: z
     .object({
       salvation: blessingCount,

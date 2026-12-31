@@ -346,6 +346,9 @@ export default defineEventHandler(async (event) => {
         : form.kind === 'special' || form.cost_breakdown !== undefined
           ? { total_cost: breakdownTotal }
           : {}),
+      ...(form.kind === 'conference_centre' && form.is_quarterly_combined !== undefined
+        ? { is_quarterly_combined: form.is_quarterly_combined === true }
+        : {}),
       approval_status: approvalStatus,
       approval_note:
         approvalStatus === 'pending'
