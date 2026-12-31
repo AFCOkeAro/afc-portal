@@ -198,7 +198,7 @@ export interface AnnualFinanceAmounts {
   income: number
   intervention: number
   faithCity: number
-  wecaRemittance: number
+  missionaryFunds: number
 }
 
 export interface AnnualFinanceMonthRow {
@@ -389,7 +389,7 @@ interface WecaReturnRow {
   financial_record?: string | null
   branch?: string | null
   period?: string | null
-  total_due?: number | string | null
+  computed_mf?: number | string | null
 }
 interface AttendanceRecord {
   date: string
@@ -1774,7 +1774,7 @@ export async function buildAnnualReport(
         income: 0,
         intervention: 0,
         faithCity: 0,
-        wecaRemittance: 0,
+        missionaryFunds: 0,
       })
       const recordsByMonth = new Map<string, AnnualFinanceAmounts>()
       const recordedMonths = new Set<string>()
@@ -1802,7 +1802,7 @@ export async function buildAnnualReport(
             event,
             scope,
             'weca_returns',
-            ['financial_record', 'branch', 'period', 'total_due'],
+            ['financial_record', 'branch', 'period', 'computed_mf'],
             {
               _and: [
                 branchFilter,
@@ -1822,11 +1822,12 @@ export async function buildAnnualReport(
               : undefined
             if (!monthKey) continue
             const amounts = recordsByMonth.get(monthKey) ?? emptyAmounts()
-            amounts.wecaRemittance += num(row.total_due)
+            // 10% and/or 20% Missionary Funds (MF) computed per branch/month.
+            amounts.missionaryFunds += num(row.computed_mf)
             recordsByMonth.set(monthKey, amounts)
           }
         } catch {
-          warnings.push('weca_remittance_unavailable')
+          warnings.push('missionary_funds_unavailable')
         }
       }
       const currentTotal = emptyAmounts()
@@ -1841,11 +1842,11 @@ export async function buildAnnualReport(
         currentTotal.income += cur.income
         currentTotal.intervention += cur.intervention
         currentTotal.faithCity += cur.faithCity
-        currentTotal.wecaRemittance += cur.wecaRemittance
+        currentTotal.missionaryFunds += cur.missionaryFunds
         priorTotal.income += pre.income
         priorTotal.intervention += pre.intervention
         priorTotal.faithCity += pre.faithCity
-        priorTotal.wecaRemittance += pre.wecaRemittance
+        priorTotal.missionaryFunds += pre.missionaryFunds
         financeMonths.push({
           month,
           label: monthLabel(month),
