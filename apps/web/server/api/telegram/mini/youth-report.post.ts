@@ -2,6 +2,13 @@ import { z } from 'zod'
 import { formatFriendlyMonth } from '@afc/shared'
 import { directusFetch } from '../../../utils/directus'
 import { notifyBranchSubmission } from '../../../utils/telegram-notify'
+import { uploadPhotoFiles } from '../../../utils/photo-attachments'
+import {
+  MAX_TELEGRAM_YOUTH_PHOTOS,
+  assertTelegramReportPhotoCapacity,
+  readTelegramReportRequest,
+  validateTelegramReportPhotos,
+} from '../../../utils/telegram-mini-reports'
 import {
   miniBranchInScope,
   resolveTelegramMiniAccess,
@@ -47,7 +54,7 @@ const schema = z.object({
   next_month_plans: optional(4000),
 })
 
-/** POST /api/telegram/mini/youth-report — submit a branch youth monthly report. */
+/** POST /api/telegram/mini/youth-report — submit or update a branch youth monthly report. */
 export default defineEventHandler(async (event) => {
   const { chatId } = verifyTelegramMiniRequest(event)
   const access = await resolveTelegramMiniAccess(event, chatId)
@@ -61,7 +68,9 @@ export default defineEventHandler(async (event) => {
       data: { code: 'forbidden' },
     })
   }
-  const parsed = schema.safeParse(await readBody(event))
+  const { raw, photos } = await readTelegramReportRequest(event)
+  validateTelegramReportPhotos(photos, MAX_TELEGRAM_YOUTH_PHOTOS)
+  const parsed = schema.safeParse(raw)
   if (!parsed.success) {
     throw createError({
       statusCode: 400,
@@ -88,6 +97,31 @@ export default defineEventHandler(async (event) => {
     const branch = branchRes.data
     if (!branch) {
       throw createError({ statusCode: 404, statusMessage: 'Branch not found' })
+    }
+    const existing = await directusFetch<{ data: Array<{ id: string }> }>(
+      event,
+      '/items/youth_monthly_reports',
+      {
+        accessToken: token,
+        query: {
+          filter: {
+            branch: { _eq: form.branch },
+            report_month: { _eq: form.report_month },
+          },
+          fields: 'id',
+          limit: 1,
+        },
+      },
+    )
+    const existingId = existing.data?.[0] ? String(existing.data[0].id) : null
+    if (existingId) {
+      await assertTelegramReportPhotoCapacity(
+        event,
+        'youth_monthly_report',
+        existingId,
+        photos.length,
+        MAX_TELEGRAM_YOUTH_PHOTOS,
+      )
     }
     const now = new Date().toISOString()
     let reporterPhone: string | null = null
@@ -132,24 +166,9 @@ export default defineEventHandler(async (event) => {
       submitted_at: now,
       updated_at: now,
     }
-    const existing = await directusFetch<{ data: Array<{ id: string }> }>(
-      event,
-      '/items/youth_monthly_reports',
-      {
-        accessToken: token,
-        query: {
-          filter: {
-            branch: { _eq: form.branch },
-            report_month: { _eq: form.report_month },
-          },
-          fields: 'id',
-          limit: 1,
-        },
-      },
-    )
     let reportId = ''
-    if (existing.data?.[0]) {
-      reportId = String(existing.data[0].id)
+    if (existingId) {
+      reportId = existingId
       await directusFetch(event, `/items/youth_monthly_reports/${reportId}`, {
         method: 'PATCH',
         accessToken: token,
@@ -167,19 +186,29 @@ export default defineEventHandler(async (event) => {
       )
       reportId = String(created.data.id)
     }
+    if (photos.length > 0) {
+      await uploadPhotoFiles(event, photos, {
+        entityType: 'youth_monthly_report',
+        entityId: reportId,
+        uploadedBy: access.userId,
+      })
+    }
     await notifyBranchSubmission(event, {
       branchId: form.branch,
       includeYouthOfficers: true,
-      title: 'Youth monthly report submitted from Telegram',
+      title: existingId
+        ? 'Youth monthly report updated from Telegram'
+        : 'Youth monthly report submitted from Telegram',
       lines: [
         `Month: ${formatFriendlyMonth(form.report_month)}`,
         `Youth attendance: ${form.youth_attendance_total}`,
         `Prayer attendance: ${form.prayer_attendance_total}`,
         `Souls won: ${form.souls_won}`,
+        `Photos: ${photos.length}`,
       ],
       path: '/youth/monthly-reports',
     }).catch(() => 0)
-    return { data: { id: reportId } }
+    return { data: { id: reportId, photos_uploaded: photos.length } }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error
     throw createError({
