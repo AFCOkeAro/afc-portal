@@ -1656,6 +1656,7 @@ async function loadSheet(): Promise<void> {
 
 async function refreshCataloguesAndLoad(): Promise<void> {
   if (!branchId.value) return
+  rememberBranch(branchId.value)
   sheetIsConferenceBranch.value = false
   try {
     const cat = await api.get<{
@@ -1887,6 +1888,7 @@ const blessingsTotal = computed(
 
 /* ---- Offline-friendly auto-saved draft (localStorage) ---- */
 const DRAFT_PREFIX = 'afc-attendance-draft:v2:'
+const LAST_BRANCH_KEY = 'afc-attendance-last-branch:v1'
 const draftSavedAt = ref<string | null>(null)
 const draftRestoredAt = ref<string | null>(null)
 const hydratingSheet = ref(false)
@@ -1898,6 +1900,22 @@ function draftStorageKey(): string {
 }
 function canUseDraftStorage(): boolean {
   return typeof window !== 'undefined' && typeof window.localStorage !== 'undefined'
+}
+function rememberBranch(branchKey: string): void {
+  if (!branchKey || !canUseDraftStorage()) return
+  try {
+    window.localStorage.setItem(LAST_BRANCH_KEY, branchKey)
+  } catch {
+    // Ignore storage failures.
+  }
+}
+function readRememberedBranch(): string {
+  if (!canUseDraftStorage()) return ''
+  try {
+    return window.localStorage.getItem(LAST_BRANCH_KEY) ?? ''
+  } catch {
+    return ''
+  }
 }
 function draftPayload(): Record<string, unknown> {
   return {
@@ -2114,7 +2132,10 @@ async function probeAccess(): Promise<void> {
     recordBranchId.value = res.data.recordBranchId ?? null
     accessBranches.value = res.data.branches
     const wanted = typeof route.query.branch === 'string' ? route.query.branch : ''
-    const preferred = accessBranches.value.find((b: AccessBranch) => b.id === wanted)
+    const remembered = readRememberedBranch()
+    const preferred =
+      accessBranches.value.find((b: AccessBranch) => b.id === wanted) ??
+      accessBranches.value.find((b: AccessBranch) => b.id === remembered)
     branchId.value = preferred?.id ?? accessBranches.value[0]?.id ?? ''
     const selected =
       accessBranches.value.find((b: AccessBranch) => b.id === branchId.value) ??
@@ -2383,7 +2404,12 @@ watch(
               placeholder="Select branch…"
               class="w-full"
               aria-label="Branch"
-              @update:model-value="refreshCataloguesAndLoad"
+              @update:model-value="
+                () => {
+                  rememberBranch(branchId)
+                  refreshCataloguesAndLoad()
+                }
+              "
             />
           </UFormField>
           <UFormField v-if="!lockedKind && !pastOnly" label="Sheet">
@@ -2588,6 +2614,28 @@ watch(
           </label>
         </div>
       </UCard>
+
+      <div
+        v-if="canEditSheet && !embedded"
+        class="sticky top-16 z-20 -mx-1 mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 bg-white/95 px-3 py-2 shadow-sm backdrop-blur dark:border-gray-800 dark:bg-gray-900/95"
+      >
+        <p class="text-xs text-gray-500 dark:text-gray-400" aria-live="polite">
+          <template v-if="draftSavedAt">
+            Draft saved {{ new Date(draftSavedAt).toLocaleTimeString() }}
+          </template>
+          <template v-else-if="draftRestoredAt">
+            Draft restored {{ new Date(draftRestoredAt).toLocaleTimeString() }}
+          </template>
+          <template v-else>Unsaved changes</template>
+        </p>
+        <UButton
+          icon="i-lucide-save"
+          label="Save attendance"
+          :loading="saving"
+          :disabled="!canEditSheet || saving"
+          @click="saveSheet"
+        />
+      </div>
 
       <div
         v-if="kind === 'sunday' && !pastOnly && canMarkSundayAllBranches"

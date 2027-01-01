@@ -260,6 +260,7 @@ function openCreate(): void {
   editing.value = null
   step.value = 1
   formError.value = ''
+  copyNotice.value = ''
   const defaultBranch =
     branchFilter.value !== 'all'
       ? branchFilter.value
@@ -298,6 +299,7 @@ function openEdit(row: ReportRow): void {
   editing.value = row
   step.value = 1
   formError.value = ''
+  copyNotice.value = ''
   Object.assign(form, {
     month: String(row.report_month).slice(0, 7),
     branch: row.branch,
@@ -337,6 +339,69 @@ function nextStep(): void {
 function prevStep(): void {
   formError.value = ''
   if (step.value > 1) step.value -= 1
+}
+const copyNotice = ref('')
+
+function previousMonthKey(value: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(value)
+  if (!match) return ''
+  const year = Number(match[1])
+  const month = Number(match[2])
+  if (month === 1) return `${year - 1}-12`
+  return `${year}-${String(month - 1).padStart(2, '0')}`
+}
+
+const previousMonth = computed(() => previousMonthKey(form.month))
+const previousMonthReport = computed<ReportRow | undefined>(() => {
+  if (!form.branch || !previousMonth.value) return undefined
+  return rows.value.find(
+    (row: ReportRow) =>
+      row.branch === form.branch &&
+      String(row.report_month ?? '').slice(0, 7) === previousMonth.value,
+  )
+})
+
+function goStep(target: number): void {
+  if (target === step.value) return
+  if (target > step.value && step.value === 1 && (!form.month || !form.branch)) {
+    formError.value = 'Choose the month and branch before continuing.'
+    return
+  }
+  formError.value = ''
+  step.value = target
+}
+
+function copyPreviousMonth(): void {
+  const previous = previousMonthReport.value
+  if (!previous) {
+    formError.value = `No saved report found for ${formatMonth(previousMonth.value || 'the previous month')}.`
+    return
+  }
+  formError.value = ''
+  Object.assign(form, {
+    youth_service_held: previous.youth_service_held === true,
+    youth_services_count: previous.youth_services_count ?? 0,
+    youth_attendance_total: previous.youth_attendance_total ?? 0,
+    prayer_meeting_held: previous.prayer_meeting_held === true,
+    prayer_meetings_count: previous.prayer_meetings_count ?? 0,
+    prayer_attendance_total: previous.prayer_attendance_total ?? 0,
+    outreach_held: previous.outreach_held === true,
+    outreach_count: previous.outreach_count ?? 0,
+    outreach_types: previous.outreach_types ?? '',
+    souls_won: previous.souls_won ?? 0,
+    follow_ups: previous.follow_ups ?? 0,
+    campuses_covered: previous.campuses_covered ?? '',
+    campus_fellowships_count: previous.campus_fellowships_count ?? 0,
+    campus_student_attendance: previous.campus_student_attendance ?? 0,
+    major_activities: previous.major_activities ?? '',
+    revivals_count: previous.revivals_count ?? 0,
+    special_programs: previous.special_programs ?? '',
+    youth_initiatives: previous.youth_initiatives ?? '',
+    challenges: previous.challenges ?? '',
+    achievements: previous.achievements ?? '',
+    next_month_plans: previous.next_month_plans ?? '',
+  })
+  copyNotice.value = `Copied values from ${formatMonth(previousMonth.value)}. Update anything that changed.`
 }
 async function save(status: 'draft' | 'submitted'): Promise<void> {
   formError.value = ''
@@ -677,7 +742,8 @@ async function save(status: 'draft' | 'submitted'): Promise<void> {
       <template #body>
         <div class="mb-4 flex flex-wrap items-center gap-1">
           <div v-for="s in steps" :key="s.id" class="flex items-center gap-1">
-            <span
+            <button
+              type="button"
               class="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium"
               :class="
                 step === s.id
@@ -686,10 +752,35 @@ async function save(status: 'draft' | 'submitted'): Promise<void> {
                     ? 'bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-300'
                     : 'bg-gray-100 text-gray-500 dark:bg-gray-800'
               "
+              :aria-current="step === s.id ? 'step' : undefined"
+              @click="goStep(s.id)"
             >
               {{ s.id }}. {{ s.label }}
-            </span>
+            </button>
           </div>
+        </div>
+
+        <div v-if="step === 1" class="mb-3 flex flex-wrap items-center gap-2">
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-copy"
+            :label="
+              previousMonthReport
+                ? `Copy values from ${formatMonth(previousMonth)}`
+                : `No ${formatMonth(previousMonth || 'previous month')} report to copy`
+            "
+            :disabled="!previousMonthReport"
+            @click="copyPreviousMonth"
+          />
+          <span
+            v-if="copyNotice"
+            class="text-xs text-green-700 dark:text-green-400"
+            role="status"
+          >
+            {{ copyNotice }}
+          </span>
         </div>
 
         <div v-if="step === 1" class="grid gap-3 sm:grid-cols-2">
@@ -921,21 +1012,22 @@ async function save(status: 'draft' | 'submitted'): Promise<void> {
               label="Next"
               @click="nextStep"
             />
-            <template v-else>
-              <UButton
-                color="neutral"
-                variant="outline"
-                label="Save draft"
-                :loading="saving"
-                @click="save('draft')"
-              />
-              <UButton
-                icon="i-lucide-send"
-                label="Submit report"
-                :loading="saving"
-                @click="save('submitted')"
-              />
-            </template>
+            <UButton
+              color="neutral"
+              variant="outline"
+              label="Save draft"
+              :loading="saving"
+              :disabled="saving"
+              @click="save('draft')"
+            />
+            <UButton
+              v-if="step === steps.length"
+              icon="i-lucide-send"
+              label="Submit report"
+              :loading="saving"
+              :disabled="saving"
+              @click="save('submitted')"
+            />
           </div>
         </div>
       </template>

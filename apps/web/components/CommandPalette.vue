@@ -296,6 +296,46 @@ const createItems = computed<PaletteItem[]>(() => {
       hint: 'New',
       to: '/services?new=1',
     })
+  if (permissions.can('visitors', 'create'))
+    candidates.push({
+      id: 'new:visitor',
+      kind: 'create',
+      label: 'New visitor…',
+      hint: 'New',
+      to: '/visitors?new=1',
+    })
+  if (permissions.can('tasks', 'create'))
+    candidates.push({
+      id: 'new:task',
+      kind: 'create',
+      label: 'New task…',
+      hint: 'New',
+      to: '/tasks?new=1',
+    })
+  if (permissions.can('announcements', 'create'))
+    candidates.push({
+      id: 'new:announcement',
+      kind: 'create',
+      label: 'New announcement…',
+      hint: 'New',
+      to: '/announcements?new=1',
+    })
+  if (permissions.can('welfare_cases', 'create'))
+    candidates.push({
+      id: 'new:welfare',
+      kind: 'create',
+      label: 'New welfare case…',
+      hint: 'New',
+      to: '/welfare?new=1',
+    })
+  if (permissions.can('blessings', 'create'))
+    candidates.push({
+      id: 'new:blessing',
+      kind: 'create',
+      label: 'New blessing…',
+      hint: 'New',
+      to: '/blessings?new=1',
+    })
   if (!term) return candidates
   return candidates.filter(
     (item) =>

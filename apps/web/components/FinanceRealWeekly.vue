@@ -332,6 +332,44 @@ function openEdit(row: WeeklyRow): void {
   showForm.value = true
 }
 
+function addDaysIso(iso: string, days: number): string {
+  const date = new Date(`${iso}T00:00:00`)
+  if (Number.isNaN(date.getTime())) return iso
+  date.setDate(date.getDate() + days)
+  return date.toISOString().slice(0, 10)
+}
+
+function duplicateNextWeek(row: WeeklyRow): void {
+  const baseDate =
+    row.week_date?.slice(0, 10) ||
+    sundayForMonth(dateToMonthInput(row.period_month), row.week_no)
+  const nextDate = addDaysIso(baseDate, 7)
+  const nextMonth = nextDate.slice(0, 7)
+  const nextWeek = Math.min(
+    weeksInMonth(nextMonth),
+    Math.max(1, Math.floor((Number(nextDate.slice(8, 10)) - 1) / 7) + 1),
+  )
+  editingId.value = ''
+  formError.value = ''
+  Object.assign(form, {
+    branch: row.branch,
+    period_month: nextMonth,
+    week_no: nextWeek,
+    week_date: nextDate,
+    bank_amount: row.bank_amount ?? row.tithes_offerings ?? '',
+    cash_amount: row.cash_amount ?? '',
+    no_entry: row.no_entry === true,
+    notes: row.notes ?? '',
+    inflows: (row.inflows ?? []).map((inflow: WeeklyInflow) => ({
+      account: inflow.account,
+      bank_amount: String(inflow.bank_amount ?? ''),
+      cash_amount: String(inflow.cash_amount ?? ''),
+      note: inflow.note ?? '',
+    })),
+  })
+  showForm.value = true
+}
+
 function syncWeekDate(): void {
   if (!form.period_month) return
   const count = weeksInMonth(form.period_month)
@@ -677,6 +715,14 @@ async function decideApproval(
                     icon="i-lucide-pencil"
                     label="Edit"
                     @click="openEdit(row)"
+                  />
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide-copy"
+                    label="Duplicate next week"
+                    @click="duplicateNextWeek(row)"
                   />
                   <UButton
                     v-if="row.status === 'draft'"

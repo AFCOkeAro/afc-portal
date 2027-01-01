@@ -35,6 +35,7 @@ interface ExpenseRow {
 
 const api = useApi()
 const route = useRoute()
+const router = useRouter()
 const now = new Date()
 const { branchOptions, areaOptions } = useBranchOptions({ finance: true })
 
@@ -51,6 +52,13 @@ const month = ref(typeof route.query.month === 'string' ? route.query.month : ''
 const quarters = ref<FinanceQuarter[]>([...FINANCE_QUARTERS])
 const statusFilter = ref('all')
 const formError = ref('')
+const expenseNotice = ref('')
+const lastExpenseDefaults = ref<{
+  scope_type: 'branch' | 'area'
+  scope_id: string
+  expense_date: string
+  bank: string
+} | null>(null)
 
 const scopeOptions = computed(() =>
   scopeType.value === 'branch'
@@ -235,26 +243,37 @@ const todayIso = new Date().toISOString().slice(0, 10)
 function openCreateExpense(): void {
   editingExpenseId.value = ''
   formError.value = ''
+  expenseNotice.value = ''
+  const remembered = lastExpenseDefaults.value
   Object.assign(expenseForm, {
-    scope_type: scopeType.value,
+    scope_type: remembered?.scope_type ?? scopeType.value,
     scope_id:
-      scopeId.value !== 'all'
+      remembered?.scope_id ??
+      (scopeId.value !== 'all'
         ? scopeId.value
-        : (expenseScopeOptions.value[0]?.value ?? ''),
-    expense_date: todayIso,
+        : (expenseScopeOptions.value[0]?.value ?? '')),
+    expense_date: remembered?.expense_date ?? todayIso,
     account: '',
     bank_amount: '',
     cash_amount: '',
     payee: '',
     reference: '',
-    bank: '',
+    bank: remembered?.bank ?? '',
     note: '',
   })
   showExpenseForm.value = true
 }
+onMounted(() => {
+  if (route.query.new === undefined) return
+  openCreateExpense()
+  const query = { ...route.query }
+  delete query.new
+  void router.replace({ query })
+})
 function openEditExpense(row: ExpenseRow): void {
   editingExpenseId.value = row.id
   formError.value = ''
+  expenseNotice.value = ''
   Object.assign(expenseForm, {
     scope_type: row.scope_type,
     scope_id: row.scope_id,
@@ -269,8 +288,9 @@ function openEditExpense(row: ExpenseRow): void {
   })
   showExpenseForm.value = true
 }
-async function saveExpense(): Promise<void> {
+async function saveExpense(keepOpen = false): Promise<void> {
   formError.value = ''
+  expenseNotice.value = ''
   if (!expenseForm.scope_id) {
     formError.value = 'Choose the branch or area.'
     return
@@ -301,10 +321,35 @@ async function saveExpense(): Promise<void> {
     ...(expenseForm.note ? { note: expenseForm.note } : {}),
   }
   try {
-    if (editingExpenseId.value) {
+    const wasEditing = Boolean(editingExpenseId.value)
+    if (wasEditing) {
       await api.patch(`/api/finance/expenses/${editingExpenseId.value}`, payload)
     } else {
       await api.post('/api/finance/expenses', payload)
+    }
+    if (!wasEditing) {
+      const defaults = {
+        scope_type: expenseForm.scope_type,
+        scope_id: expenseForm.scope_id,
+        expense_date: expenseForm.expense_date,
+        bank: expenseForm.bank,
+      }
+      lastExpenseDefaults.value = defaults
+      if (keepOpen) {
+        expenseNotice.value =
+          'Expense saved. Add another with the same scope, date and bank.'
+        Object.assign(expenseForm, {
+          ...defaults,
+          account: '',
+          bank_amount: '',
+          cash_amount: '',
+          payee: '',
+          reference: '',
+          note: '',
+        })
+        await refreshExpenses()
+        return
+      }
     }
     showExpenseForm.value = false
     await refreshExpenses()
@@ -562,6 +607,13 @@ function sectionLabel(section: string | null): string {
           variant="subtle"
           :description="formError"
         />
+        <UAlert
+          v-if="expenseNotice"
+          class="mb-3"
+          color="success"
+          variant="subtle"
+          :title="expenseNotice"
+        />
         <div class="grid gap-3 sm:grid-cols-2">
           <UFormField label="Level" required>
             <USelect
@@ -638,7 +690,21 @@ function sectionLabel(section: string | null): string {
             label="Cancel"
             @click="showExpenseForm = false"
           />
-          <UButton label="Save expense" :loading="savingExpense" @click="saveExpense" />
+          <UButton
+            v-if="!editingExpenseId"
+            color="neutral"
+            variant="outline"
+            label="Save & add another"
+            :loading="savingExpense"
+            :disabled="savingExpense"
+            @click="saveExpense(true)"
+          />
+          <UButton
+            label="Save expense"
+            :loading="savingExpense"
+            :disabled="savingExpense"
+            @click="saveExpense(false)"
+          />
         </div>
       </template>
     </UModal>

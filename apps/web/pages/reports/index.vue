@@ -218,6 +218,15 @@ const visibleFamilies = computed(() =>
     permissions.can(family.requires[0], family.requires[1]),
   ),
 )
+
+function withScope(path: string): string {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(scopeQuery.value)) {
+    if (value) params.set(key, String(value))
+  }
+  const text = params.toString()
+  return text ? `${path}?${text}` : path
+}
 </script>
 
 <template>
@@ -235,28 +244,28 @@ const visibleFamilies = computed(() =>
         label="Attendance sessions"
         :value="counts?.attendance ?? '—'"
         accent="blue"
-        to="/attendance"
+        :to="withScope('/attendance')"
       />
       <ScoreCard
         v-if="permissions.can(COLLECTIONS.attendanceSheets, 'read')"
         label="Weekly attendance sheets"
         :value="counts?.weekly ?? '—'"
         accent="green"
-        to="/attendance/weekly"
+        :to="withScope('/attendance/weekly')"
       />
       <ScoreCard
         v-if="permissions.can(COLLECTIONS.blessings, 'read')"
         label="Blessing records"
         :value="counts?.blessings ?? '—'"
         accent="amber"
-        to="/blessings"
+        :to="withScope('/blessings')"
       />
       <ScoreCard
         v-if="permissions.can(COLLECTIONS.events, 'read')"
         label="Events & programmes"
         :value="counts?.events ?? '—'"
         accent="violet"
-        to="/events"
+        :to="withScope('/events')"
       />
     </div>
 
