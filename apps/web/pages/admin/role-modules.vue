@@ -31,14 +31,46 @@ interface ScopeRow {
   modules: ModuleDef[]
   selected: Record<string, string[]>
 }
+interface ActiveCounts {
+  department: { leader: number; assistant: number }
+  group: { leader: number; assistant: number }
+}
 interface Payload {
-  data: { scopes: ScopeRow[] }
+  data: { scopes: ScopeRow[]; activeCounts?: ActiveCounts }
 }
 
 const { data, pending, error, refresh } = await useAsyncData('admin-role-modules', () =>
   api.get<Payload>('/api/admin/role-modules'),
 )
 const scopes = computed<ScopeRow[]>(() => data.value?.data?.scopes ?? [])
+const activeCounts = computed<ActiveCounts | null>(
+  () => data.value?.data?.activeCounts ?? null,
+)
+const STARTER_SETS: Record<'department' | 'group', Record<string, string[]>> = {
+  department: {
+    leader: ['overview', 'members', 'celebrations', 'announcements', 'purse', 'guides'],
+    assistant: ['overview', 'members', 'announcements'],
+  },
+  group: {
+    leader: ['overview', 'members', 'celebrations', 'announcements', 'purse', 'guides'],
+    assistant: ['overview', 'members', 'announcements'],
+  },
+}
+const unconfiguredActiveCount = computed(() => {
+  const scope = activeScope.value
+  const kind = scope?.kind
+  if (!scope || !activeCounts.value || (kind !== 'department' && kind !== 'group')) {
+    return 0
+  }
+  const counts = activeCounts.value[kind]
+  let total = 0
+  for (const roleKey of ['leader', 'assistant'] as const) {
+    if ((selected.value[kind]?.[roleKey] ?? []).length === 0) {
+      total += counts[roleKey]
+    }
+  }
+  return total
+})
 const activeKind = ref<ScopeKind>('youth')
 const activeScope = computed<ScopeRow | null>(
   () => scopes.value.find((scope: ScopeRow) => scope.kind === activeKind.value) ?? null,
@@ -122,6 +154,25 @@ function clearAll(kind: string, roleKey: string): void {
     ...selected.value,
     [kind]: { ...(selected.value[kind] ?? {}), [roleKey]: [] },
   }
+}
+function applyStarterSet(): void {
+  const scope = activeScope.value
+  if (!scope || (scope.kind !== 'department' && scope.kind !== 'group')) return
+  const kind = scope.kind as 'department' | 'group'
+  const starter = STARTER_SETS[kind]
+  const next: Record<string, string[]> = { ...(selected.value[kind] ?? {}) }
+  const modules = scope.modules as ModuleDef[]
+  for (const role of scope.roles as RoleDef[]) {
+    const preset =
+      role.key === 'leader' || role.key === 'assistant' ? starter[role.key] : null
+    if (!preset) continue
+    const allowed = new Set(modules.map((module: ModuleDef) => module.key))
+    next[role.key] = preset.filter((key: string) => allowed.has(key))
+  }
+  selected.value = { ...selected.value, [kind]: next }
+  message.value =
+    'Leader and Assistant starter modules selected — review and Save to apply.'
+  saveError.value = ''
 }
 async function addScopeRole(): Promise<void> {
   addRoleError.value = ''
@@ -271,6 +322,15 @@ async function saveScope(): Promise<void> {
           <p v-if="addRoleError" class="mt-2 text-sm text-red-600">{{ addRoleError }}</p>
         </UCard>
 
+        <UAlert
+          v-if="unconfiguredActiveCount > 0"
+          class="mt-4"
+          color="warning"
+          variant="subtle"
+          :title="`${unconfiguredActiveCount} active Leader/Assistant member(s) currently have no modules enabled`"
+          description="Select modules below (or apply the starter set) and Save. Until then those members will see an empty portal module list."
+        />
+
         <div class="mt-4 space-y-4">
           <UCard v-for="role in activeScope.roles" :key="role.key">
             <template #header>
@@ -334,6 +394,14 @@ async function saveScope(): Promise<void> {
             :label="`Save ${activeScope.label.toLowerCase()}`"
             :loading="saving"
             @click="saveScope()"
+          />
+          <UButton
+            v-if="activeScope.kind === 'department' || activeScope.kind === 'group'"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-sparkles"
+            label="Apply Leader & Assistant starter set"
+            @click="applyStarterSet()"
           />
           <span v-if="message" class="text-sm text-green-700">{{ message }}</span>
           <span v-if="saveError" class="text-sm text-red-600">{{ saveError }}</span>

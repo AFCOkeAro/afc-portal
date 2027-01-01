@@ -17,6 +17,16 @@ const permissions = usePermissions()
 const auth = useAuth()
 const { confirm: confirmAction } = useConfirmDialog()
 const departmentId = String(route.params.id)
+const positionalDepartmentModules = computed<string[] | null>(() => {
+  if (!permissions.positionalOnly.value) return null
+  return permissions.departmentModules.value[departmentId] ?? []
+})
+function positionalModuleEnabled(moduleKey: string): boolean {
+  return (
+    positionalDepartmentModules.value === null ||
+    positionalDepartmentModules.value.includes(moduleKey)
+  )
+}
 interface PositionRoleOption {
   key: string
   label: string
@@ -66,7 +76,9 @@ const {
   error: guidesError,
   refresh: refreshGuides,
 } = await useAsyncData(`department-guides-${departmentId}`, () =>
-  api.get<{ data: DepartmentGuide[] }>(`/api/departments/${departmentId}/guides`),
+  positionalModuleEnabled('guides')
+    ? api.get<{ data: DepartmentGuide[] }>(`/api/departments/${departmentId}/guides`)
+    : Promise.resolve({ data: [] as DepartmentGuide[] }),
 )
 
 const guides = computed(() => guidesResponse.value?.data ?? [])
@@ -120,16 +132,6 @@ const activeTab = ref(
     ? route.query.tab
     : 'overview',
 )
-const positionalDepartmentModules = computed<string[] | null>(() => {
-  if (!permissions.positionalOnly.value) return null
-  return permissions.departmentModules.value[String(route.params.id)] ?? []
-})
-function positionalModuleEnabled(moduleKey: string): boolean {
-  return (
-    positionalDepartmentModules.value === null ||
-    positionalDepartmentModules.value.includes(moduleKey)
-  )
-}
 const detailTabs = computed(() =>
   allDetailTabs.filter(
     (entry) =>
@@ -194,14 +196,19 @@ const {
   error: celebrationsError,
   refresh: refreshCelebrations,
 } = await useAsyncData(`department-celebrations-${departmentId}`, () =>
-  api
-    .get<CelebrationsResponse>(`/api/departments/${departmentId}/celebrations`, {
-      query: { date_from: new Date().toISOString().slice(0, 10) },
-    })
-    .catch(() => ({
-      data: { birthdays: [], anniversaries: [] },
-      meta: { member_count: 0, window: { from: '', to: '' } },
-    })),
+  positionalModuleEnabled('celebrations')
+    ? api
+        .get<CelebrationsResponse>(`/api/departments/${departmentId}/celebrations`, {
+          query: { date_from: new Date().toISOString().slice(0, 10) },
+        })
+        .catch(() => ({
+          data: { birthdays: [], anniversaries: [] },
+          meta: { member_count: 0, window: { from: '', to: '' } },
+        }))
+    : Promise.resolve({
+        data: { birthdays: [], anniversaries: [] },
+        meta: { member_count: 0, window: { from: '', to: '' } },
+      }),
 )
 const celebrations = computed(() => ({
   birthdays: celebrationsData.value?.data?.birthdays ?? [],
@@ -250,11 +257,13 @@ interface DepartmentAnnouncementRow {
 const { data: announcementsData, refresh: refreshAnnouncements } = await useAsyncData(
   `department-announcements-${departmentId}`,
   () =>
-    api
-      .get<{ data: DepartmentAnnouncementRow[] }>(
-        `/api/departments/${departmentId}/announcements`,
-      )
-      .catch(() => ({ data: [] as DepartmentAnnouncementRow[] })),
+    positionalModuleEnabled('announcements')
+      ? api
+          .get<{ data: DepartmentAnnouncementRow[] }>(
+            `/api/departments/${departmentId}/announcements`,
+          )
+          .catch(() => ({ data: [] as DepartmentAnnouncementRow[] }))
+      : Promise.resolve({ data: [] as DepartmentAnnouncementRow[] }),
 )
 const announcements = computed<DepartmentAnnouncementRow[]>(
   () => announcementsData.value?.data ?? [],
@@ -351,13 +360,14 @@ const purseAccount = ref<DeptPurseAccount | null>(null)
 const purseLoading = ref(false)
 const purseError = ref('')
 async function loadDepartmentPurse(): Promise<void> {
+  if (department.value?.funds_enabled === false || !positionalModuleEnabled('purse')) {
+    purseAccount.value = null
+    purseError.value = ''
+    return
+  }
   purseLoading.value = true
   purseError.value = ''
   try {
-    if (department.value?.funds_enabled === false) {
-      purseAccount.value = null
-      return
-    }
     const res = await api.get<{ data: DeptPurseAccount[] }>(
       '/api/department-purse/accounts',
     )
@@ -426,13 +436,17 @@ const categoryOptions = [
 ]
 
 const { data: editAreaRows } = await useAsyncData('dept-edit-areas', () =>
-  api.get<Array<{ id: string; name: string }>>('/api/areas'),
+  canManageDept.value
+    ? api.get<Array<{ id: string; name: string }>>('/api/areas')
+    : Promise.resolve([] as Array<{ id: string; name: string }>),
 )
 const editAreaOptions = computed(() =>
   (editAreaRows.value ?? []).map((row) => ({ label: row.name, value: String(row.id) })),
 )
 const { data: editBranchRows } = await useAsyncData('dept-edit-branches', () =>
-  api.get<Array<{ id: string; name: string }>>('/api/branches'),
+  canManageDept.value
+    ? api.get<Array<{ id: string; name: string }>>('/api/branches')
+    : Promise.resolve([] as Array<{ id: string; name: string }>),
 )
 const editBranchOptions = computed(() => [
   { label: 'Area-wide (no branch)', value: '' },
@@ -443,7 +457,9 @@ const editBranchOptions = computed(() => [
 ])
 
 const { data: editZoneRows } = await useAsyncData('dept-edit-zones', () =>
-  api.get<Array<{ id: string; name: string }>>('/api/zones'),
+  canManageDept.value
+    ? api.get<Array<{ id: string; name: string }>>('/api/zones')
+    : Promise.resolve([] as Array<{ id: string; name: string }>),
 )
 const editZoneOptions = computed(() => [
   { label: 'No zone (area-wide)', value: '' },
@@ -454,7 +470,9 @@ const editZoneOptions = computed(() => [
 ])
 
 const { data: parentDeptRows } = await useAsyncData('dept-parent-options', () =>
-  api.get<{ data: Array<Record<string, unknown>> }>('/api/departments?limit=100'),
+  canManageDept.value
+    ? api.get<{ data: Array<Record<string, unknown>> }>('/api/departments?limit=100')
+    : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
 )
 const parentDeptOptions = computed(() =>
   (parentDeptRows.value?.data ?? [])

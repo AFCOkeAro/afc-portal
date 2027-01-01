@@ -1,8 +1,10 @@
 import { departmentMemberLinkSchema } from '@afc/shared'
-import { ensureDepartmentMember } from '../../../utils/department-member'
+import {
+  assertPositionalMemberChange,
+  ensureDepartmentMember,
+} from '../../../utils/department-member'
 import { resolveDepartmentMemberRole } from '../../../utils/department-roles'
 import { directusAdminToken } from '../../../utils/directus-admin'
-import { assertPositionalMemberChange } from '../../../utils/positional-member-policy'
 import { loadCustomPositionRoles } from '../../../utils/position-modules'
 import {
   departmentScopeFilter,
