@@ -154,6 +154,7 @@ export function positionalRoleLabels(access: PositionalAccess): string[] {
       ...access.treasurerRoleLabels,
       ...access.usherRoleLabels,
       ...access.ministryRoleLabels,
+      ...access.departmentRoleLabels,
       ...(access.managementModules.length > 0 ? ['Management team'] : []),
     ]),
   ]

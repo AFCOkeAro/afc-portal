@@ -1,5 +1,6 @@
 import { departmentMemberUnlinkSchema } from '@afc/shared'
 import { syncDepartmentLeader } from '../../../utils/department-leader'
+import { assertPositionalMemberUnlink } from '../../../utils/positional-member-policy'
 import {
   departmentScopeFilter,
   findScopedItem,
@@ -46,6 +47,7 @@ export default defineEventHandler(async (event) => {
         (typeof query.person === 'string' ? { person: query.person } : null),
     )
     if (!parsed.success) throwValidation(parsed.error)
+    await assertPositionalMemberUnlink(event, scope, id, parsed.data.person)
 
     const existing = await listItems<Record<string, unknown>>(
       event,

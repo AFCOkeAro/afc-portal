@@ -123,7 +123,9 @@ const visibleCards = computed(() =>
 
 // Existing custom forms
 const { data: customFormsData } = await useAsyncData('forms-custom-list', () =>
-  api.get<{ data: CustomFormRow[] }>('/api/custom-forms'),
+  permissions.can(COLLECTIONS.customForms, 'read')
+    ? api.get<{ data: CustomFormRow[] }>('/api/custom-forms')
+    : Promise.resolve({ data: [] as CustomFormRow[] }),
 )
 const customForms = computed(() => customFormsData.value?.data ?? [])
 

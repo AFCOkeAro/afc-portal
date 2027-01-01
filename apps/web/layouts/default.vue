@@ -11,6 +11,7 @@ import {
   visibleNavigationSections,
   type NavigationItem,
 } from '~/utils/navigation'
+import { positionalRouteAllowed } from '~/utils/positional-modules'
 
 const { user, logout } = useAuth()
 
@@ -149,7 +150,7 @@ const sections = computed(() => {
       })
     }
   }
-  return base.filter(
+  const visible = base.filter(
     (section) =>
       section.key === 'dashboard' ||
       section.items.some(
@@ -161,6 +162,24 @@ const sections = computed(() => {
       ) ||
       (section.key === 'events' && organiserOnly),
   )
+  if (!permissions.positionalOnly.value) return visible
+  const capabilities = {
+    positionalOnly: true,
+    youthModules: permissions.youthModules.value,
+    departmentModules: permissions.departmentModules.value,
+  }
+  return visible
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => positionalRouteAllowed(item.to, capabilities)),
+    }))
+    .filter((group) => group.items.length > 0)
+    .map((group) => ({
+      ...group,
+      to: positionalRouteAllowed(group.to, capabilities)
+        ? group.to
+        : (group.items[0]?.to ?? group.to),
+    }))
 })
 
 /**

@@ -1557,15 +1557,22 @@ const canAttendance = computed(() =>
   permissions.can(COLLECTIONS.serviceTypeDefinitions, 'read'),
 )
 const reportSubtabs = computed(() =>
-  canAttendance.value
-    ? REPORT_SUBTABS
-    : REPORT_SUBTABS.filter((sub) => sub !== 'Attendance'),
+  REPORT_SUBTABS.filter((sub) => {
+    if (sub === 'Attendance') return canAttendance.value
+    if (sub === 'Feedback') {
+      return permissions.can(COLLECTIONS.eventFeedback, 'read')
+    }
+    if (sub === 'Unit reports') {
+      return permissions.can(COLLECTIONS.eventExpenses, 'read')
+    }
+    return true
+  }),
 )
 watch(
-  canAttendance,
-  (allowed: boolean) => {
-    if (!allowed && reportSubtab.value === 'Attendance & units') {
-      reportSubtab.value = 'Feedback'
+  reportSubtabs,
+  (tabs: Array<(typeof REPORT_SUBTABS)[number]>) => {
+    if (!tabs.includes(reportSubtab.value)) {
+      reportSubtab.value = tabs[0] ?? 'Dashboard'
     }
   },
   { immediate: true },

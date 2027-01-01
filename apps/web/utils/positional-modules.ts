@@ -66,5 +66,8 @@ export function positionalRouteAllowed(
   if (deptMatch?.[1]) {
     return (capabilities.departmentModules?.[deptMatch[1]] ?? []).length > 0
   }
-  return true
+  if (clean === '/member' || clean === '/member/profile' || clean === '/no-access') {
+    return true
+  }
+  return false
 }

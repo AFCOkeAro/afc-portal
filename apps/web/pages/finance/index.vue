@@ -70,6 +70,10 @@ watch(
 const canReadAllowances = computed(() =>
   permissions.can(COLLECTIONS.financeAllowances, 'read'),
 )
+const canBranchFinance = computed(() =>
+  permissions.can(COLLECTIONS.branchFinancialRecords, 'read'),
+)
+const canEventFinance = computed(() => permissions.can(COLLECTIONS.eventExpenses, 'read'))
 function selectFinanceTab(next: string): void {
   if (next === 'formulas') {
     void navigateTo('/finance/formulas')
@@ -93,27 +97,44 @@ function selectFinanceTab(next: string): void {
     />
     <FinanceHubTabs :active="tab" @select="selectFinanceTab" />
 
-    <FinanceRealDashboard v-if="tab === 'dashboard'" />
-    <FinanceRealWeeklySection v-else-if="tab === 'weekly'" />
-    <FinanceRealSubmissionChart v-else-if="tab === 'submission'" />
-    <FinanceRealExpenses v-else-if="tab === 'expenses'" />
-    <FinanceRealStatements v-else-if="tab === 'statements'" />
-    <FinanceRealBudgets v-else-if="tab === 'budgets'" />
-    <FinanceRealAllowances v-else-if="tab === 'allowances' && canReadAllowances" />
-    <FinanceRealChart v-else-if="tab === 'chart'" />
-    <FinanceRealWeeklyBudget v-else-if="tab === 'weekly-budget'" />
-    <FinanceRealBankAccounts v-else-if="tab === 'bank-accounts'" />
-    <FinanceRealBankTransfers v-else-if="tab === 'bank-transfers'" />
-    <FinanceRealBranchSettings v-else-if="tab === 'branch-settings'" />
-    <FinanceRealBankReconciliation v-else-if="tab === 'bank-reconciliation'" />
-    <FinanceRealRequisitions v-else-if="tab === 'requisitions'" />
-    <UAlert
-      v-else-if="tab === 'allowances'"
-      color="error"
-      variant="subtle"
-      title="Allowances are restricted"
-      description="Only area and super administrators can view the staff allowance schedule."
-    />
-    <FinanceRealDashboard v-else />
+    <template v-if="canBranchFinance">
+      <FinanceRealDashboard v-if="tab === 'dashboard'" />
+      <FinanceRealWeeklySection v-else-if="tab === 'weekly'" />
+      <FinanceRealSubmissionChart v-else-if="tab === 'submission'" />
+      <FinanceRealExpenses v-else-if="tab === 'expenses'" />
+      <FinanceRealStatements v-else-if="tab === 'statements'" />
+      <FinanceRealBudgets v-else-if="tab === 'budgets'" />
+      <FinanceRealAllowances v-else-if="tab === 'allowances' && canReadAllowances" />
+      <FinanceRealChart v-else-if="tab === 'chart'" />
+      <FinanceRealWeeklyBudget v-else-if="tab === 'weekly-budget'" />
+      <FinanceRealBankAccounts v-else-if="tab === 'bank-accounts'" />
+      <FinanceRealBankTransfers v-else-if="tab === 'bank-transfers'" />
+      <FinanceRealBranchSettings v-else-if="tab === 'branch-settings'" />
+      <FinanceRealBankReconciliation v-else-if="tab === 'bank-reconciliation'" />
+      <FinanceRealRequisitions v-else-if="tab === 'requisitions'" />
+      <UAlert
+        v-else-if="tab === 'allowances'"
+        color="error"
+        variant="subtle"
+        title="Allowances are restricted"
+        description="Only area and super administrators can view the staff allowance schedule."
+      />
+      <FinanceRealDashboard v-else />
+    </template>
+    <template v-else>
+      <UAlert
+        color="warning"
+        variant="subtle"
+        title="Finance dashboard is restricted"
+        description="Your role does not include branch finance access."
+      />
+      <UButton
+        v-if="canEventFinance"
+        class="mt-3"
+        to="/finance/event-finance"
+        label="Open Event Finance"
+        icon="i-lucide-receipt"
+      />
+    </template>
   </div>
 </template>

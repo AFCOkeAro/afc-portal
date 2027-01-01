@@ -2,6 +2,7 @@ import { departmentMemberLinkSchema } from '@afc/shared'
 import { ensureDepartmentMember } from '../../../utils/department-member'
 import { resolveDepartmentMemberRole } from '../../../utils/department-roles'
 import { directusAdminToken } from '../../../utils/directus-admin'
+import { assertPositionalMemberChange } from '../../../utils/positional-member-policy'
 import { loadCustomPositionRoles } from '../../../utils/position-modules'
 import {
   departmentScopeFilter,
@@ -80,6 +81,7 @@ export default defineEventHandler(async (event) => {
       department.custom_roles,
       positionRoles[roleKind].map((entry) => entry.key),
     )
+    await assertPositionalMemberChange(event, scope, id, personId, role)
 
     const personRow = await findScopedItem<Record<string, unknown>>(
       event,
