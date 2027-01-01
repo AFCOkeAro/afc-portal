@@ -33,6 +33,13 @@ const year = ref(Number(route.query.year) || now.getFullYear())
 const month = ref(typeof route.query.month === 'string' ? route.query.month : '')
 const quarters = ref<FinanceQuarter[]>([...FINANCE_QUARTERS])
 const transferError = ref('')
+const transferNotice = ref('')
+const lastTransferDefaults = ref<{
+  scope_type: 'branch' | 'area'
+  scope_id: string
+  transfer_date: string
+  kind: 'bank_withdrawal' | 'cash_lodgement'
+} | null>(null)
 
 const scopeOptions = computed(() =>
   scopeType.value === 'branch'
@@ -132,14 +139,17 @@ function onTransferScopeChange(): void {
 }
 function openCreateTransfer(): void {
   transferError.value = ''
+  transferNotice.value = ''
+  const remembered = lastTransferDefaults.value
   Object.assign(transferForm, {
-    scope_type: scopeType.value,
+    scope_type: remembered?.scope_type ?? scopeType.value,
     scope_id:
-      scopeId.value !== 'all'
+      remembered?.scope_id ??
+      (scopeId.value !== 'all'
         ? scopeId.value
-        : (transferScopeOptions.value[0]?.value ?? ''),
-    transfer_date: todayIso,
-    kind: 'bank_withdrawal',
+        : (transferScopeOptions.value[0]?.value ?? '')),
+    transfer_date: remembered?.transfer_date ?? todayIso,
+    kind: remembered?.kind ?? 'bank_withdrawal',
     amount: '',
     reference: '',
     note: '',
@@ -147,8 +157,9 @@ function openCreateTransfer(): void {
   showTransferForm.value = true
   void loadAvailableFunds()
 }
-async function saveTransfer(): Promise<void> {
+async function saveTransfer(keepOpen = false): Promise<void> {
   transferError.value = ''
+  transferNotice.value = ''
   if (!transferForm.scope_id) {
     transferError.value = 'Choose the branch or area.'
     return
@@ -172,6 +183,21 @@ async function saveTransfer(): Promise<void> {
       ...(transferForm.reference ? { reference: transferForm.reference } : {}),
       ...(transferForm.note ? { note: transferForm.note } : {}),
     })
+    const defaults = {
+      scope_type: transferForm.scope_type,
+      scope_id: transferForm.scope_id,
+      transfer_date: transferForm.transfer_date,
+      kind: transferForm.kind,
+    }
+    lastTransferDefaults.value = defaults
+    if (keepOpen) {
+      transferNotice.value =
+        'Transfer saved. Record another with the same scope, date and type.'
+      Object.assign(transferForm, { ...defaults, amount: '', reference: '', note: '' })
+      await refreshTransfers()
+      void loadAvailableFunds()
+      return
+    }
     showTransferForm.value = false
     await refreshTransfers()
   } catch (cause) {
@@ -352,6 +378,13 @@ function kindLabel(kind: string): string {
           variant="subtle"
           :description="transferError"
         />
+        <UAlert
+          v-if="transferNotice"
+          class="mb-3"
+          color="success"
+          variant="subtle"
+          :title="transferNotice"
+        />
         <div
           v-if="availableFunds || availableFundsLoading"
           class="mb-3 grid gap-2 rounded-lg border border-gray-200 p-3 text-sm sm:grid-cols-2 dark:border-gray-800"
@@ -444,9 +477,18 @@ function kindLabel(kind: string): string {
             @click="showTransferForm = false"
           />
           <UButton
+            color="neutral"
+            variant="outline"
+            label="Save & add another"
+            :loading="savingTransfer"
+            :disabled="savingTransfer"
+            @click="saveTransfer(true)"
+          />
+          <UButton
             label="Save transfer"
             :loading="savingTransfer"
-            @click="saveTransfer"
+            :disabled="savingTransfer"
+            @click="saveTransfer(false)"
           />
         </div>
       </template>

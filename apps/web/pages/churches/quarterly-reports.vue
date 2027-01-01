@@ -436,6 +436,7 @@ function openCreate(branchId?: string, quarter?: string): void {
   if (!canSubmit.value) return
   editing.value = null
   formError.value = ''
+  copyNotice.value = ''
   const defaultBranch =
     branchId ||
     (branchFilter.value !== 'all'
@@ -454,6 +455,7 @@ function openEdit(row: ReportRow): void {
   if (!canSubmit.value) return
   editing.value = row
   formError.value = ''
+  copyNotice.value = ''
   Object.assign(form, {
     branch: row.branch,
     quarter: row.quarter,
@@ -471,6 +473,46 @@ function openEdit(row: ReportRow): void {
     other_notes: row.other_notes ?? '',
   })
   showForm.value = true
+}
+
+const copyNotice = ref('')
+
+function previousQuarterKey(value: string): string {
+  const match = /^(\d{4})-Q([1-4])$/.exec(value)
+  if (!match) return ''
+  const year = Number(match[1])
+  const quarter = Number(match[2])
+  return quarter === 1 ? `${year - 1}-Q4` : `${year}-Q${quarter - 1}`
+}
+
+const previousQuarter = computed(() => previousQuarterKey(form.quarter))
+const previousQuarterReport = computed<ReportRow | undefined>(() => {
+  if (!form.branch || !previousQuarter.value) return undefined
+  return reportFor(form.branch, previousQuarter.value)
+})
+
+function copyPreviousQuarter(): void {
+  const previous = previousQuarterReport.value
+  if (!previous) {
+    formError.value = `No saved report found for ${quarterLabel(previousQuarter.value || 'the previous quarter')}.`
+    return
+  }
+  formError.value = ''
+  Object.assign(form, {
+    worship_activities: previous.worship_activities ?? '',
+    special_programs: previous.special_programs ?? '',
+    outreach_evangelism: previous.outreach_evangelism ?? '',
+    welfare_followup: previous.welfare_followup ?? '',
+    member_care: previous.member_care ?? '',
+    infrastructure_status: previous.infrastructure_status ?? '',
+    ongoing_projects: previous.ongoing_projects ?? '',
+    recent_projects: previous.recent_projects ?? '',
+    challenges: previous.challenges ?? '',
+    next_quarter_plan: previous.next_quarter_plan ?? '',
+    testimony: previous.testimony ?? '',
+    other_notes: previous.other_notes ?? '',
+  })
+  copyNotice.value = `Copied fields from ${quarterLabel(previous.quarter)}. Update anything that changed.`
 }
 
 function startForBranch(branchId: string): void {
@@ -932,6 +974,29 @@ async function save(status: 'draft' | 'submitted'): Promise<void> {
                 :disabled="editing !== null"
               />
             </UFormField>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-copy"
+              :label="
+                previousQuarterReport
+                  ? `Copy from ${quarterLabel(previousQuarter)}`
+                  : `No ${quarterLabel(previousQuarter || 'previous quarter')} report to copy`
+              "
+              :disabled="!previousQuarterReport"
+              @click="copyPreviousQuarter"
+            />
+            <span
+              v-if="copyNotice"
+              class="text-xs text-green-700 dark:text-green-400"
+              role="status"
+            >
+              {{ copyNotice }}
+            </span>
           </div>
 
           <section class="space-y-3">

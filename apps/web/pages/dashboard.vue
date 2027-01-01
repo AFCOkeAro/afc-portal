@@ -7,6 +7,11 @@ definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
 const permissions = usePermissions()
+const canRecordAttendance = computed(
+  () =>
+    permissions.can(COLLECTIONS.attendanceSheets, 'read') ||
+    permissions.can(COLLECTIONS.attendanceSessions, 'read'),
+)
 
 const pageScope = ref({ area: '', zone: '', branch: '' })
 const pageTime = ref({ preset: 'month' as const, from: '', to: '' })
@@ -318,6 +323,70 @@ function formatDate(value: string | null | undefined): string {
       show-time
       show-centres
     />
+
+    <div class="mb-4 flex flex-wrap gap-2" aria-label="Quick actions">
+      <UButton
+        v-if="canRecordAttendance"
+        to="/attendance/weekly?kind=sunday&capture=1&locked=1"
+        size="sm"
+        icon="i-lucide-clipboard-plus"
+        label="Record attendance"
+      />
+      <UButton
+        v-if="permissions.can(COLLECTIONS.visitors, 'create')"
+        to="/visitors?new=1"
+        size="sm"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-user-plus"
+        label="New visitor"
+      />
+      <UButton
+        v-if="permissions.can(COLLECTIONS.people, 'create')"
+        to="/people?new=1"
+        size="sm"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-user"
+        label="New person"
+      />
+      <UButton
+        v-if="permissions.can(COLLECTIONS.households, 'create')"
+        to="/households/new"
+        size="sm"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-home"
+        label="New household"
+      />
+      <UButton
+        v-if="permissions.can(COLLECTIONS.tasks, 'create')"
+        to="/tasks?new=1"
+        size="sm"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-list-checks"
+        label="New task"
+      />
+      <UButton
+        v-if="permissions.can(COLLECTIONS.branchFinancialRecords, 'create')"
+        to="/finance?tab=expenses&new=1"
+        size="sm"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-receipt"
+        label="Add expense"
+      />
+      <UButton
+        v-if="permissions.can(COLLECTIONS.communications, 'create')"
+        to="/communications/new"
+        size="sm"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-send"
+        label="New communication"
+      />
+    </div>
 
     <SectionNav v-if="data && !error" :sections="sections" />
 

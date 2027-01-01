@@ -16,15 +16,38 @@ const emit = defineEmits<{
 const api = useApi()
 const saving = ref(false)
 const formError = ref('')
+const savedNotice = ref('')
 const fieldErrors = ref<Record<string, string>>({})
+const LAST_BRANCH_KEY = 'afc:visitor:last-branch'
 
 function today(): string {
   return new Date().toISOString().slice(0, 10)
 }
 
+function rememberedBranch(): string {
+  if (import.meta.client) {
+    try {
+      const value = window.localStorage.getItem(LAST_BRANCH_KEY)
+      if (value) return value
+    } catch {
+      // Ignore storage failures and fall back to the first branch.
+    }
+  }
+  return props.branches[0]?.id ?? ''
+}
+
+function rememberBranch(branchId: string): void {
+  if (!branchId || !import.meta.client) return
+  try {
+    window.localStorage.setItem(LAST_BRANCH_KEY, branchId)
+  } catch {
+    // Storage is a convenience only.
+  }
+}
+
 function empty() {
   return {
-    branch: props.branches[0]?.id ?? '',
+    branch: rememberedBranch(),
     visitor_first_name: '',
     visitor_last_name: '',
     email: '',
@@ -147,6 +170,7 @@ watch(
   (open: boolean) => {
     if (!open) return
     formError.value = ''
+    savedNotice.value = ''
     fieldErrors.value = {}
     Object.assign(form, empty())
     crossBranch.value = null
@@ -182,8 +206,37 @@ function close(): void {
   emit('update:open', false)
 }
 
-async function submit(): Promise<void> {
+function clearForNextVisitor(): void {
+  const context = {
+    branch: form.branch,
+    visit_date: form.visit_date,
+    event: form.event,
+    age_group: form.age_group,
+    invited_by: form.invited_by,
+    follow_up_owner: form.follow_up_owner,
+    invited_by_name: form.invited_by_name,
+    follow_up_owner_name: form.follow_up_owner_name,
+    campaign: form.campaign,
+    source: form.source,
+    next_follow_up_date: form.next_follow_up_date,
+  }
+  Object.assign(form, {
+    ...empty(),
+    ...context,
+    visitor_first_name: '',
+    visitor_last_name: '',
+    email: '',
+    phone: '',
+    address: '',
+    notes: '',
+    status: 'new',
+  })
+  crossBranch.value = null
+}
+
+async function submit(keepOpen = false): Promise<void> {
   formError.value = ''
+  savedNotice.value = ''
   fieldErrors.value = {}
   const candidate = {
     ...form,
@@ -215,8 +268,16 @@ async function submit(): Promise<void> {
       await api.patch(`/api/visitors/${props.visitor.id}`, parsed.data)
     } else {
       await api.post('/api/visitors', parsed.data)
+      rememberBranch(form.branch)
     }
     emit('saved')
+    if (!props.visitor && keepOpen) {
+      fieldErrors.value = {}
+      savedNotice.value =
+        'Visitor saved. Add the next visitor without re-entering the visit details.'
+      clearForNextVisitor()
+      return
+    }
     close()
   } catch (cause) {
     const error = cause as { message?: string; fields?: Record<string, string> }
@@ -243,6 +304,12 @@ async function submit(): Promise<void> {
           color="error"
           variant="subtle"
           :description="formError"
+        />
+        <UAlert
+          v-if="savedNotice"
+          color="success"
+          variant="subtle"
+          :title="savedNotice"
         />
 
         <div class="grid gap-4 sm:grid-cols-2">
@@ -350,9 +417,19 @@ async function submit(): Promise<void> {
       <div class="flex w-full justify-end gap-2">
         <UButton color="neutral" variant="ghost" label="Cancel" @click="close" />
         <UButton
+          v-if="!visitor"
+          color="neutral"
+          variant="outline"
+          label="Save & add another"
+          :loading="saving"
+          :disabled="saving"
+          @click="submit(true)"
+        />
+        <UButton
           :label="visitor ? 'Save changes' : 'Record intake'"
           :loading="saving"
-          @click="submit"
+          :disabled="saving"
+          @click="submit(false)"
         />
       </div>
     </template>

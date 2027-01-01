@@ -242,7 +242,20 @@ function toggleMember(index: number): void {
 
 function addPerson(): void {
   if (members.value.length >= 20) return
-  members.value.push(blankMember())
+  const head = members.value.find(
+    (member: WizardMember) => member.role === 'head_of_household',
+  )
+  const next = blankMember()
+  if (head) {
+    next.last_name = head.last_name
+    next.branch = head.branch ?? branch.value ?? undefined
+    next.membership_status = head.membership_status
+    next.consent_sms = head.consent_sms
+    next.consent_whatsapp = head.consent_whatsapp
+  } else if (branch.value) {
+    next.branch = branch.value
+  }
+  members.value.push(next)
 }
 
 function removePerson(index: number): void {
