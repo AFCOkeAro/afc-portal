@@ -38,6 +38,8 @@ export interface ProfileUnitRow {
   address: string | null
   city: string | null
   state: string | null
+  geoLat: number | null
+  geoLng: number | null
   phone: string | null
   email: string | null
   yearFounded: number | null
@@ -1205,6 +1207,8 @@ export async function buildHierarchyProfile(
       'address',
       'city',
       'state',
+      'geo_lat',
+      'geo_lng',
       'phone',
       'email',
       'year_founded',
@@ -1278,6 +1282,14 @@ export async function buildHierarchyProfile(
         address: (child.address as string | null) ?? null,
         city: (child.city as string | null) ?? null,
         state: (child.state as string | null) ?? null,
+        geoLat:
+          child.geo_lat == null || !Number.isFinite(Number(child.geo_lat))
+            ? null
+            : Number(child.geo_lat),
+        geoLng:
+          child.geo_lng == null || !Number.isFinite(Number(child.geo_lng))
+            ? null
+            : Number(child.geo_lng),
         phone: (child.phone as string | null) ?? null,
         email: (child.email as string | null) ?? null,
         yearFounded: typeof child.year_founded === 'number' ? child.year_founded : null,

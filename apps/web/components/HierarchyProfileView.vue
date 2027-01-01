@@ -787,6 +787,12 @@ const canEditCentres = computed(() =>
   permissions.can(COLLECTIONS.conferenceCentres, 'update'),
 )
 const canEditBranches = computed(() => permissions.can(COLLECTIONS.branches, 'update'))
+const branchSelfLocation = computed(
+  () =>
+    profile.value?.branchesDetails.find((entry) => entry.id === profile.value?.id) ??
+    profile.value?.branchesDetails[0] ??
+    null,
+)
 const centreSort = ref<'name' | 'year_desc' | 'year_asc'>('name')
 const sortedConferenceCentres = computed(() => {
   const list = [...(profile.value?.conferenceCentres ?? [])]
@@ -931,6 +937,16 @@ const branchPastorItems = computed(() =>
     branchEditTarget.value?.pastorName ?? null,
   ),
 )
+async function onBranchLocationSaved(payload: {
+  latitude: number
+  longitude: number
+}): Promise<void> {
+  if (branchEditTarget.value) {
+    branchEditTarget.value.geoLat = payload.latitude
+    branchEditTarget.value.geoLng = payload.longitude
+  }
+  await refreshProfile()
+}
 const branchTypeOptions = [
   { label: 'FFC — Full-fledged church', value: 'full_fledged' },
   { label: 'Semi-formed church', value: 'semi_formed' },
@@ -1337,6 +1353,31 @@ const branchColSpan = computed(
             Acting
           </UBadge>
         </div>
+      </UCard>
+
+      <UCard v-if="kind === 'branch' && canEditBranches" class="mt-4 print:hidden">
+        <template #header>
+          <h3 class="font-semibold">Branch map location</h3>
+        </template>
+        <p class="text-sm text-gray-500 dark:text-gray-400">
+          <template
+            v-if="
+              branchSelfLocation?.geoLat != null && branchSelfLocation?.geoLng != null
+            "
+          >
+            Map pin: {{ branchSelfLocation.geoLat }}, {{ branchSelfLocation.geoLng }}
+          </template>
+          <template v-else>No map pin set yet.</template>
+        </p>
+        <PhoneLocationButton
+          v-if="profile"
+          class="mt-2"
+          kind="branch"
+          :id="profile.id"
+          :overwrite="true"
+          label="Set branch location from my phone"
+          @saved="refreshProfile()"
+        />
       </UCard>
 
       <UCard class="mt-4 print:hidden">
@@ -3840,6 +3881,29 @@ const branchColSpan = computed(
             <UFormField label="Address" class="sm:col-span-2">
               <UTextarea v-model="branchEditAddress" :rows="2" class="w-full" />
             </UFormField>
+            <div
+              class="rounded-lg border border-gray-200 p-3 dark:border-gray-800 sm:col-span-2"
+            >
+              <p class="text-xs text-gray-500">
+                <template
+                  v-if="
+                    branchEditTarget?.geoLat != null && branchEditTarget?.geoLng != null
+                  "
+                >
+                  Map pin: {{ branchEditTarget.geoLat }}, {{ branchEditTarget.geoLng }}
+                </template>
+                <template v-else>No map pin set yet.</template>
+              </p>
+              <PhoneLocationButton
+                v-if="branchEditTarget"
+                class="mt-2"
+                kind="branch"
+                :id="branchEditTarget.id"
+                :overwrite="true"
+                label="Set branch location from my phone"
+                @saved="onBranchLocationSaved"
+              />
+            </div>
           </div>
         </template>
         <template #footer>

@@ -65,6 +65,8 @@ interface OutreachLocation {
   name: string
   category: string
   address: string | null
+  geo_lat?: number | null
+  geo_lng?: number | null
   ownership: string
   contact_name: string | null
   contact_phone: string | null
@@ -206,6 +208,14 @@ const locationForm = ref({
 })
 const locationSaving = ref(false)
 const locationError = ref('')
+const editingLocation = computed(
+  () =>
+    locations.value.find((row: OutreachLocation) => row.id === editingLocationId.value) ??
+    null,
+)
+async function onSchoolLocationSaved(): Promise<void> {
+  await loadLocations()
+}
 
 function parseVisitingDays(value: string | null | undefined): string[] {
   if (!value) return []
@@ -1128,6 +1138,29 @@ watch(secretaryLocationId, (id: string) => {
             <UFormField label="Notes" class="sm:col-span-2">
               <UTextarea v-model="locationForm.notes" :rows="2" class="w-full" />
             </UFormField>
+            <div
+              v-if="editingLocationId"
+              class="rounded-lg border border-gray-200 p-3 dark:border-gray-800 sm:col-span-2"
+            >
+              <p class="text-xs text-gray-500">
+                <template
+                  v-if="
+                    editingLocation?.geo_lat != null && editingLocation?.geo_lng != null
+                  "
+                >
+                  Map pin: {{ editingLocation.geo_lat }}, {{ editingLocation.geo_lng }}
+                </template>
+                <template v-else>No map pin set yet.</template>
+              </p>
+              <PhoneLocationButton
+                class="mt-2"
+                kind="school"
+                :id="editingLocationId"
+                :overwrite="true"
+                label="Set school location from my phone"
+                @saved="onSchoolLocationSaved"
+              />
+            </div>
           </div>
           <p v-if="locationError !== ''" class="mt-2 text-sm text-red-600">
             {{ locationError }}

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 interface CoordinateItem {
-  kind: 'branch' | 'bsc' | 'school' | 'household'
+  kind: 'branch' | 'bsc' | 'school' | 'household' | 'person'
   id: string
   name: string
   code: string | null
@@ -37,7 +37,7 @@ interface CoordinateImportResult {
 const api = useApi()
 const items = ref<CoordinateItem[]>([])
 const coordinatePermissions = ref<Record<string, CoordinatePermissions>>({})
-const counts = ref({ branch: 0, bsc: 0, school: 0, household: 0 })
+const counts = ref({ branch: 0, bsc: 0, school: 0, household: 0, person: 0 })
 const loading = ref(false)
 const loadingError = ref('')
 const selectedFile = ref<File | null>(null)
@@ -50,19 +50,22 @@ const kindLabels: Record<string, string> = {
   bsc: 'Bible Study Centres',
   school: 'Schools / outreach',
   household: 'Households',
+  person: 'People',
 }
 const kindShortLabels: Record<string, string> = {
   branch: 'Church',
   bsc: 'BSC',
   school: 'School',
   household: 'Household',
+  person: 'Person',
 }
 const canImport = computed(
   () =>
     Boolean(coordinatePermissions.value.branch?.update) ||
     Boolean(coordinatePermissions.value.bsc?.update) ||
     Boolean(coordinatePermissions.value.school?.update) ||
-    Boolean(coordinatePermissions.value.household?.update),
+    Boolean(coordinatePermissions.value.household?.update) ||
+    Boolean(coordinatePermissions.value.person?.update),
 )
 const errorResults = computed(() =>
   (importResult.value?.results ?? [])
@@ -87,6 +90,7 @@ async function loadMissing(): Promise<void> {
       bsc: Number(res.data.counts?.bsc ?? 0),
       school: Number(res.data.counts?.school ?? 0),
       household: Number(res.data.counts?.household ?? 0),
+      person: Number(res.data.counts?.person ?? 0),
     }
     coordinatePermissions.value = res.data.permissions ?? {}
   } catch (cause) {
@@ -137,9 +141,10 @@ onMounted(() => {
         <div>
           <h2 class="font-semibold">Coordinate completion</h2>
           <p class="text-xs text-gray-500">
-            Records without usable map coordinates, scoped to your branches. Download the
-            CSV, fill latitude and longitude (inside Nigeria), then upload it to bulk-fill
-            only missing coordinates. Existing coordinates are never overwritten.
+            Records without usable map coordinates, scoped to your branches. Use the phone
+            location button on a row, or download the CSV, fill latitude and longitude
+            (inside Nigeria), then upload it to bulk-fill only missing coordinates.
+            Existing coordinates are never overwritten.
           </p>
         </div>
         <div class="flex flex-wrap gap-2">
@@ -172,7 +177,7 @@ onMounted(() => {
       variant="subtle"
       :description="loadingError"
     />
-    <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+    <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
       <div
         v-for="(label, kind) in kindLabels"
         :key="kind"
@@ -197,6 +202,7 @@ onMounted(() => {
             <th class="px-2 py-2 font-medium">Branch / zone</th>
             <th class="px-2 py-2 font-medium">Address</th>
             <th class="px-2 py-2 font-medium">Contact</th>
+            <th class="px-2 py-2 font-medium">Set location</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
@@ -219,6 +225,16 @@ onMounted(() => {
               {{ item.contact_name || '—' }}
               <span v-if="item.phone" class="block text-gray-500">{{ item.phone }}</span>
               <span v-if="item.email" class="block text-gray-500">{{ item.email }}</span>
+            </td>
+            <td class="px-2 py-1.5">
+              <PhoneLocationButton
+                :kind="item.kind"
+                :id="item.id"
+                :overwrite="false"
+                label="Use my location"
+                compact
+                @saved="loadMissing"
+              />
             </td>
           </tr>
         </tbody>

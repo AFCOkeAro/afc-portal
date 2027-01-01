@@ -651,7 +651,6 @@ const sections = computed(() => [
                 </div>
               </dl>
               <div
-                v-if="household.address_1 || household.address"
                 class="mt-4 border-t border-gray-100 pt-4 text-sm dark:border-gray-800"
               >
                 <p class="text-gray-500 dark:text-gray-400">Address</p>
@@ -666,19 +665,29 @@ const sections = computed(() => [
                       household.country,
                     ]
                       .filter(Boolean)
-                      .join(', ') || household.address
+                      .join(', ') ||
+                    household.address ||
+                    'No address on file'
                   }}
                 </p>
-                <p
-                  v-if="household.latitude != null && household.longitude != null"
-                  class="mt-1 text-xs text-gray-500 dark:text-gray-400"
-                >
-                  Map pin: {{ household.latitude }}, {{ household.longitude }}
+                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  <template
+                    v-if="household.latitude != null && household.longitude != null"
+                  >
+                    Map pin: {{ household.latitude }}, {{ household.longitude }}
+                  </template>
+                  <template v-else>No map pin set yet.</template>
                 </p>
+                <PhoneLocationButton
+                  v-if="canEdit"
+                  class="mt-2"
+                  kind="household"
+                  :id="household.id"
+                  :overwrite="true"
+                  label="Set household location from my phone"
+                  @saved="refresh()"
+                />
               </div>
-              <p v-else class="mt-4 text-xs text-gray-500 dark:text-gray-400">
-                Address text only — the map pin is deferred.
-              </p>
             </CollapsibleCard>
           </section>
 
