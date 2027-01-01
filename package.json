@@ -16,6 +16,7 @@
     "hooks:install": "bash scripts/install-skylos-hook.sh",
     "skylos": "bash scripts/skylos-gate.sh",
     "test:db": "node scripts/run-db-tests.mjs",
+    "test:web": "node --experimental-strip-types --test tests/web/*.mjs",
     "test": "pnpm gate:self-test && pnpm gate:awareness && pnpm gate:retention && pnpm gate:migration-privilege && pnpm gate:rollback-control && pnpm gate:adr-uniqueness && pnpm test:db",
     "dev:web": "pnpm --filter web dev",
     "build": "pnpm --filter web build",

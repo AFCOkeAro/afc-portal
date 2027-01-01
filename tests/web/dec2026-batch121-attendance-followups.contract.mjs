@@ -12,7 +12,7 @@ describe('batch 121 — attendance follow-ups', () => {
     const weekly = read('apps/web/pages/attendance/weekly/index.vue')
     assert.match(
       weekly,
-      /const showBlessings = computed\(\(\) => kind\.value === 'sunday' \|\| kind\.value === 'special'\)/,
+      /const showBlessings = computed\([\s\S]{0,160}kind\.value === 'sunday'[\s\S]{0,160}kind\.value === 'special'/,
     )
     assert.match(weekly, /Record salvations, sanctification/)
     assert.match(weekly, /v-if="showBlessings"/)

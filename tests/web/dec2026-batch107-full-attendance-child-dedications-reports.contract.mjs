@@ -47,7 +47,10 @@ describe('batch 107 — full attendance, child dedications, print summaries and 
     has('apps/web/pages/attendance/weekly/index.vue', 'Add twin / triplet')
     has('apps/web/server/utils/attendance-weekly.ts', "key: 'devotional_children'")
     const catalogues = read('apps/web/server/api/attendance/sheets/catalogues.get.ts')
-    assert.match(catalogues, /members: \(membersRes\.data \?\? \[\]\)/)
+    assert.match(
+      catalogues,
+      /const members = mapMemberRows\(membersRes\.data \?\? \[\]\)/,
+    )
     assert.match(catalogues, /branches|people/)
   })
 

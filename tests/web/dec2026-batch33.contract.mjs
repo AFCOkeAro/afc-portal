@@ -108,7 +108,7 @@ describe('Telegram mini app denies member/no-access accounts', () => {
     const sections = codeOf('apps/web/server/utils/telegram-mini-sections.ts')
     assert.match(sections, /const memberOnlyAccount =/)
     assert.match(sections, /section\.key !== 'registration'/)
-    assert.match(sections, /if \(memberOnlyAccount\) return sections/)
+    assert.match(sections, /if \(memberOnlyAccount\) \{/)
   })
 
   it('portal session bridge cannot turn a public role into a staff session', () => {

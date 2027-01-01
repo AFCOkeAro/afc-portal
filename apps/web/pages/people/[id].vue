@@ -2392,6 +2392,7 @@ const musicProfile = computed(() => {
       />
 
       <UModal
+        :dismissible="false"
         v-model:open="showMerge"
         title="Merge a duplicate into here"
         description="This record survives. The duplicate's registrations, guardian links and household head move here, then the duplicate is archived — never deleted."

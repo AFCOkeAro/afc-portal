@@ -94,10 +94,12 @@ describe('AFC-842 leave page and nav (AFC-896 merged tabs)', () => {
 
   it('decisions stamp the decider on pending-only rows (no transition table)', () => {
     const src = codeOf('apps/web/server/api/leave-requests/[id].patch.ts')
-    assert.match(src, /decided_by: scope\.session\.user\.id/)
-    assert.match(src, /decided_at: now/)
+    const workflow = codeOf('apps/web/server/utils/leave-workflow.ts')
+    assert.match(workflow, /decided_by: actor/)
+    assert.match(workflow, /decided_at: now/)
     assert.match(src, /not_pending/)
     assert.match(src, /not_requester/)
+    assert.match(src, /not_own_decision/)
     assert.doesNotMatch(src, /TERMINAL/)
     assert.doesNotMatch(src, /invalid_transition/)
   })

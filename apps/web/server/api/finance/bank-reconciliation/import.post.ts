@@ -1,4 +1,5 @@
 import { parseXlsx } from '../../../utils/xlsx'
+import { getPortalScope, requireCan } from '../../../utils/portal'
 
 function parseCsv(text: string): string[][] {
   const rows: string[][] = []
@@ -50,6 +51,8 @@ function parseMoney(value: unknown): number {
 
 /** POST /api/finance/bank-reconciliation/import { filename, base64 } */
 export default defineEventHandler(async (event) => {
+  const scope = await getPortalScope(event, { audience: 'finance' })
+  requireCan(scope, 'branch_financial_records', 'update')
   const body = (await readBody(event)) as { filename?: string; base64?: string }
   if (!body?.base64) {
     throw createError({

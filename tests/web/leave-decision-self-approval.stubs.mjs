@@ -68,4 +68,42 @@ export async function writeOfficeAudit(_event, _scope, _collection, row) {
 }
 
 export async function notifyTelegramUser() {}
-export function telegramPortalLink(_event, path) { return path }
+export function telegramPortalLink(_event, path) {
+  return path
+}
+
+export async function leaveLookupToken() {
+  return 'stub-token'
+}
+
+export async function loadLeaveUnit() {
+  return {
+    branchId: null,
+    branchName: null,
+    zoneId: null,
+    zoneName: null,
+    zoneLeaderPerson: null,
+    areaId: null,
+    areaName: null,
+    areaOverseerPerson: null,
+  }
+}
+
+export async function decideLeaveRequest(_event, input) {
+  const actor = input.scope.session.user.id
+  const now = new Date().toISOString()
+  const patch = { status: input.decision, decided_by: actor, decided_at: now }
+  holder().seenPatch = patch
+  holder().audits.push({
+    leave_request: String(input.row.id),
+    event_type: 'status_changed',
+    actor_user: actor,
+    created_at: now,
+  })
+  return {
+    row: { ...input.row, ...patch },
+    status: input.decision,
+    stage: 'area',
+    final: true,
+  }
+}

@@ -41,10 +41,8 @@ describe('Custom Department and Group roles', () => {
   it('allows custom roles for every module scope and resolves them on memberships', () => {
     const util = codeOf('apps/web/server/utils/position-modules.ts')
     assert.doesNotMatch(util, /Custom roles can currently be added for Youth roles/)
-    assert.match(
-      util,
-      /\[\s*'youth',\s*'department',\s*'group',\s*'outreach',\s*'treasurer',\s*'usher'\s*\]\.includes\(kind\)/,
-    )
+    assert.match(util, /if \(!POSITION_SCOPE_KINDS\.includes\(kind\)\)/)
+    assert.match(util, /'treasurer' \| 'usher' \| 'ministry'/)
     assert.match(util, /const roleDefs = roleCatalog\[kind\]/)
     assert.match(util, /custom: true/)
 

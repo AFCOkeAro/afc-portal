@@ -6948,12 +6948,13 @@ onMounted(async () => {
                 </div>
                 <label class="block text-xs text-gray-500">
                   Week starting (Monday)
-                  <input
-                    v-model="avsForm.week_start"
-                    type="date"
-                    :class="inputClass"
-                    class="mt-1"
-                  />
+                  <span class="mt-1 block">
+                    <TelegramDateSelect
+                      v-model="avsForm.week_start"
+                      mode="date"
+                      aria-label="Week starting"
+                    />
+                  </span>
                 </label>
                 <div class="grid gap-2 sm:grid-cols-2">
                   <label class="flex items-center gap-2 text-sm">
@@ -7088,12 +7089,12 @@ onMounted(async () => {
                       :class="inputClass"
                       @input="setFeedbackAnswer(question.key, feedbackEventValue($event))"
                     />
-                    <input
+                    <TelegramDateSelect
                       v-else-if="question.type === 'date'"
-                      type="date"
-                      :value="String(feedbackForm.answers[question.key] ?? '')"
-                      :class="inputClass"
-                      @input="setFeedbackAnswer(question.key, feedbackEventValue($event))"
+                      :model-value="String(feedbackForm.answers[question.key] ?? '')"
+                      mode="date"
+                      :aria-label="question.label"
+                      @change="setFeedbackAnswer(question.key, $event)"
                     />
                     <input
                       v-else-if="question.type === 'email'"
@@ -9206,21 +9207,23 @@ onMounted(async () => {
                   <div class="grid gap-3 sm:grid-cols-2">
                     <label class="block text-xs text-gray-500">
                       Start date
-                      <input
-                        v-model="leaveForm.start_date"
-                        type="date"
-                        :class="inputClass"
-                        class="mt-1"
-                      />
+                      <span class="mt-1 block">
+                        <TelegramDateSelect
+                          v-model="leaveForm.start_date"
+                          mode="date"
+                          aria-label="Start date"
+                        />
+                      </span>
                     </label>
                     <label class="block text-xs text-gray-500">
                       End date
-                      <input
-                        v-model="leaveForm.end_date"
-                        type="date"
-                        :class="inputClass"
-                        class="mt-1"
-                      />
+                      <span class="mt-1 block">
+                        <TelegramDateSelect
+                          v-model="leaveForm.end_date"
+                          mode="date"
+                          aria-label="End date"
+                        />
+                      </span>
                     </label>
                   </div>
                   <label class="block text-xs text-gray-500">

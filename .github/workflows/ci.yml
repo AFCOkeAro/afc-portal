@@ -408,6 +408,29 @@ jobs:
   # pnpm/action-setup and setup-node ever changes, it changes in all five.
   # --------------------------------------------------------------------------
 
+  web-contracts:
+    name: Web contract tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      # Contract suite covers navigation, permissions, finance, Telegram,
+      # attendance, reporting and UI invariants. --experimental-strip-types
+      # lets Node import the real TypeScript utilities the suites pin.
+      - name: Run web contract tests
+        run: pnpm test:web
+
   lint-format:
     name: Lint and format
     runs-on: ubuntu-latest
@@ -519,6 +542,7 @@ jobs:
       - design-system-gates
       - lint-format
       - typecheck
+      - web-contracts
       - build
     runs-on: ubuntu-latest
     permissions:

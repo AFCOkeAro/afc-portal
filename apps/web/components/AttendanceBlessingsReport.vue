@@ -356,7 +356,7 @@ async function approveRow(row: BlessingReportRow): Promise<void> {
       :description="editError"
     />
 
-    <UModal v-model:open="showEdit" title="Edit blessings">
+    <UModal :dismissible="false" v-model:open="showEdit" title="Edit blessings">
       <template #body>
         <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <UFormField label="Salvation">

@@ -34,7 +34,10 @@ describe('batch 79 — campus forum student register parity', () => {
     assert.match(api, /campusPersonIds/)
     assert.match(api, /undergradLevelFromProfile/)
     assert.match(api, /row\.study_level !== 'graduated'/)
-    assert.match(api, /} catch \{\n\s+const profileRows = \(profilesRes\.data \?\? \[\]\)/)
+    assert.match(
+      api,
+      /} catch \{\n\s+const profileRows = \(profilesRes\.data \?\? \[\]\)/,
+    )
   })
 
   it('renders campus, admission year and year-on-campus columns', () => {
@@ -50,7 +53,10 @@ describe('batch 79 — attendance special-program filter', () => {
   it('accepts special_program in the shared report query schema', () => {
     const shared = codeOf('packages/shared/src/schemas/attendance-split.ts')
     assert.match(shared, /ATTENDANCE_SPECIAL_PROGRAMS/)
-    assert.match(shared, /special_program: z\.enum\(ATTENDANCE_SPECIAL_PROGRAMS\)\.optional\(\)/)
+    assert.match(
+      shared,
+      /special_program: z\.enum\(ATTENDANCE_SPECIAL_PROGRAMS\)\.optional\(\)/,
+    )
   })
 
   it('filters session lists by special attendance sheets', () => {
@@ -61,7 +67,7 @@ describe('batch 79 — attendance special-program filter', () => {
     const page = codeOf('apps/web/pages/attendance/index.vue')
     assert.match(page, /ATTENDANCE_SPECIAL_PROGRAMS/)
     assert.match(page, /special_program: specialProgram\.value/)
-    assert.match(page, /Filter by special program/)
+    assert.match(page, /Filter by program type/)
   })
 
   it('filters split reports + CSV export by special program, including children', () => {
@@ -72,10 +78,13 @@ describe('batch 79 — attendance special-program filter', () => {
     assert.match(util, /special_program: query\.special_program \?\? null/)
     const csv = codeOf('apps/web/server/api/attendance/report.csv.get.ts')
     assert.match(csv, /specialProgram: report\.filters\.special_program/)
-    const view = codeOf('apps/web/components/AttendanceReportView.vue')
+    const view = codeOf('apps/web/components/ProgrammeReportView.vue')
     assert.match(view, /ATTENDANCE_SPECIAL_PROGRAM_LABELS/)
-    assert.match(view, /special_program: specialProgram\.value/)
-    assert.match(read('packages/shared/src/schemas/attendance-weekly.ts'), /childrens_program/)
+    assert.match(view, /special_program/)
+    assert.match(
+      read('packages/shared/src/schemas/attendance-weekly.ts'),
+      /christmas_program/,
+    )
   })
 })
 

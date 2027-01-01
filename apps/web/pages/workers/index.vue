@@ -267,7 +267,7 @@ function exportCsv(): void {
           <label for="workers-branch" class="mb-1 block text-sm font-medium"
             >Branch</label
           >
-          <USelect
+          <EntitySelect
             id="workers-branch"
             v-model="branch"
             :items="branchFilterOptions"

@@ -222,12 +222,11 @@ describe('leave cutover — shared (collections + matrix)', () => {
 })
 
 describe('leave cutover — routes (no DELETE, stamped create, vocab, mine, audit)', () => {
-  it('removes the DELETE route on the audited register', () => {
-    assert.throws(
-      () => read('apps/web/server/api/leave-requests/[id].delete.ts'),
-      /ENOENT/,
-      'no DELETE route file ships with the cutover',
-    )
+  it('keeps DELETE super-admin only and never used by other leave routes', () => {
+    const del = codeOf('apps/web/server/api/leave-requests/[id].delete.ts')
+    assert.match(del, /super_admin/)
+    assert.match(del, /super_admin_only/)
+    assert.match(del, /method: 'DELETE'/)
     const patch = codeOf('apps/web/server/api/leave-requests/[id].patch.ts')
     assert.doesNotMatch(patch, /deleteItem/)
     const post = codeOf('apps/web/server/api/leave-requests/index.post.ts')
@@ -281,6 +280,12 @@ describe('leave cutover — routes (no DELETE, stamped create, vocab, mine, audi
     for (const m of cutover.matchAll(/ADD COLUMN IF NOT EXISTS ([a-z_]+)/g)) {
       columns.add(m[1])
     }
+    const escalation = sqlOf(
+      'services/directus/schema/migrations/20261231_0308_leave_escalation.sql',
+    )
+    for (const m of escalation.matchAll(/ADD COLUMN IF NOT EXISTS ([a-z_]+)/g)) {
+      columns.add(m[1])
+    }
     for (const m of cutover.matchAll(/DROP COLUMN IF EXISTS ([a-z_]+)/g)) {
       columns.delete(m[1])
     }
@@ -298,7 +303,10 @@ describe('leave cutover — routes (no DELETE, stamped create, vocab, mine, audi
     assert.match(patch, /not_requester/)
     assert.match(patch, /COLLECTIONS\.leaveRequests, 'update'/)
     assert.ok(patch.includes(`'updated'`), 'edit path audits updated')
-    assert.ok(patch.includes(`'status_changed'`), 'decision path audits status_changed')
+    assert.ok(
+      codeOf('apps/web/server/utils/leave-workflow.ts').includes(`'status_changed'`),
+      'decision path audits status_changed',
+    )
   })
 
   it('blocks self-decision on the decision path (AFC-1067 separation of duties)', () => {

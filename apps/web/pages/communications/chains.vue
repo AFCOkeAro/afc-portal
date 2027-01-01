@@ -236,7 +236,7 @@ async function saveStep(): Promise<void> {
         </div>
       </UCard>
 
-      <UModal v-model:open="editingStep" title="Edit chain step">
+      <UModal :dismissible="false" v-model:open="editingStep" title="Edit chain step">
         <template #body>
           <div class="space-y-4">
             <UAlert

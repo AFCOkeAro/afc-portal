@@ -325,7 +325,7 @@ describe('component: sample visual elements, read-only', () => {
 })
 
 describe('page + navigation: read-only surface, builder deferred', () => {
-  const page = codeOf('apps/web/pages/workflows/index.vue')
+  const page = codeOf('apps/web/pages/communications/chains.vue')
   const nav = codeOf('apps/web/utils/navigation.ts')
 
   it('gates the page behind staff middleware and the read grant', () => {
@@ -339,10 +339,10 @@ describe('page + navigation: read-only surface, builder deferred', () => {
     assert.match(page, /anchor/)
   })
 
-  it('states the preview is not a scheduled run and editing is out of scope', () => {
-    assert.match(page, /read-only|Read-only/)
-    assert.match(page, /AFC-586/)
+  it('states the preview is not a scheduled run and renders the trigger chain', () => {
     assert.match(page, /Not a scheduled run|not a scheduled run/)
+    assert.match(page, /WorkflowTriggerChain/)
+    assert.match(page, /Edit steps/)
   })
 
   it('registers the Workflows entry under Church Office', () => {

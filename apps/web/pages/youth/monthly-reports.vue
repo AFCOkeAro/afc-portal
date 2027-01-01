@@ -942,6 +942,7 @@ async function save(status: 'draft' | 'submitted'): Promise<void> {
     </UModal>
 
     <UModal
+      :dismissible="false"
       v-model:open="showPhotos"
       :title="`Photos — ${photosReport?.branch_name ?? 'Branch'} · ${formatMonth(photosReport?.report_month ?? '')}`"
     >

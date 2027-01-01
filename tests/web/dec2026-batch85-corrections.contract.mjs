@@ -87,7 +87,7 @@ describe('batch 85 — weekly remittance bank + cash and chart-account payments'
     assert.match(ui, /\/api\/finance\/chart/)
     assert.match(ui, /branchChartAccounts/)
     assert.match(ui, /account\.scope_level === 'branch'/)
-    assert.match(ui, /const code = \[account\.sage_code, account\.qb_code\]/)
+    assert.match(ui, /const code = account\.sage_code \|\| account\.qb_code \|\| ''/)
     assert.match(ui, /value: account\.id/)
     assert.match(ui, /label="Chart account"/)
     assert.match(ui, /Other cash inflows/)

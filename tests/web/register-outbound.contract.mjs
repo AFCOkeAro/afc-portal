@@ -24,7 +24,7 @@ describe('public registration sends a real confirmation email', () => {
   it('hands the receipt a live SMTP transport, not the stub default', () => {
     const src = read('apps/web/server/api/register.post.ts')
     assert.match(src, /transports/)
-    assert.match(src, /smtpConfirmationTransport\(\)/)
+    assert.match(src, /smtpConfirmationTransport\(event\)/)
   })
 
   it('reports an honest skip when there is no email address', () => {
@@ -35,7 +35,7 @@ describe('public registration sends a real confirmation email', () => {
 
   it('builds the SMTP transport from the ticket mailer env', () => {
     const src = read('apps/web/server/utils/ticket-send.ts')
-    assert.match(src, /export function smtpConfirmationTransport\(\)/)
+    assert.match(src, /export function smtpConfirmationTransport\(/)
     assert.match(src, /NUXT_SMTP_HOST/)
     assert.match(src, /ticket_mail_unavailable/)
     assert.match(src, /nodemailer/)
@@ -45,6 +45,6 @@ describe('public registration sends a real confirmation email', () => {
 describe('WhatsApp opt-in reaches the event registration', () => {
   it('forwards consent_whatsapp in the event payload', () => {
     const src = read(`${theme}/functions.php`)
-    assert.match(src, /registrant_first_name[\s\S]{0,2000}'consent_whatsapp'/);
+    assert.match(src, /registrant_first_name[\s\S]{0,2000}'consent_whatsapp'/)
   })
 })

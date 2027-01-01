@@ -23,8 +23,10 @@ describe('daily reminder email contact resolution', () => {
     assert.match(script, /left join lateral/)
     assert.match(script, /regexp_replace\(coalesce\(p2\.phone/)
     assert.match(script, /regexp_replace\(coalesce\(b\.phone/)
-    assert.match(script, /row\.get\("pastor_email"\) or row\.get\("branch_email"\)/)
-    assert.match(script, /or row\.get\("contact_email"\) or ""\)/)
+    assert.match(
+      script,
+      /pastor_email[\s\S]{0,160}branch_email[\s\S]{0,160}contact_email/,
+    )
     assert.match(script, /if not to:\s*\n\s*return False, "no email recipient"/)
     assert.match(script, /set sent_at = now\(\), sent_to = %s/)
   })

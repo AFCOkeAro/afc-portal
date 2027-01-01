@@ -178,7 +178,7 @@ describe('department routes: area-wide visibility with scoped members', () => {
     const src = codeOf('apps/web/server/api/departments/[id]/members.post.ts')
     assert.match(src, /requireCan\(scope, 'people_departments', 'create'\)/)
     assert.match(src, /reactivated/)
-    assert.match(src, /joined_at/)
+    assert.match(codeOf('apps/web/server/utils/department-member.ts'), /joined_at/)
   })
 
   it('unlink deactivates under the update grant, never deletes', () => {
@@ -261,9 +261,11 @@ describe('UI: two-way links behind capabilities, no role names', () => {
     assert.match(src, /requires: \['departments', 'read'\]/)
   })
 
-  it('shows address text only on the household contact card', () => {
+  it('shows address and location controls on the household contact card', () => {
     const src = codeOf('apps/web/pages/households/[id].vue')
-    assert.match(src, /map pin is deferred/)
+    assert.match(src, /No address on file/)
+    assert.match(src, /Set household location from my phone/)
+    assert.match(src, /PhoneLocationButton/)
   })
 })
 

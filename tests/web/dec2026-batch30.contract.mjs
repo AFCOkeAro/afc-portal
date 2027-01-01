@@ -40,9 +40,9 @@ describe('room-needed badges wait for room allocation', () => {
     assert.match(route, /isBadgeRoomPrintReady\(allocation\.allocated_at, nowMs\)/)
     assert.match(
       route,
-      /if \(!needsRoom\) \{\s*\n\s*chosen = \{ job, room: null \}\s*\n\s*break/,
+      /if \(needsRoom\) continue[\s\S]{0,80}chosen = \{ job, room: null \}[\s\S]{0,20}break/,
     )
-    assert.match(route, /if \(!allocation\?\.room\) continue/)
+    assert.match(route, /if \(allocation\?\.room\) \{/)
     assert.match(route, /const room = roomById\.get\(allocation\.room\)/)
     assert.match(
       route,

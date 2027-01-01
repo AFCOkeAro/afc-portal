@@ -683,7 +683,7 @@ async function advanceStatus(): Promise<void> {
             />
           </UFormField>
           <UFormField label="Scope target" required>
-            <USelect
+            <EntitySelect
               v-model="form.scope_id"
               :items="form.scope_type === 'branch' ? branchOptions : areaOptions"
               class="w-full"

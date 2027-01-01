@@ -49,15 +49,22 @@ describe('Telegram Sunday School class identity + devotional-only recording', ()
   it('records newcomers for devotional and elementary, blessings only for devotional', () => {
     const route = codeOf('apps/web/server/api/telegram/mini/attendance.post.ts')
     assert.match(route, /const devotional = form\.service_key === 'devotional_adults'/)
-    assert.match(route, /if \(devotional\) \{\s*\n\s*for \(const key of blessingKeys\)/)
     assert.match(
       route,
-      /if \(devotional\) \{[\s\S]{0,200}sheetBody\[key\] = form\[key\] \?\? null/,
+      /const blessingService = devotional \|\| form\.service_key === 'special'/,
+    )
+    assert.match(
+      route,
+      /if \(blessingService\) \{\s*\n\s*for \(const key of blessingKeys\)/,
+    )
+    assert.match(
+      route,
+      /if \(blessingService\) \{[\s\S]{0,200}sheetBody\[key\] = form\[key\] \?\? null/,
     )
     assert.match(route, /const supportsNewcomers =/)
     assert.match(
       route,
-      /if \(supportsNewcomers\) \{\s*\n\s*await upsertCount\('newcomers'/,
+      /if \(supportsNewcomers\) \{[\s\S]{0,1400}await upsertCount\('newcomers'/,
     )
     assert.match(
       route,
@@ -65,7 +72,7 @@ describe('Telegram Sunday School class identity + devotional-only recording', ()
     )
     assert.match(
       route,
-      /\.\.\.\(devotional \? \[`Blessings: \$\{blessingsTotal\}`\] : \[\]\)/,
+      /\.\.\.\(blessingService \? \[`Blessings: \$\{blessingsTotal\}`\] : \[\]\)/,
     )
     const page = codeOf('apps/web/pages/telegram/app.vue')
     assert.match(page, /devotional_children/)

@@ -114,7 +114,7 @@ describe('site-wide mobile responsiveness foundations', () => {
 
   it('keeps Telegram tiles/iframe fluid and wraps the remaining tables', () => {
     const app = codeOf('apps/web/pages/telegram/app.vue')
-    assert.match(app, /overflow-x-hidden bg-gray-50 p-3/)
+    assert.match(app, /min-h-screen overflow-x-hidden/)
     assert.match(app, /min-\[340px\]:grid-cols-2/)
     assert.match(app, /break-words text-sm font-semibold/)
     assert.match(app, /h-\[calc\(100dvh-190px\)\] min-h-\[420px\]/)

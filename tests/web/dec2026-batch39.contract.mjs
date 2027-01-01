@@ -39,12 +39,13 @@ describe('Telegram member-only sections stay limited to configured modules', () 
     const sections = codeOf('apps/web/server/utils/telegram-mini-sections.ts')
     assert.match(
       sections,
-      /if \(\s*memberOnlyAccount &&\s*section\.key !== 'registration' &&\s*section\.key !== 'youth'\s*\)\s*continue/,
+      /if \(\s*memberOnlyAccount &&\s*section\.key !== 'registration' &&\s*section\.key !== 'youth' &&\s*section\.key !== 'avs' &&\s*section\.key !== 'usher'\s*\)\s*continue/,
     )
     assert.match(
       sections,
-      /const departmentSections = departmentModuleSections\(access\)\s*if \(departmentSections\.length > 0\) sections\.push\(\.\.\.departmentSections\)\s*if \(memberOnlyAccount\) return sections/,
+      /const departmentSections = departmentModuleSections\(access\)\s*if \(departmentSections\.length > 0\) sections\.push\(\.\.\.departmentSections\)/,
     )
+    assert.match(sections, /if \(memberOnlyAccount\) \{/)
     assert.match(
       read('apps/web/server/utils/telegram-mini-sections.ts'),
       /Shared collection grants/,

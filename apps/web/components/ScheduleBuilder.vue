@@ -1283,6 +1283,7 @@ onMounted(() => {
     </div>
 
     <UModal
+      :dismissible="false"
       v-if="props.canEdit"
       :open="editingSession !== null"
       title="Edit session"
@@ -1381,7 +1382,12 @@ onMounted(() => {
       </template>
     </UModal>
 
-    <UModal v-if="props.canEdit" v-model:open="showSessionForm" title="Add a session">
+    <UModal
+      :dismissible="false"
+      v-if="props.canEdit"
+      v-model:open="showSessionForm"
+      title="Add a session"
+    >
       <template #body>
         <UFormField
           label="Concurrent sessions"

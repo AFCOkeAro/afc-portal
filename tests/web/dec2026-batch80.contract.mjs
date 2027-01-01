@@ -185,10 +185,10 @@ describe('batch 80 — finance UI surfaces', () => {
   const hubTabs = codeOf('apps/web/components/FinanceHubTabs.vue')
 
   it('replaces the simplified hub tabs with workbook finance tabs', () => {
-    assert.match(hubTabs, /Weekly remittances/)
-    assert.match(hubTabs, /Monthly financial summary/)
+    assert.match(hubTabs, /Weekly Remittances/)
+    assert.match(hubTabs, /Monthly Financial Summary/)
     assert.match(hubTabs, /Budgets/)
-    assert.match(hubTabs, /Chart of accounts/)
+    assert.match(hubTabs, /Chart of Accounts/)
     assert.match(hub, /FinanceHubTabs/)
     assert.match(hub, /FinanceRealDashboard/)
     assert.match(hub, /FinanceRealWeekly/)

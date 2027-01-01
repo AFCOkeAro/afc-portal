@@ -695,6 +695,7 @@ async function save(): Promise<void> {
     </UModal>
 
     <UModal
+      :dismissible="false"
       v-model:open="showPhotos"
       :title="`Photos — ${photosProgram?.title ?? 'Special programme'}`"
     >

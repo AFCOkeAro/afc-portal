@@ -508,7 +508,7 @@ async function removeRow(row: AllowanceRow): Promise<void> {
             />
           </UFormField>
           <UFormField label="Branch" required>
-            <USelect
+            <EntitySelect
               v-model="form.branch"
               :items="branchOptions"
               class="w-full"

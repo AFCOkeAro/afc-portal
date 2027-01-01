@@ -18,9 +18,9 @@ describe('batch 88 — finance summary enhancements', () => {
       'apps/web/components/FinanceRealSubmissionChart.vue',
       'Submission chart — branch by month',
     )
-    has('apps/web/components/FinanceRealSubmissionChart.vue', 'flex w-24 gap-0.5')
+    has('apps/web/components/FinanceRealSubmissionChart.vue', 'flex w-20 gap-0.5')
     has('apps/web/components/FinanceRealSubmissionChart.vue', 'Missing / no remittance')
-    has('apps/web/components/FinanceHubTabs.vue', 'Submission chart')
+    has('apps/web/components/FinanceHubTabs.vue', 'Submission Chart')
   })
   it('summary details modal, weekly inflows and summary XLSX', () => {
     has('apps/web/components/FinanceRealStatements.vue', 'Cash inflow by week')
@@ -62,6 +62,9 @@ describe('batch 88 — finance summary enhancements', () => {
     assert.ok(
       existsSync(path.join(root, 'apps/web/server/api/finance/available-funds.get.ts')),
     )
-    has('apps/web/components/FinanceRealExpenses.vue', 'Available bank before transfer')
+    has(
+      'apps/web/components/FinanceRealBankTransfers.vue',
+      'Available bank before transfer',
+    )
   })
 })
