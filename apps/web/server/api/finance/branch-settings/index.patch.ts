@@ -7,14 +7,17 @@ import {
   throwValidation,
   updateItem,
 } from '../../../utils/portal'
-import { assertBudgetScopeTarget } from '../../../utils/finance-real'
+import { assertBudgetScopeTarget, roundMoney } from '../../../utils/finance-real'
 import { canManageIntervention } from '../../../utils/finance-summary'
 
-/** PATCH /api/finance/branch-settings — toggle a branch's intervention fund. */
+/** PATCH /api/finance/branch-settings — update intervention and opening cash. */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'update')
-  if (!canManageIntervention(scope)) {
+  const parsed = financeBranchSettingSchema.safeParse(await readBody(event))
+  if (!parsed.success) throwValidation(parsed.error)
+  const form = parsed.data
+  if (form.pays_intervention !== undefined && !canManageIntervention(scope)) {
     throw createError({
       statusCode: 403,
       statusMessage:
@@ -22,9 +25,6 @@ export default defineEventHandler(async (event) => {
       data: { code: 'intervention_area_only' },
     })
   }
-  const parsed = financeBranchSettingSchema.safeParse(await readBody(event))
-  if (!parsed.success) throwValidation(parsed.error)
-  const form = parsed.data
   assertBudgetScopeTarget(scope, 'branch', form.branch, [])
   const existing = await listItems<{ branch: string }>(
     event,
@@ -33,10 +33,15 @@ export default defineEventHandler(async (event) => {
     { filter: { branch: { _eq: form.branch } }, fields: ['branch'], limit: 1 },
   )
   const row = existing.data[0]
-  const payload = {
-    pays_intervention: form.pays_intervention,
+  const payload: Record<string, unknown> = {
     updated_by: scope.session.user.id,
     updated_at: new Date().toISOString(),
+  }
+  if (form.pays_intervention !== undefined) {
+    payload.pays_intervention = form.pays_intervention
+  }
+  if (form.opening_cash_balance !== undefined) {
+    payload.opening_cash_balance = roundMoney(Number(form.opening_cash_balance))
   }
   const saved = row
     ? await updateItem<Record<string, unknown>>(

@@ -423,6 +423,8 @@ function clearFilters(): void {
       :description="warning.message"
     />
 
+    <CoordinateCompletionTool />
+
     <UCard class="mt-4">
       <PageFilterBar v-model:scope="pageScope" class="mb-1" />
       <nav
