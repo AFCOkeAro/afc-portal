@@ -697,6 +697,7 @@ function downloadSummaryWorkbook(): void {
     </UCard>
 
     <UModal
+      :dismissible="false"
       v-model:open="showDetail"
       title="Monthly financial summary details"
       :ui="{ content: 'max-w-6xl' }"

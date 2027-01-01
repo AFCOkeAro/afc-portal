@@ -268,6 +268,7 @@ function resetResult(): void {
     </div>
 
     <UModal
+      :dismissible="false"
       :open="selected !== null"
       :title="
         selected

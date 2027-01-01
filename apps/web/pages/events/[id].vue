@@ -7655,6 +7655,7 @@ watch(
         </div>
 
         <UModal
+          :dismissible="false"
           :open="editingTeam !== null"
           title="Edit team"
           @update:open="!$event && (editingTeam = null)"
@@ -8429,6 +8430,7 @@ watch(
           </UCard>
 
           <UModal
+            :dismissible="false"
             v-model:open="showDeviceForm"
             title="Enroll a device"
             description="One tap creates the device and shows its one-time code. Scan it from the kiosk, then name the device."
@@ -8585,6 +8587,7 @@ watch(
           </UModal>
 
           <UModal
+            :dismissible="false"
             :open="deviceToRetire !== null"
             title="Retire this device?"
             @update:open="deviceToRetire = $event ? deviceToRetire : null"
@@ -9954,7 +9957,11 @@ watch(
               </div>
             </UCard>
 
-            <UModal v-model:open="showUnitReportForm" title="Unit / department report">
+            <UModal
+              :dismissible="false"
+              v-model:open="showUnitReportForm"
+              title="Unit / department report"
+            >
               <template #body>
                 <p class="mb-3 text-sm text-gray-500">
                   {{ unitReportLevel }}: <strong>{{ unitReportForm.unitLabel }}</strong> ·
@@ -10199,7 +10206,11 @@ watch(
                       @click="showHeadcountForm = true"
                     />
                   </div>
-                  <UModal v-model:open="showHeadcountForm" title="Record headcount">
+                  <UModal
+                    :dismissible="false"
+                    v-model:open="showHeadcountForm"
+                    title="Record headcount"
+                  >
                     <template #body>
                       <p v-if="unitSessions.length === 0" class="text-sm text-gray-500">
                         No scheduled sessions yet. Create the session in the
@@ -10819,6 +10830,7 @@ watch(
           </div>
 
           <UModal
+            :dismissible="false"
             v-model:open="showMinuteForm"
             :title="editingMinute ? 'Edit minutes' : 'New minutes'"
           >
@@ -10915,6 +10927,7 @@ watch(
           </UCard>
 
           <UModal
+            :dismissible="false"
             :open="viewingMinute !== null"
             :title="viewingMinute?.title ?? 'Minutes'"
             @update:open="viewingMinute = $event ? viewingMinute : null"
@@ -11678,6 +11691,7 @@ watch(
 
         <!-- Record income (0169) -->
         <UModal
+          :dismissible="false"
           v-if="canRecordExpenses"
           v-model:open="showIncomeForm"
           title="Record income"
@@ -11784,6 +11798,7 @@ watch(
 
         <!-- Retire excess (0169) -->
         <UModal
+          :dismissible="false"
           v-if="canRecordExpenses"
           v-model:open="showSettlementForm"
           title="Retire excess funds"
@@ -12136,6 +12151,7 @@ watch(
         </UCard>
 
         <UModal
+          :dismissible="false"
           v-if="canRecordExpenses"
           v-model:open="showBudgetForm"
           title="Record a budget line"
@@ -12173,6 +12189,7 @@ watch(
         </UModal>
 
         <UModal
+          :dismissible="false"
           v-if="canRecordExpenses"
           v-model:open="showBudgetEditForm"
           title="Edit budget line"
@@ -12219,6 +12236,7 @@ watch(
         </UModal>
 
         <UModal
+          :dismissible="false"
           v-if="canManageCategories"
           v-model:open="showCategoryForm"
           title="Add a spend category"
@@ -12304,6 +12322,7 @@ watch(
         </UModal>
 
         <UModal
+          :dismissible="false"
           v-if="canRecordExpenses"
           v-model:open="showAllocationForm"
           title="Release funds to a team leader"
@@ -12859,6 +12878,7 @@ watch(
 
       <!-- Modals (unchanged) -->
       <UModal
+        :dismissible="false"
         v-model:open="showDeleteEvent"
         title="Delete event"
         :description="`This removes ${event.title} permanently. Events with registrations, money, feedback, blessings, check-ins or session summaries cannot be deleted — cancel those instead.`"
@@ -13182,6 +13202,7 @@ watch(
       </UModal>
 
       <UModal
+        :dismissible="false"
         v-if="canRecordExpenses"
         v-model:open="showIncomeEditForm"
         title="Edit income"
@@ -13278,6 +13299,7 @@ watch(
       </UModal>
 
       <UModal
+        :dismissible="false"
         v-if="canRecordExpenses"
         v-model:open="showIncomeVoidForm"
         title="Void income"
@@ -13327,6 +13349,7 @@ watch(
       </UModal>
 
       <UModal
+        :dismissible="false"
         v-if="canRecordExpenses"
         v-model:open="showSettlementEditForm"
         title="Edit excess retirement"
@@ -13420,6 +13443,7 @@ watch(
       </UModal>
 
       <UModal
+        :dismissible="false"
         v-if="canRecordExpenses"
         v-model:open="showSettlementDeleteForm"
         title="Delete retired excess"
@@ -13469,6 +13493,7 @@ watch(
       </UModal>
 
       <UModal
+        :dismissible="false"
         v-if="canRecordExpenses"
         v-model:open="showDepartmentalReturnForm"
         title="Record departmental return"
@@ -13608,6 +13633,7 @@ watch(
       </UModal>
 
       <UModal
+        :dismissible="false"
         v-if="canRecordExpenses"
         v-model:open="showDepartmentalReturnEditForm"
         title="Edit departmental return"
@@ -13740,6 +13766,7 @@ watch(
       </UModal>
 
       <UModal
+        :dismissible="false"
         v-if="canRecordExpenses"
         v-model:open="showDepartmentalReturnDeleteForm"
         title="Delete departmental return"
@@ -13789,6 +13816,7 @@ watch(
       </UModal>
 
       <UModal
+        :dismissible="false"
         v-if="canRecordExpenses"
         v-model:open="showAllocationEditForm"
         title="Edit released funds"

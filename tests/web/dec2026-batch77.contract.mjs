@@ -19,7 +19,10 @@ describe('batch 77 — finance summary, dashboard, returns and hub tabs', () => 
     const view = codeOf('apps/web/components/FinanceSummaryView.vue')
     assert.match(view, /replace\(\/,\/g, ''\)/)
     assert.match(view, /combined_total/)
-    assert.match(view, /Tithes & offering \+ intervention \+ Faith City \+ savings \+ area project/)
+    assert.match(
+      view,
+      /Tithes & offering \+ intervention \+ Faith City \+ savings \+ area project/,
+    )
     const helper = codeOf('apps/web/server/utils/weca-summary.ts')
     assert.match(helper, /income_total/)
     assert.match(helper, /combined_total/)
@@ -46,8 +49,10 @@ describe('batch 77 — finance summary, dashboard, returns and hub tabs', () => 
   it('removes the duplicate higher finance tab row, keeping the in-page row', () => {
     const page = codeOf('apps/web/pages/finance/index.vue')
     assert.doesNotMatch(page, /SectionHubTabs/)
-    assert.match(page, /aria-label="Finance sections"/)
-    assert.match(page, /role="tablist"/)
+    assert.match(page, /FinanceHubTabs/)
+    const tabs = codeOf('apps/web/components/FinanceHubTabs.vue')
+    assert.match(tabs, /aria-label="Finance pages"/)
+    assert.match(tabs, /aria-label="Finance group pages"/)
   })
 })
 
@@ -88,12 +93,18 @@ describe('batch 77 — automation checklist editing (0272)', () => {
     ]) {
       assert.ok(existsSync(path.join(root, route)), route)
     }
-    assert.match(codeOf('apps/web/server/api/tasks/templates.get.ts'), /loadEffectiveTaskTemplates/)
+    assert.match(
+      codeOf('apps/web/server/api/tasks/templates.get.ts'),
+      /loadEffectiveTaskTemplates/,
+    )
     const patch = codeOf('apps/web/server/api/tasks/templates/[id].patch.ts')
     assert.match(patch, /taskTemplateUpdateSchema/)
     assert.match(patch, /requireCan\(scope, 'tasks', 'update'\)/)
     assert.match(patch, /task_template_overrides/)
-    assert.match(codeOf('apps/web/server/api/tasks/from-template.post.ts'), /loadEffectiveTaskTemplates/)
+    assert.match(
+      codeOf('apps/web/server/api/tasks/from-template.post.ts'),
+      /loadEffectiveTaskTemplates/,
+    )
   })
 
   it('automations studio loads editable checklists and saves edits', () => {
@@ -102,7 +113,10 @@ describe('batch 77 — automation checklist editing (0272)', () => {
     assert.match(page, /checklistTemplates/)
     assert.match(page, /openChecklistEdit/)
     assert.match(page, /saveChecklistEdit/)
-    assert.match(page, /api\.patch\(`\/api\/tasks\/templates\/\$\{editTemplateId\.value\}`/)
+    assert.match(
+      page,
+      /api\.patch\(`\/api\/tasks\/templates\/\$\{editTemplateId\.value\}`/,
+    )
     assert.match(page, /Add step/)
     assert.match(page, /Remove step/)
   })

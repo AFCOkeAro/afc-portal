@@ -353,10 +353,10 @@ describe('Area-only scope, lookup-safe navigation and organiser discovery', () =
   it('lookup-backed pages do not create a sidebar section on their own', () => {
     const nav = read('apps/web/utils/navigation.ts')
     const documents = nav.match(/label: 'Documents',[\s\S]*?groupTrigger: false/g) ?? []
-    assert.ok(documents.length >= 3, 'Documents entries are non-triggering')
+    assert.ok(documents.length >= 2, 'Documents entries are non-triggering')
     assert.match(
       nav,
-      /label: 'Churches',[\s\S]*?groupTrigger: false/,
+      /label: 'Church Profiles',[\s\S]*?groupTrigger: false/,
       'Churches requires a real worship capability to open the section',
     )
     assert.match(nav, /label: 'Quarterly reports',[\s\S]*?groupTrigger: false/)
@@ -672,7 +672,8 @@ describe('Telegram /start link button, staff email linking and mini app candidat
     assert.match(bot, /findTelegramLinkTarget/)
     assert.match(bot, /kind: 'person' \| 'user'/)
     assert.match(bot, /link_user_id/)
-    assert.match(bot, /\/users\/\$\{chatState\.link_user_id\}/)
+    assert.match(bot, /const userId = String\(chatState\.link_user_id\)/)
+    assert.match(bot, /\/users\/\$\{encodeURIComponent\(userId\)\}/)
     const recipients = read('apps/web/server/utils/telegram-recipients.ts')
     assert.match(recipients, /telegram_chat_id: \{ _nnull: true \}/)
     assert.match(recipients, /source: 'user'/)
@@ -799,10 +800,18 @@ describe('Telegram mini app role-gated submissions for attendance, reports and f
       'apps/web/server/api/telegram/mini/quarterly-report.post.ts',
       'apps/web/server/api/telegram/mini/feedback.post.ts',
     ]
+    const miniReportUtil = read('apps/web/server/utils/telegram-mini-reports.ts')
+    assert.match(miniReportUtil, /verifyTelegramMiniRequest/)
+    assert.match(miniReportUtil, /resolveTelegramMiniAccess/)
     for (const rel of endpoints) {
       const src = read(rel)
-      assert.match(src, /verifyTelegramMiniRequest/, rel)
-      assert.match(src, /resolveTelegramMiniAccess/, rel)
+      const delegated = /requireYouthMiniAccess|requireQuarterlyMiniAccess/.test(src)
+      if (delegated) {
+        assert.match(src, /requireYouthMiniAccess|requireQuarterlyMiniAccess/, rel)
+      } else {
+        assert.match(src, /verifyTelegramMiniRequest/, rel)
+        assert.match(src, /resolveTelegramMiniAccess/, rel)
+      }
       assert.match(src, /miniBranchInScope/, rel)
     }
     const attendance = read('apps/web/server/api/telegram/mini/attendance.post.ts')

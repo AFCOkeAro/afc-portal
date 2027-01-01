@@ -50,21 +50,25 @@ describe('batch 90 — grouped finance tabs, template XLSX styling, summary remi
       'apps/web/server/api/finance/bank-accounts/index.post.ts',
       'opening_balance: form.opening_balance',
     )
-    const ui = read('apps/web/components/FinanceRealStatements.vue')
-    has('apps/web/components/FinanceRealStatements.vue', 'label="Bank accounts"')
-    has('apps/web/components/FinanceRealStatements.vue', 'showBankModal')
+    const hubTabs = read('apps/web/components/FinanceHubTabs.vue')
+    has('apps/web/components/FinanceHubTabs.vue', 'Bank accounts')
+    has('apps/web/components/FinanceHubTabs.vue', 'Branch settings')
+    const bankUi = read('apps/web/components/FinanceRealBankAccounts.vue')
+    has('apps/web/components/FinanceRealBankAccounts.vue', 'Bank accounts')
     has(
-      'apps/web/components/FinanceRealStatements.vue',
+      'apps/web/components/FinanceRealBankAccounts.vue',
       '/api/finance/bank-accounts/overview',
     )
-    has('apps/web/components/FinanceRealStatements.vue', 'Current bank balance')
-    has('apps/web/components/FinanceRealStatements.vue', 'Current balance')
-    has('apps/web/components/FinanceRealStatements.vue', 'label="Branch settings"')
-    has('apps/web/components/FinanceRealStatements.vue', 'showBranchSettings')
+    has('apps/web/components/FinanceRealBankAccounts.vue', 'Current bank balance')
+    has('apps/web/components/FinanceRealBankAccounts.vue', 'Current balance')
+    const branchUi = read('apps/web/components/FinanceRealBranchSettings.vue')
+    has('apps/web/components/FinanceRealBranchSettings.vue', 'Branch settings')
     has(
-      'apps/web/components/FinanceRealStatements.vue',
-      'Branch intervention-fund setting',
+      'apps/web/components/FinanceRealBranchSettings.vue',
+      'Pays intervention funds monthly',
     )
+    has('apps/web/components/FinanceRealBranchSettings.vue', 'saveIntervention')
+    assert.ok(hubTabs.includes('bank-accounts'))
     assert.ok(!/live bank balance from overview/.test(overview))
   })
 

@@ -21,9 +21,10 @@ describe('batch 81 — Phase 4 Telegram parity with the web sidebar', () => {
 
   it('skips sidebar-hidden navigation entries when building Telegram tiles', () => {
     assert.match(mini, /item\.inSidebar === false/)
+    assert.match(mini, /TELEGRAM_HIDDEN_PORTAL_PATHS/)
     assert.match(
       mini,
-      /if \(item\.group !== group \|\| item\.inSidebar === false\) continue/,
+      /if \(item\.inSidebar === false && !hiddenAllowed\.has\(item\.to\)\) continue/,
     )
     assert.match(
       mini,

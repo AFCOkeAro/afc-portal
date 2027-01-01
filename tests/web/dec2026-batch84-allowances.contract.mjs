@@ -111,7 +111,8 @@ describe('batch 84 — allowance API and sensitive access', () => {
     assert.match(hub, /COLLECTIONS\.financeAllowances/)
     assert.match(hub, /canReadAllowances/)
     assert.match(hub, /FinanceRealAllowances/)
-    assert.match(hub, /id: 'allowances'/)
+    assert.match(hub, /tab === 'allowances' && canReadAllowances/)
+    assert.match(codeOf('apps/web/components/FinanceHubTabs.vue'), /key: 'allowances'/)
   })
 })
 

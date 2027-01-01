@@ -450,7 +450,7 @@ async function saveEdit(): Promise<void> {
           <UInput v-model="dateTo" type="date" class="w-full" />
         </UFormField>
         <UFormField label="Programme type">
-          <USelect v-model="program" :items="programmeOptions" class="w-full" />
+          <EntitySelect v-model="program" :items="programmeOptions" class="w-full" />
         </UFormField>
         <UFormField label="Search">
           <UInput
@@ -931,7 +931,7 @@ async function saveEdit(): Promise<void> {
       </UCard>
     </template>
 
-    <UModal v-model:open="showEdit" title="Edit special programme">
+    <UModal :dismissible="false" v-model:open="showEdit" title="Edit special programme">
       <template #body>
         <div class="grid gap-3">
           <UAlert

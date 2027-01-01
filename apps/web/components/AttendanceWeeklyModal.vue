@@ -27,6 +27,7 @@ onBeforeUnmount(() => window.removeEventListener('message', onMessage))
 
 <template>
   <UModal
+    :dismissible="false"
     :open="open"
     title="Capture headcount"
     description="Weekly attendance sheet: services, special programs, newcomers and blessings."

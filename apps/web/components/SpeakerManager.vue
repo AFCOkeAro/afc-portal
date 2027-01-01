@@ -283,7 +283,12 @@ onMounted(() => {
       </UCard>
     </div>
     <p v-if="actionError !== ''" class="mt-3 text-sm text-red-600">{{ actionError }}</p>
-    <UModal v-if="props.canManage" v-model:open="showBookingForm" title="Book a speaker">
+    <UModal
+      :dismissible="false"
+      v-if="props.canManage"
+      v-model:open="showBookingForm"
+      title="Book a speaker"
+    >
       <template #body>
         <div class="grid gap-2 sm:grid-cols-2">
           <UFormField label="Add a person" class="sm:col-span-2">

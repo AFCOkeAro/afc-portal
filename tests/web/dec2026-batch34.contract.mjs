@@ -63,7 +63,7 @@ describe('Telegram event organiser areas and workspace tiles', () => {
       sections,
       /if \(organiserSections\.length > 0\) sections\.push\(\.\.\.organiserSections\)/,
     )
-    assert.match(sections, /if \(memberOnlyAccount\) return sections/)
+    assert.match(sections, /if \(memberOnlyAccount\) \{/)
   })
 
   it('opens the organiser workspace at the requested tab from Telegram', () => {

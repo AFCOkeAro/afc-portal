@@ -1980,6 +1980,7 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
     </UCard>
 
     <UModal
+      :dismissible="false"
       v-model:open="showBulkHousehold"
       title="New household from selected"
       description="The head leads the family. Everyone else starts on the age rule (under 18 → child, otherwise relative) — set spouses here so nothing waits for review."
@@ -2052,6 +2053,7 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
     </UModal>
 
     <UModal
+      :dismissible="false"
       v-model:open="showBulkTags"
       :title="bulkTagsMode === 'add' ? 'Add tags' : 'Remove tags'"
       description="Comma-separated. Tags are lowercase free text shared across the portal."
@@ -2091,6 +2093,7 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
     </UModal>
 
     <UModal
+      :dismissible="false"
       v-model:open="showBulkArchive"
       title="Archive selected people"
       :description="`Archive ${selectedIds.length} people? Their records stay for history and consent evidence, and the office can restore them. Member logins keep working.`"

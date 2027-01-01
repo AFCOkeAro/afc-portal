@@ -63,6 +63,8 @@ describe('section hubs (every sidebar group works like PEOPLE)', () => {
       assert.match(src, /PageHeader/, `${page} has a header`)
       if (group === 'youth') {
         assert.match(src, /YouthHubTabs/, `${page} marks its hub`)
+      } else if (group === 'finance') {
+        assert.match(src, /FinanceHubTabs/, `${page} marks its hub`)
       } else {
         assert.match(src, new RegExp(`group="${group}"`), `${page} marks its hub`)
       }
@@ -112,6 +114,8 @@ describe('section hub tabs on list pages', () => {
       const src = codeOf(page)
       if (group === 'youth') {
         assert.match(src, /<YouthHubTabs/)
+      } else if (group === 'finance') {
+        assert.match(src, /<FinanceHubTabs/)
       } else {
         assert.match(
           src,

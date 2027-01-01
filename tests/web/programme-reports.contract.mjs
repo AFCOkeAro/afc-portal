@@ -25,7 +25,7 @@ describe('batch 62: expanded special programme taxonomy', () => {
       'concert',
       'youth_program',
       'christmas_service',
-      'childrens_program',
+      'christmas_program',
       'watch_night',
       'new_year_service',
       'funeral',
@@ -105,10 +105,10 @@ describe('batch 62: Reports hub attendance + programme surfaces', () => {
       programmes,
       /SectionHubTabs group="reports" active="\/reports\/programmes"/,
     )
-    assert.match(programmes, /\/api\/reports\/programmes/)
+    assert.match(programmes, /ProgrammeReportView/)
     assert.match(programmes, /Programme reports/)
-    assert.match(programmes, /Retreat and Rally/)
-    assert.match(programmes, /Export CSV/)
+    assert.match(programmes, /Retreat[\s\S]{0,80}Rally/)
+    assert.match(codeOf('apps/web/components/ProgrammeReportView.vue'), /Export CSV/)
   })
 
   it('AttendanceReportView supports report hub tabs without changing its old route', () => {

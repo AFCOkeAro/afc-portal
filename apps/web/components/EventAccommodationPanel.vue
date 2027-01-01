@@ -1317,7 +1317,7 @@ async function notifyRooms(roomId?: string): Promise<void> {
     </template>
 
     <!-- Room form -->
-    <UModal v-model:open="roomOpen" title="Room">
+    <UModal :dismissible="false" v-model:open="roomOpen" title="Room">
       <template #body>
         <form class="space-y-3" @submit.prevent="saveRoom">
           <UAlert
@@ -1435,6 +1435,7 @@ async function notifyRooms(roomId?: string): Promise<void> {
 
     <!-- Mass move modal -->
     <UModal
+      :dismissible="false"
       v-model:open="moveAllOpen"
       :title="`Move all from ${moveAllSource?.name ?? 'room'}`"
     >
@@ -1493,6 +1494,7 @@ async function notifyRooms(roomId?: string): Promise<void> {
 
     <!-- Move selected modal -->
     <UModal
+      :dismissible="false"
       v-model:open="moveSelectedOpen"
       :title="`Move selected from ${moveSelectedSource?.name ?? 'room'}`"
     >
@@ -1586,6 +1588,7 @@ async function notifyRooms(roomId?: string): Promise<void> {
 
     <!-- Allocate modal -->
     <UModal
+      :dismissible="false"
       v-model:open="allocateOpen"
       :title="`Allocate ${allocateRoom?.name ?? 'room'}`"
     >

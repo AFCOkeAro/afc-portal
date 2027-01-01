@@ -64,8 +64,8 @@ describe('AFC-836 override register', () => {
 describe('AFC-836 deny-wins enforcement', () => {
   it('can() consults overrides before the matrix', () => {
     const src = codeOf(PORTAL)
-    assert.match(src, /override\?.effect === 'revoke'[^]*return false/)
-    assert.match(src, /return override\?.effect === 'grant'/)
+    assert.match(src, /matching\.some\(\(entry\) => entry\.effect === 'revoke'\)/)
+    assert.match(src, /matching\.some\(\(entry\) => entry\.effect === 'grant'\)/)
   })
 
   it('the capabilities endpoint applies overrides', () => {

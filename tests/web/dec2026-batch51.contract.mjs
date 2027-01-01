@@ -87,9 +87,9 @@ describe('Attendee access is registration-gated and labelled clearly', () => {
     const sections = codeOf('apps/web/server/utils/telegram-mini-sections.ts')
     assert.match(
       sections,
-      /if \(memberOnlyAccount && section\.key !== 'registration' && section\.key !== 'youth'\)/,
+      /if \(\s*memberOnlyAccount &&\s*section\.key !== 'registration' &&\s*section\.key !== 'youth' &&\s*section\.key !== 'avs' &&\s*section\.key !== 'usher'\s*\)/,
     )
-    assert.match(sections, /if \(memberOnlyAccount\) return sections/)
+    assert.match(sections, /if \(memberOnlyAccount\) \{/)
     assert.match(sections, /if \(events\.length === 0\) return null/)
     assert.match(sections, /label: 'Attendee access'/)
     assert.match(sections, /Only for events you are registered to attend/)

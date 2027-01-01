@@ -777,7 +777,7 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' {
       </template>
     </UModal>
 
-    <UModal v-model:open="showRun" title="Preview & run rule">
+    <UModal :dismissible="false" v-model:open="showRun" title="Preview & run rule">
       <template #body>
         <div v-if="runRule" class="space-y-4">
           <WorkflowRulePreview

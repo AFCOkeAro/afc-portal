@@ -254,6 +254,7 @@ async function saveTemplate(): Promise<void> {
 
 <template>
   <UModal
+    :dismissible="false"
     :open="open"
     :title="`Checklist — ${row?.person_name ?? 'Candidate'}`"
     :description="`${progress.done} of ${progress.total} complete · ${rowYear} checklist`"

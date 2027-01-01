@@ -479,7 +479,7 @@ async function decideApproval(
           <UInput v-model="month" type="month" aria-label="Filter by month" />
         </UFormField>
         <UFormField label="Branch">
-          <USelect
+          <EntitySelect
             v-model="branch"
             :items="branchFilterOptions"
             class="w-56"
@@ -725,7 +725,7 @@ async function decideApproval(
         />
         <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <UFormField label="Branch" required>
-            <USelect
+            <EntitySelect
               v-model="form.branch"
               :items="branchOptions"
               class="w-full"

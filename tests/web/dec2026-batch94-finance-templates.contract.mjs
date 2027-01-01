@@ -185,22 +185,19 @@ describe('batch 94 — approved 2026 finance templates', () => {
 
   it('wires the new template pages into the Finance hub and menu', () => {
     const tabs = read('apps/web/components/FinanceHubTabs.vue')
-    for (const key of [
-      'weekly-budget',
-      'cash-certificates',
-      'bank-reconciliation',
-      'requisitions',
-    ]) {
+    for (const key of ['weekly-budget', 'bank-reconciliation', 'requisitions']) {
       assert.ok(tabs.includes(`key: '${key}'`), `FinanceHubTabs has ${key}`)
     }
+    assert.ok(tabs.includes('Weekly Remittances & Cash Certificate'))
     const page = read('apps/web/pages/finance/index.vue')
     for (const comp of [
       'FinanceRealWeeklyBudget',
-      'FinanceRealCashCertificate',
+      'FinanceRealWeeklySection',
       'FinanceRealBankReconciliation',
       'FinanceRealRequisitions',
     ]) {
       assert.ok(page.includes(`<${comp}`), `finance page renders ${comp}`)
     }
+    has('apps/web/components/FinanceRealWeeklySection.vue', 'FinanceRealCashCertificate')
   })
 })

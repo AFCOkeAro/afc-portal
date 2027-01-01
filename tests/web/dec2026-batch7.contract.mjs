@@ -97,7 +97,10 @@ describe('repeat check-in accommodation never re-asks or surprises', () => {
 
   it('treats old attended rows with no stored answer as no accommodation', () => {
     assert.match(checkin, /alreadyAttended[\s\S]{0,80}storedAccommodation === true/)
-    assert.match(checkin, /effectiveAccommodation === false\s*\n?\s*\? null/)
+    assert.match(
+      checkin,
+      /effectiveAccommodation = alreadyAttended[\s\S]{0,80}storedAccommodation === true/,
+    )
   })
 
   it('kiosk never overrides after first check-in; desk officers explicitly can', () => {

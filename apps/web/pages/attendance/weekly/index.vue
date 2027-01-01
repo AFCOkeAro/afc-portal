@@ -29,7 +29,12 @@ const pastOnly = computed(() => route.query.past === '1')
 const lockedKind = computed(() => route.query.locked === '1')
 const showHistory = computed(() => pastOnly.value)
 const editingHistory = ref(false)
-const showBlessings = computed(() => kind.value === 'sunday' || kind.value === 'special')
+const showBlessings = computed(
+  () =>
+    kind.value === 'sunday' ||
+    kind.value === 'special' ||
+    kind.value === 'conference_centre',
+)
 const RETREAT_RALLY_KEYS = [
   'retreat',
   'rally',
@@ -3946,7 +3951,11 @@ watch(
       </template>
     </template>
 
-    <UModal v-model:open="showDeleteSheet" title="Delete attendance sheet">
+    <UModal
+      :dismissible="false"
+      v-model:open="showDeleteSheet"
+      title="Delete attendance sheet"
+    >
       <template #body>
         <div class="grid gap-4">
           <p class="text-sm text-gray-700 dark:text-gray-300">

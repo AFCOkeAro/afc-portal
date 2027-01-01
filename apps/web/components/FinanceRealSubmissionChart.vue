@@ -132,13 +132,13 @@ function weekTitle(week: ChartWeek): string {
           />
         </UFormField>
         <UFormField label="Zone">
-          <USelect v-model="zone" :items="zoneOptions" class="w-48" />
+          <EntitySelect v-model="zone" :items="zoneOptions" class="w-48" />
         </UFormField>
         <UFormField label="Area">
-          <USelect v-model="area" :items="areaOptions" class="w-48" />
+          <EntitySelect v-model="area" :items="areaOptions" class="w-48" />
         </UFormField>
         <UFormField label="Branch">
-          <USelect v-model="branch" :items="branchFilterOptions" class="w-48" />
+          <EntitySelect v-model="branch" :items="branchFilterOptions" class="w-48" />
         </UFormField>
         <label class="mb-1 flex cursor-pointer items-center gap-2 text-xs">
           <input

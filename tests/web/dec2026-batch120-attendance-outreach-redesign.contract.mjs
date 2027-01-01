@@ -145,7 +145,7 @@ describe('batch 120 — attendance/record restructure, reports, tracking, events
     assert.match(types, /AttendanceBranchSummary/)
     const view = read('apps/web/components/AttendanceReportView.vue')
     assert.match(view, /All branches — sum and average/)
-    assert.match(view, /data\.summaries/)
+    assert.match(view, /data\.value\?\.summaries/)
     assert.match(view, /Print weekly Sunday sheet/)
     assert.match(view, /search/)
     assert.match(view, /summaryTotals/)

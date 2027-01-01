@@ -34,7 +34,7 @@ describe('batch 123 — area-wide wedding/funeral member list and Birthday Celeb
   it('allows area members in server-side wedding/funeral link validation and report edits', () => {
     const put = read('apps/web/server/api/attendance/sheets/index.put.ts')
     assert.match(put, /allowedSpecialBranchIds/)
-    assert.match(put, /filter: \{ area: \{ _eq: branchAreaId \} \}/)
+    assert.match(put, /listAreaBranchIds\(event, areaLookupToken, branchAreaId\)/)
     assert.match(put, /allowedBranchIds: allowedSpecialBranchIds/)
     const helper = read('apps/web/server/utils/special-programme-people.ts')
     assert.match(helper, /allowedBranchIds\?: string\[\] \| null/)

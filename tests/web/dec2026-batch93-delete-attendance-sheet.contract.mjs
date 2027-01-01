@@ -18,8 +18,8 @@ describe('batch 93 — super admin delete for saved attendance sheets', () => {
     has(rel, '/items/attendance_sheets/${')
     has(rel, "method: 'DELETE'")
     assert.ok(
-      src.indexOf('/items/attendance_sessions/') <
-        src.lastIndexOf('/items/attendance_sheets/${encodeURIComponent(id)}'),
+      src.indexOf('/items/attendance_sheets/${encodeURIComponent(id)}') <
+        src.indexOf('/items/attendance_sessions/'),
     )
   })
   it('exposes Delete to super admins in Past attendance with confirmation', () => {

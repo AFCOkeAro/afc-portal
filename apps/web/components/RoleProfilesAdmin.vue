@@ -320,17 +320,25 @@ onMounted(async () => {
           </UFormField>
           <div class="grid gap-2 sm:grid-cols-3">
             <UFormField label="Branch coverage">
-              <USelect
+              <EntitySelect
                 v-model="assignScope.branch"
                 :items="branchOptions"
                 class="w-full"
               />
             </UFormField>
             <UFormField label="Zone coverage">
-              <USelect v-model="assignScope.zone" :items="zoneOptions" class="w-full" />
+              <EntitySelect
+                v-model="assignScope.zone"
+                :items="zoneOptions"
+                class="w-full"
+              />
             </UFormField>
             <UFormField label="Area coverage">
-              <USelect v-model="assignScope.area" :items="areaOptions" class="w-full" />
+              <EntitySelect
+                v-model="assignScope.area"
+                :items="areaOptions"
+                class="w-full"
+              />
             </UFormField>
           </div>
           <p class="text-xs text-gray-500">

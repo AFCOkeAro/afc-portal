@@ -132,10 +132,7 @@ describe('Weekly conference-centre roster discipline/transfer lock', () => {
     assert.match(weekly, /v-else-if="rosterUnavailableReason\(row\) === 'transferred'"/)
     assert.match(weekly, /Transferred out/)
     assert.match(weekly, /:disabled="isRosterUnavailable\(row\)"/)
-    assert.match(
-      weekly,
-      /v-if="!isRosterUnavailable\(row\) && row\.mark_status !== 'present'"/,
-    )
+    assert.match(weekly, /!isRosterUnavailable\(row\) && row\.mark_status !== 'present'/)
     assert.match(weekly, /On discipline — no attendance/)
     assert.match(weekly, /Transferred out — no attendance/)
     assert.match(weekly, /filter\(\(row: RosterPerson\) => !isRosterUnavailable\(row\)\)/)

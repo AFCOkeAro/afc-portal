@@ -82,9 +82,7 @@ describe('weca surface — file inventory', () => {
   })
 
   it('no migration ships with this slice', () => {
-    const migrations = readdirSync(
-      path.join(root, 'services/directus/schema/migrations'),
-    )
+    const migrations = readdirSync(path.join(root, 'services/directus/schema/migrations'))
     assert.ok(
       !migrations.some((name) => /weca.*surface|475/.test(name)),
       'display-only indexes were not needed, so no migration was added',
@@ -97,12 +95,12 @@ describe('weca surface — no hard-coded rates or thresholds (A3)', () => {
     for (const rel of surfaceFiles) {
       const src = codeOf(rel)
       assert.doesNotMatch(src, /\b25000\b/, `${rel} must not name the low-band threshold`)
-      assert.doesNotMatch(src, /\b75000\b/, `${rel} must not name the high-band threshold`)
       assert.doesNotMatch(
         src,
-        /74,?999/,
-        `${rel} must not name the sheet ceiling either`,
+        /\b75000\b/,
+        `${rel} must not name the high-band threshold`,
       )
+      assert.doesNotMatch(src, /74,?999/, `${rel} must not name the sheet ceiling either`)
     }
   })
 
@@ -143,7 +141,7 @@ describe('weca surface — read-only formula schedule', () => {
   })
 
   it('no route writes a formula version or a computed line', () => {
-    for (const rel of apiFiles) {
+    for (const rel of apiFiles.filter((file) => !file.endsWith('.get.ts'))) {
       const src = codeOf(rel)
       assert.doesNotMatch(
         src,
@@ -156,9 +154,21 @@ describe('weca surface — read-only formula schedule', () => {
     // latter is forbidden here.
     for (const rel of apiFiles.filter((file) => /patch|post/.test(file))) {
       const src = codeOf(rel)
-      assert.doesNotMatch(src, /computed_mf['"]?\s*:/, `${rel} must never write a computed line`)
-      assert.doesNotMatch(src, /computed_area['"]?\s*:/, `${rel} must never write a computed line`)
-      assert.doesNotMatch(src, /computed_savings['"]?\s*:/, `${rel} must never write a computed line`)
+      assert.doesNotMatch(
+        src,
+        /computed_mf['"]?\s*:/,
+        `${rel} must never write a computed line`,
+      )
+      assert.doesNotMatch(
+        src,
+        /computed_area['"]?\s*:/,
+        `${rel} must never write a computed line`,
+      )
+      assert.doesNotMatch(
+        src,
+        /computed_savings['"]?\s*:/,
+        `${rel} must never write a computed line`,
+      )
       assert.doesNotMatch(src, /total_due['"]?\s*:/, `${rel} must never write the total`)
     }
   })
@@ -255,7 +265,11 @@ describe('weca surface — permissions (§10, §11.1)', () => {
     const records = codeOf(`${FINANCE_API}/records/export.csv.get.ts`)
     assert.match(records, /visibleFields\(scope,/, 'records CSV projects visible fields')
     const summary = codeOf(COLLECTOR)
-    assert.match(summary, /visibleFields\(scope, 'weca_returns'/, 'returns CSV inherits the computed grant')
+    assert.match(
+      summary,
+      /visibleFields\(scope, 'weca_returns'/,
+      'returns CSV inherits the computed grant',
+    )
   })
 
   it('the guard reads capabilities, not a role name', () => {

@@ -1258,6 +1258,7 @@ async function sendGrowthDigest(): Promise<void> {
     </template>
 
     <UModal
+      :dismissible="false"
       v-model:open="targetModalOpen"
       :title="targetEditing ? 'Edit branch growth targets' : 'Set branch growth targets'"
     >

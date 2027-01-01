@@ -13,7 +13,7 @@ describe('batch 92 — positional Treasurer finance scope and amount visibility'
     has('apps/web/server/utils/position-modules.ts', 'TreasurerScopeAssignment')
     has(
       'apps/web/server/utils/position-modules.ts',
-      "fields: 'position,scope_type,branch,zone,area'",
+      "fields: 'person,assistant_person,position,scope_type,branch,zone,area'",
     )
     has('apps/web/server/utils/position-modules.ts', 'treasurerScopes.push')
   })

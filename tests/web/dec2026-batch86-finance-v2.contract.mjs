@@ -127,11 +127,14 @@ describe('batch 86 — weekly remittance controls and expenses', () => {
     exists('apps/web/components/FinanceRealExpenses.vue')
     exists('apps/web/server/api/finance/expenses/index.post.ts')
     assert.match(expensesUi, /Expenses by month and chart code/)
-    assert.match(expensesUi, /Bank withdrawals and cash lodgements/)
     assert.match(expensesUi, /Choose expense code/)
     assert.match(
+      codeOf('apps/web/components/FinanceRealBankTransfers.vue'),
+      /Bank withdrawals and cash lodgements/,
+    )
+    assert.match(
       codeOf('apps/web/components/FinanceHubTabs.vue'),
-      /Expenses & cash controls/,
+      /Expenses & Cash Controls/,
     )
     assert.match(expensePost, /insufficient_cash/)
     assert.match(expensePost, /insufficient_bank/)
@@ -187,10 +190,11 @@ describe('batch 86 — automatic monthly financial summary, attendance, template
       codeOf('apps/web/server/api/finance/branch-settings/index.patch.ts'),
       /pays_intervention/,
     )
-    assert.match(statementsUi, /saveIntervention/)
-    assert.match(statementsUi, /Branch intervention-fund setting/)
-    assert.match(statementsUi, /Branch intervention-fund setting/)
-    assert.match(statementsUi, /toggleSelectedSetting/)
+    const branchSettingsUi = codeOf('apps/web/components/FinanceRealBranchSettings.vue')
+    assert.match(branchSettingsUi, /saveIntervention/)
+    assert.match(branchSettingsUi, /Pays intervention funds monthly/)
+    assert.match(branchSettingsUi, /saveOpeningCash/)
+    assert.match(statementsUi, /can_manage_intervention/)
   })
 
   it('exports template-matched XLSX with branch/zone/area and multi-month sheets', () => {
@@ -213,7 +217,7 @@ describe('batch 86 — automatic monthly financial summary, attendance, template
   it('renames monthly statement to Monthly financial summary in hub/nav', () => {
     assert.match(
       codeOf('apps/web/components/FinanceHubTabs.vue'),
-      /Monthly financial summary/,
+      /Monthly Financial Summary/,
     )
     assert.match(hub, /FinanceHubTabs/)
     assert.match(codeOf('apps/web/utils/navigation.ts'), /Monthly financial summary/)

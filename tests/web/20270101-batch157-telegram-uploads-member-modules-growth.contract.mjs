@@ -11,16 +11,14 @@ const has = (rel, text) => assert.ok(read(rel).includes(text), `${rel} includes 
 describe('batch 157 — Telegram quarterly uploads, member role modules and parity audit', () => {
   it('supports full quarterly fields and photo uploads in Telegram', () => {
     const endpoint = read('apps/web/server/api/telegram/mini/quarterly-report.post.ts')
+    const uploads = read('apps/web/server/utils/telegram-mini-reports.ts')
     for (const text of [
-      'multipart/form-data',
-      'readMultipartFormData',
-      "part.name === 'payload'",
-      "part.name === 'photos'",
-      'validateQuarterlyPhotos',
-      'MAX_QUARTERLY_PHOTOS = 6',
       'uploadPhotoFiles',
       "entityType: 'church_quarterly_report'",
       'photos_uploaded',
+      'MAX_TELEGRAM_QUARTERLY_PHOTOS',
+      'readTelegramReportRequest',
+      'validateTelegramReportPhotos',
       'welfare_followup',
       'member_care',
       'infrastructure_status',
@@ -29,6 +27,16 @@ describe('batch 157 — Telegram quarterly uploads, member role modules and pari
       'other_notes',
     ]) {
       assert.ok(endpoint.includes(text), `quarterly endpoint includes ${text}`)
+    }
+    for (const text of [
+      'multipart/form-data',
+      'readMultipartFormData',
+      "part.name === 'payload'",
+      "part.name === 'photos'",
+      'MAX_TELEGRAM_QUARTERLY_PHOTOS = 6',
+      'validateTelegramReportPhotos',
+    ]) {
+      assert.ok(uploads.includes(text), `mini report upload includes ${text}`)
     }
     const page = read('apps/web/pages/telegram/app.vue')
     for (const text of [
@@ -127,10 +135,7 @@ describe('batch 157 — church growth analytics page and downloads', () => {
       assert.ok(util.includes(text), `growth utility includes ${text}`)
     }
     has('apps/web/server/api/reports/church-growth.get.ts', 'buildChurchGrowthReport')
-    has(
-      'apps/web/server/api/reports/church-growth-export.get.ts',
-      'buildGrowthWorkbook',
-    )
+    has('apps/web/server/api/reports/church-growth-export.get.ts', 'buildGrowthWorkbook')
     has('apps/web/server/api/reports/church-growth-export.get.ts', 'growthCsv')
     const exporter = read('apps/web/server/utils/church-growth-export.ts')
     for (const text of [
@@ -154,10 +159,7 @@ describe('batch 157 — church growth analytics page and downloads', () => {
   })
 
   it('surfaces Church growth page in navigation with Excel/CSV downloads', () => {
-    has(
-      'apps/web/utils/navigation.ts',
-      "label: 'Church growth 2023–2026'",
-    )
+    has('apps/web/utils/navigation.ts', "label: 'Church growth 2023–2026'")
     has('apps/web/utils/navigation.ts', "to: '/reports/church-growth'")
     const page = read('apps/web/pages/reports/church-growth.vue')
     for (const text of [

@@ -2256,6 +2256,7 @@ async function saveLeaderActing(value: unknown): Promise<void> {
       </UModal>
 
       <UModal
+        :dismissible="false"
         v-model:open="showEditDept"
         title="Edit department"
         description="Name, code, category, placement, description and status. Branch departments appear under their zone and area automatically."
@@ -2380,6 +2381,7 @@ async function saveLeaderActing(value: unknown): Promise<void> {
       </UModal>
 
       <UModal
+        :dismissible="false"
         v-model:open="showArchiveDept"
         title="Archive department"
         description="Archiving flips the status to inactive. The row and its member history stay — nothing is deleted."
