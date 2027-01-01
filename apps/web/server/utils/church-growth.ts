@@ -1,11 +1,18 @@
 import type { H3Event } from 'h3'
 import type { PortalScope } from './portal'
+import { can } from './portal'
 import {
   buildAnnualReport,
   type AnnualBlessings,
   type AnnualReport,
   type AnnualMetrics,
 } from './annual-report'
+import {
+  buildTargetComparison,
+  loadGrowthTargets,
+  type GrowthBranchTargetComparison,
+  type GrowthTargetRecord,
+} from './growth-targets'
 
 const DEFAULT_YEARS = [2023, 2024, 2025, 2026]
 
@@ -83,6 +90,7 @@ export interface GrowthBranchRow {
       attendance: number
       newcomers: number
       blessings: number
+      specialProgramAttendance: number
       projects: number
       celebrations: number
     }
@@ -91,6 +99,7 @@ export interface GrowthBranchRow {
   newcomers: GrowthChange
   blessings: GrowthChange
   rankLastYear: number
+  targetsByYear: Record<string, GrowthBranchTargetComparison>
 }
 
 export interface GrowthQuarterRow {
@@ -170,6 +179,12 @@ export interface ChurchGrowthReport {
   }
   insights: GrowthInsight[]
   warnings: string[]
+  targets: GrowthTargetRecord[]
+  targetComparisons: GrowthBranchTargetComparison[]
+  capabilities: {
+    canManageTargets: boolean
+    canSendDigest: boolean
+  }
 }
 
 const SCORECARD_DEFS: Array<{
@@ -457,6 +472,7 @@ interface BranchAggregate {
       attendance: number
       newcomers: number
       blessings: number
+      specialProgramAttendance: number
       projects: number
       celebrations: number
     }
@@ -483,6 +499,7 @@ function collectBranchEntries(
         attendance: branch.attendance.total,
         newcomers: branch.newcomers,
         blessings: branch.blessings.total,
+        specialProgramAttendance: branch.programs.attendance,
         projects: branch.projects,
         celebrations: branch.celebrations,
       }
@@ -501,6 +518,7 @@ function branchGrowthRow(entry: BranchAggregate, years: number[]): GrowthBranchR
     newcomers: growthChange(first?.newcomers ?? 0, last?.newcomers ?? 0, years.length),
     blessings: growthChange(first?.blessings ?? 0, last?.blessings ?? 0, years.length),
     rankLastYear: 0,
+    targetsByYear: {},
   }
 }
 
@@ -794,6 +812,85 @@ function collectWarnings(reports: AnnualReport[]): string[] {
   return [...warnings]
 }
 
+interface GrowthCacheEntry {
+  expiresAt: number
+  report: ChurchGrowthReport
+}
+
+const GROWTH_CACHE_TTL_MS = 5 * 60 * 1000
+const GROWTH_CACHE_MAX = 80
+const growthReportCache = new Map<string, GrowthCacheEntry>()
+
+/** Clear cached growth analytics (called when branch targets change). */
+export function clearChurchGrowthCache(): void {
+  growthReportCache.clear()
+}
+
+function growthCacheKey(
+  scope: PortalScope,
+  years: number[],
+  query: Record<string, unknown>,
+): string {
+  const queryKey = Object.keys(query)
+    .sort()
+    .map((key) => `${key}=${String(query[key] ?? '')}`)
+    .join('&')
+  return [
+    scope.session?.user?.id ?? '',
+    (scope.roles?.length ? scope.roles : [scope.role]).join(','),
+    scope.isArea ? 'area' : 'scoped',
+    scope.areaId ?? '',
+    [...scope.zoneIds].sort().join(','),
+    [...scope.branchIds].sort().join(','),
+    scope.positionalOnly ? 'positional' : 'staff',
+    years.join(','),
+    queryKey,
+  ].join('|')
+}
+
+async function attachReportTargets(
+  event: H3Event,
+  report: ChurchGrowthReport,
+  years: number[],
+): Promise<void> {
+  const targets = await loadGrowthTargets(
+    event,
+    report.branches.map((branch) => branch.branchId),
+    years,
+  )
+  report.targets = targets
+  report.targetComparisons = []
+  for (const branch of report.branches) branch.targetsByYear = {}
+  for (const target of targets) {
+    const branch = report.branches.find((row) => row.branchId === target.branchId)
+    if (!branch) continue
+    const actual = branch.byYear[String(target.year)]
+    const comparison = buildTargetComparison(target, {
+      attendance: actual?.attendance ?? 0,
+      newcomers: actual?.newcomers ?? 0,
+      blessings: actual?.blessings ?? 0,
+      specialProgramAttendance: actual?.specialProgramAttendance ?? 0,
+    })
+    branch.targetsByYear[String(target.year)] = comparison
+    report.targetComparisons.push(comparison)
+  }
+  report.targetComparisons.sort(
+    (a, b) => b.year - a.year || a.branchName.localeCompare(b.branchName),
+  )
+}
+
+function cacheGrowthReport(key: string, report: ChurchGrowthReport): void {
+  growthReportCache.set(key, {
+    expiresAt: Date.now() + GROWTH_CACHE_TTL_MS,
+    report,
+  })
+  if (growthReportCache.size <= GROWTH_CACHE_MAX) return
+  const oldest = [...growthReportCache.entries()].sort(
+    (a, b) => a[1].expiresAt - b[1].expiresAt,
+  )[0]
+  if (oldest) growthReportCache.delete(oldest[0])
+}
+
 /** Full 2023–2026 growth analytics built from the annual report pipeline. */
 export async function buildChurchGrowthReport(
   event: H3Event,
@@ -801,12 +898,28 @@ export async function buildChurchGrowthReport(
   query: Record<string, unknown>,
 ): Promise<ChurchGrowthReport> {
   const years = parseYears(query)
+  const cacheKey = growthCacheKey(scope, years, { ...query, years: years.join(',') })
+  const cached = growthReportCache.get(cacheKey)
+  if (cached && cached.expiresAt > Date.now()) return cached.report
   const reports = await Promise.all(
     years.map((year) =>
       buildAnnualReport(event, scope, { ...query, year: String(year), service: '' }),
     ),
   )
-  return assembleGrowthReport(years, reports)
+  const report = assembleGrowthReport(years, reports)
+  await attachReportTargets(event, report, years)
+  const canManageTargets = can(scope, 'growth_targets', 'update')
+  report.capabilities = {
+    canManageTargets,
+    canSendDigest: canManageTargets,
+  }
+  cacheGrowthReport(cacheKey, report)
+  return report
+}
+
+const EMPTY_REPORT_CAPABILITIES = {
+  canManageTargets: false,
+  canSendDigest: false,
 }
 
 function assembleGrowthReport(
@@ -852,5 +965,8 @@ function assembleGrowthReport(
       years,
     }),
     warnings: collectWarnings(reports),
+    targets: [],
+    targetComparisons: [],
+    capabilities: EMPTY_REPORT_CAPABILITIES,
   }
 }

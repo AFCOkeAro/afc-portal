@@ -605,6 +605,15 @@ const MATRIX: Readonly<
     none: [NONE, 'none'],
     zone_admin: [R, 'all'],
   },
+  [COLLECTIONS.growthTargets]: {
+    super_admin: [ALL, 'all'],
+    area_admin: [ALL, 'all'],
+    zone_admin: [CRU, 'own_zone'],
+    branch_admin: [CRU, 'own_branch'],
+    department_leader: [R, 'assigned_branches'],
+    volunteer: [R, 'own_branch'],
+    none: [NONE, 'none'],
+  },
   [COLLECTIONS.financeAccountCodes]: {
     // Phase 2 finance account codes: global staff read (selectors/reports),
     // area/super write. Not branch-scoped: the chart of accounts is shared.

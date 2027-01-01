@@ -13,7 +13,7 @@ const query = computed(() => ({
   ...(pageScope.value.branch ? { branch: pageScope.value.branch } : {}),
 }))
 
-const { data, pending, error } = await useAsyncData(
+const { data, pending, error, refresh } = await useAsyncData(
   'reports-church-growth',
   () =>
     api.get<{ data: ChurchGrowthReport }>('/api/reports/church-growth', {
@@ -102,6 +102,305 @@ function blessingSourceTotal(
 ): number {
   return report.value?.blessings.byYear[String(year)]?.[source]?.total ?? 0
 }
+
+type TargetRow = ChurchGrowthReport['targetComparisons'][number]
+const targetColumns: TableColumnDef<TargetRow>[] = [
+  { key: 'branch', label: 'Branch', value: (row) => row.branchName },
+  { key: 'zone', label: 'Zone', value: (row) => row.zoneName ?? '—' },
+  { key: 'year', label: 'Year', value: (row) => row.year },
+  {
+    key: 'attendance',
+    label: 'Attendance (actual / target · % · variance)',
+    value: (row) =>
+      targetMetricText(
+        row.attendance_actual,
+        row.attendance_target,
+        row.attendance_variance,
+        row.attendance_pct,
+      ),
+  },
+  {
+    key: 'newcomers',
+    label: 'Newcomers (actual / target · % · variance)',
+    value: (row) =>
+      targetMetricText(
+        row.newcomers_actual,
+        row.newcomers_target,
+        row.newcomers_variance,
+        row.newcomers_pct,
+      ),
+  },
+  {
+    key: 'blessings',
+    label: 'Blessings (actual / target · % · variance)',
+    value: (row) =>
+      targetMetricText(
+        row.blessings_actual,
+        row.blessings_target,
+        row.blessings_variance,
+        row.blessings_pct,
+      ),
+  },
+  {
+    key: 'special',
+    label: 'Special programme (actual / target · % · variance)',
+    value: (row) =>
+      targetMetricText(
+        row.special_program_attendance_actual,
+        row.special_program_attendance_target,
+        row.special_program_attendance_variance,
+        row.special_program_attendance_pct,
+      ),
+  },
+  {
+    key: 'achievement',
+    label: 'Achievement %',
+    value: (row) => (row.achievement_pct === null ? '—' : `${row.achievement_pct}%`),
+  },
+  {
+    key: 'status',
+    label: 'Status',
+    value: (row) => targetStatusLabel(row.status),
+  },
+]
+const { visibleKeys: targetVisibleKeys, orderedVisibleColumns: visibleTargetColumns } =
+  useColumnVisibility('reports-church-growth-targets', targetColumns)
+
+const targetModalOpen = ref(false)
+const targetEditing = ref(false)
+const targetSaving = ref(false)
+const targetMessage = ref('')
+const targetError = ref('')
+const targetSearch = ref('')
+const targetYearFilter = ref('')
+const targetSortKey = ref('year')
+const targetSortDir = ref<'asc' | 'desc'>('desc')
+const targetForm = reactive({
+  branch: '',
+  year: 0,
+  attendance_target: 0,
+  newcomers_target: 0,
+  blessings_target: 0,
+  special_program_attendance_target: 0,
+})
+
+const digestSending = ref(false)
+const digestMessage = ref('')
+const digestError = ref('')
+
+function targetMetricText(
+  actual: number,
+  target: number,
+  variance: number,
+  achievementPctValue: number | null,
+): string {
+  const achievementLabel = achievementPctValue === null ? '—' : `${achievementPctValue}%`
+  const varianceLabel = `${variance >= 0 ? '+' : ''}${formatInt(variance)}`
+  return `${formatInt(actual)} / ${formatInt(target)} · ${achievementLabel} · var ${varianceLabel}`
+}
+function targetStatusLabel(status: string): string {
+  if (status === 'met') return 'Met'
+  if (status === 'near') return 'Near'
+  if (status === 'below') return 'Below'
+  return 'No target'
+}
+function targetStatusClass(status: string): string {
+  if (status === 'met') return 'text-emerald-700 dark:text-emerald-300'
+  if (status === 'near') return 'text-amber-700 dark:text-amber-300'
+  if (status === 'below') return 'text-red-600 dark:text-red-300'
+  return 'text-gray-500'
+}
+function targetCellValue(
+  column: TableColumnDef<TargetRow>,
+  row: TargetRow,
+): string | number {
+  if (column.key === 'branch') return row.branchName
+  if (column.key === 'zone') return row.zoneName ?? '—'
+  if (column.key === 'year') return row.year
+  if (column.key === 'attendance')
+    return targetMetricText(
+      row.attendance_actual,
+      row.attendance_target,
+      row.attendance_variance,
+      row.attendance_pct,
+    )
+  if (column.key === 'newcomers')
+    return targetMetricText(
+      row.newcomers_actual,
+      row.newcomers_target,
+      row.newcomers_variance,
+      row.newcomers_pct,
+    )
+  if (column.key === 'blessings')
+    return targetMetricText(
+      row.blessings_actual,
+      row.blessings_target,
+      row.blessings_variance,
+      row.blessings_pct,
+    )
+  if (column.key === 'special')
+    return targetMetricText(
+      row.special_program_attendance_actual,
+      row.special_program_attendance_target,
+      row.special_program_attendance_variance,
+      row.special_program_attendance_pct,
+    )
+  if (column.key === 'achievement')
+    return row.achievement_pct === null ? '—' : `${row.achievement_pct}%`
+  if (column.key === 'status') return targetStatusLabel(row.status)
+  return ''
+}
+const targetYearOptions = computed(() => [
+  { label: 'All years', value: '' },
+  ...years.value.map((year: number) => ({ label: String(year), value: String(year) })),
+])
+const branchTargetOptions = computed(() =>
+  (report.value?.branches ?? []).map(
+    (branch: ChurchGrowthReport['branches'][number]) => ({
+      label: branch.branchName,
+      value: branch.branchId,
+    }),
+  ),
+)
+const targetYearSelectOptions = computed(() =>
+  years.value.map((year: number) => ({ label: String(year), value: year })),
+)
+const targetRows = computed<TargetRow[]>(() => report.value?.targetComparisons ?? [])
+const filteredTargets = computed<TargetRow[]>(() => {
+  const term = targetSearch.value.trim().toLowerCase()
+  const year = targetYearFilter.value
+  const rows = targetRows.value.filter((row: TargetRow) => {
+    if (year && String(row.year) !== year) return false
+    if (!term) return true
+    return `${row.branchName} ${row.zoneName ?? ''}`.toLowerCase().includes(term)
+  })
+  const key = targetSortKey.value
+  const dir = targetSortDir.value === 'asc' ? 1 : -1
+  return [...rows].sort((a: TargetRow, b: TargetRow) => {
+    const aValue = targetSortValue(a, key)
+    const bValue = targetSortValue(b, key)
+    const cmp =
+      typeof aValue === 'number' && typeof bValue === 'number'
+        ? aValue - bValue
+        : String(aValue).localeCompare(String(bValue))
+    return cmp * dir
+  })
+})
+function targetSortValue(row: TargetRow, key: string): string | number {
+  if (key === 'branch') return row.branchName.toLowerCase()
+  if (key === 'zone') return (row.zoneName ?? '').toLowerCase()
+  if (key === 'year') return row.year
+  if (key === 'attendance') return row.attendance_pct ?? -1
+  if (key === 'newcomers') return row.newcomers_pct ?? -1
+  if (key === 'blessings') return row.blessings_pct ?? -1
+  if (key === 'special') return row.special_program_attendance_pct ?? -1
+  if (key === 'achievement') return row.achievement_pct ?? -1
+  if (key === 'status') {
+    const order: Record<string, number> = { met: 4, near: 3, below: 2, no_target: 1 }
+    return order[row.status] ?? 0
+  }
+  return ''
+}
+function sortTargets(key: string): void {
+  if (targetSortKey.value === key) {
+    targetSortDir.value = targetSortDir.value === 'asc' ? 'desc' : 'asc'
+  } else {
+    targetSortKey.value = key
+    targetSortDir.value = key === 'year' ? 'desc' : 'asc'
+  }
+}
+function exportTargetsCsv(): void {
+  const columns: TableColumnDef<TargetRow>[] = visibleTargetColumns.value
+  downloadCsv(
+    `church-growth-targets-${new Date().toISOString().slice(0, 10)}.csv`,
+    columns.map((column: TableColumnDef<TargetRow>) => column.label),
+    filteredTargets.value.map((row: TargetRow) =>
+      columns.map((column: TableColumnDef<TargetRow>) => targetCellValue(column, row)),
+    ),
+  )
+}
+function openTargetEditor(row?: TargetRow): void {
+  targetError.value = ''
+  targetMessage.value = ''
+  targetEditing.value = Boolean(row)
+  const fallbackYear = years.value[years.value.length - 1] ?? new Date().getFullYear()
+  Object.assign(targetForm, {
+    branch: row?.branchId ?? report.value?.branches[0]?.branchId ?? '',
+    year: row?.year ?? fallbackYear,
+    attendance_target: row?.attendance_target ?? 0,
+    newcomers_target: row?.newcomers_target ?? 0,
+    blessings_target: row?.blessings_target ?? 0,
+    special_program_attendance_target: row?.special_program_attendance_target ?? 0,
+  })
+  targetModalOpen.value = true
+}
+async function saveTarget(): Promise<void> {
+  targetSaving.value = true
+  targetError.value = ''
+  targetMessage.value = ''
+  try {
+    await api.put('/api/reports/church-growth-targets', {
+      branch: targetForm.branch,
+      year: Number(targetForm.year),
+      attendance_target: Number(targetForm.attendance_target || 0),
+      newcomers_target: Number(targetForm.newcomers_target || 0),
+      blessings_target: Number(targetForm.blessings_target || 0),
+      special_program_attendance_target: Number(
+        targetForm.special_program_attendance_target || 0,
+      ),
+    })
+    targetModalOpen.value = false
+    targetMessage.value = 'Branch growth targets saved.'
+    await refresh()
+  } catch (cause) {
+    targetError.value =
+      (cause as { message?: string })?.message ?? 'Could not save branch targets.'
+  } finally {
+    targetSaving.value = false
+  }
+}
+function openPrintReport(): void {
+  if (typeof window === 'undefined') return
+  const params = new URLSearchParams({
+    ...query.value,
+    years: years.value.join(','),
+    autoprint: '1',
+  })
+  window.open(`/reports/church-growth-print?${params.toString()}`, '_blank', 'noopener')
+}
+async function sendGrowthDigest(): Promise<void> {
+  if (
+    typeof window !== 'undefined' &&
+    !window.confirm(
+      'Send the Church growth digest to area, zone and branch leaders in this scope?',
+    )
+  ) {
+    return
+  }
+  digestSending.value = true
+  digestMessage.value = ''
+  digestError.value = ''
+  try {
+    const res = await api.post<{
+      data: {
+        recipients: number
+        telegram_sent: number
+        email_sent: number
+        failed: unknown[]
+      }
+    }>('/api/reports/church-growth-digest', {
+      ...query.value,
+      years: years.value.join(','),
+    })
+    const result = res.data
+    digestMessage.value = `Digest processed for ${result.recipients} leader(s): ${result.telegram_sent} Telegram, ${result.email_sent} email${result.failed.length > 0 ? `, ${result.failed.length} failed` : ''}.`
+  } catch (cause) {
+    digestError.value =
+      (cause as { message?: string })?.message ?? 'Could not send the growth digest.'
+  } finally {
+    digestSending.value = false
+  }
+}
 </script>
 
 <template>
@@ -111,6 +410,24 @@ function blessingSourceTotal(
       description="Detailed 2023–2026 growth analysis across attendance, services, special programmes, branches, newcomers, blessings and Bible Study centres — with growth rates, CAGR, seasonality and downloadable workbook."
     >
       <template #actions>
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-printer"
+          label="Print / PDF"
+          :disabled="!report"
+          @click="openPrintReport"
+        />
+        <UButton
+          v-if="report?.capabilities.canSendDigest"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-send"
+          label="Send digest now"
+          :loading="digestSending"
+          :disabled="!report"
+          @click="sendGrowthDigest"
+        />
         <UButton
           color="neutral"
           variant="outline"
@@ -158,6 +475,22 @@ function blessingSourceTotal(
         variant="subtle"
         title="Some report data was unavailable"
         :description="report.warnings.join(', ')"
+      />
+      <UAlert
+        v-if="digestMessage"
+        class="mt-4"
+        color="success"
+        variant="subtle"
+        title="Church growth digest"
+        :description="digestMessage"
+      />
+      <UAlert
+        v-if="digestError"
+        class="mt-4"
+        color="error"
+        variant="subtle"
+        title="Could not send the church growth digest"
+        :description="digestError"
       />
 
       <div
@@ -256,6 +589,117 @@ function blessingSourceTotal(
                 <td class="px-3 py-2 text-right tabular-nums">{{ pct(row.cagrPct) }}</td>
                 <td class="px-3 py-2 font-medium" :class="trendClass(row.trend)">
                   {{ trendLabel(row.trend) }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </UCard>
+
+      <UCard class="mt-4">
+        <template #header>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="font-semibold">Branch yearly targets</h2>
+              <p class="text-xs text-gray-500">
+                Set yearly targets per branch and compare actual attendance, newcomers,
+                blessings and special-programme attendance against target.
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <ColumnVisibilityMenu
+                v-model="targetVisibleKeys"
+                :columns="targetColumns"
+              />
+              <UButton
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-download"
+                label="Export CSV"
+                @click="exportTargetsCsv"
+              />
+              <UButton
+                v-if="report.capabilities.canManageTargets"
+                icon="i-lucide-plus"
+                label="Set targets"
+                @click="openTargetEditor()"
+              />
+            </div>
+          </div>
+        </template>
+        <UAlert
+          v-if="targetMessage"
+          class="mb-3"
+          color="success"
+          variant="subtle"
+          :title="targetMessage"
+        />
+        <UAlert
+          v-if="targetError"
+          class="mb-3"
+          color="error"
+          variant="subtle"
+          :title="targetError"
+        />
+        <div class="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <UFormField label="Search" class="lg:col-span-2">
+            <UInput
+              v-model="targetSearch"
+              icon="i-lucide-search"
+              placeholder="Branch or zone…"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Year">
+            <USelect
+              v-model="targetYearFilter"
+              :items="targetYearOptions"
+              class="w-full"
+              aria-label="Filter targets by year"
+            />
+          </UFormField>
+          <div class="flex items-end text-xs text-gray-500">
+            {{ filteredTargets.length }} target row(s)
+          </div>
+        </div>
+        <div v-if="filteredTargets.length === 0" class="py-4 text-sm text-gray-500">
+          No branch targets recorded for this selection.
+        </div>
+        <div v-else class="overflow-x-auto">
+          <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
+            <thead>
+              <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
+                <SortableTh
+                  v-for="column in visibleTargetColumns"
+                  :key="column.key"
+                  :label="column.label"
+                  :column-key="column.key"
+                  :sort-key="targetSortKey"
+                  :sort-dir="targetSortDir"
+                  @sort="sortTargets"
+                />
+                <th class="px-3 py-2 text-right font-medium">Actions</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+              <tr v-for="row in filteredTargets" :key="`${row.branchId}-${row.year}`">
+                <td
+                  v-for="column in visibleTargetColumns"
+                  :key="column.key"
+                  class="px-3 py-2"
+                  :class="column.key === 'status' ? targetStatusClass(row.status) : ''"
+                >
+                  {{ targetCellValue(column, row) }}
+                </td>
+                <td class="px-3 py-2 text-right">
+                  <UButton
+                    v-if="report.capabilities.canManageTargets"
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    label="Edit"
+                    @click="openTargetEditor(row)"
+                  />
                 </td>
               </tr>
             </tbody>
@@ -812,5 +1256,83 @@ function blessingSourceTotal(
         </div>
       </UCard>
     </template>
+
+    <UModal
+      v-model:open="targetModalOpen"
+      :title="targetEditing ? 'Edit branch growth targets' : 'Set branch growth targets'"
+    >
+      <template #body>
+        <div class="space-y-4">
+          <UAlert
+            v-if="targetError"
+            color="error"
+            variant="subtle"
+            :title="targetError"
+          />
+          <div class="grid gap-3 sm:grid-cols-2">
+            <UFormField label="Branch" required>
+              <USelect
+                v-model="targetForm.branch"
+                :items="branchTargetOptions"
+                :disabled="targetEditing"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Year" required>
+              <USelect
+                v-model="targetForm.year"
+                :items="targetYearSelectOptions"
+                :disabled="targetEditing"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Attendance target">
+              <UInput
+                v-model.number="targetForm.attendance_target"
+                type="number"
+                min="0"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Newcomers target">
+              <UInput
+                v-model.number="targetForm.newcomers_target"
+                type="number"
+                min="0"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Blessings target">
+              <UInput
+                v-model.number="targetForm.blessings_target"
+                type="number"
+                min="0"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Special programme attendance target">
+              <UInput
+                v-model.number="targetForm.special_program_attendance_target"
+                type="number"
+                min="0"
+                class="w-full"
+              />
+            </UFormField>
+          </div>
+        </div>
+      </template>
+      <template #footer>
+        <div class="flex justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            label="Cancel"
+            :disabled="targetSaving"
+            @click="targetModalOpen = false"
+          />
+          <UButton label="Save targets" :loading="targetSaving" @click="saveTarget" />
+        </div>
+      </template>
+    </UModal>
   </div>
 </template>
