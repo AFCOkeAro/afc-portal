@@ -280,10 +280,17 @@ export const financeTransferPatchSchema = financeTransferFormSchema.partial()
 
 export type FinanceTransferForm = z.infer<typeof financeTransferFormSchema>
 
-export const financeBranchSettingSchema = z.object({
-  branch: uuidSchema,
-  pays_intervention: booleanish,
-})
+export const financeBranchSettingSchema = z
+  .object({
+    branch: uuidSchema,
+    pays_intervention: booleanish.optional(),
+    opening_cash_balance: lineAmount.optional(),
+  })
+  .refine(
+    (value) =>
+      value.pays_intervention !== undefined || value.opening_cash_balance !== undefined,
+    { message: 'Provide pays_intervention or opening_cash_balance' },
+  )
 
 export const financeWeeklyApprovalSchema = z.object({
   approval_status: z.enum(['approved', 'rejected']),

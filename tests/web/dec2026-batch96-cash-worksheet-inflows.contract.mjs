@@ -101,8 +101,7 @@ describe('batch 96 — cash worksheet reflects weekly remittances and other infl
     for (const label of [
       "label: 'Submission Chart'",
       "label: 'Dashboard'",
-      "label: 'Weekly Remittances'",
-      "label: 'Cash Certificate'",
+      "label: 'Weekly Remittances & Cash Certificate'",
       "label: 'Expenses & Cash Controls'",
       "label: 'Weekly Budget'",
       "label: 'Requisitions'",

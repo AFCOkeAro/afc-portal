@@ -1562,7 +1562,7 @@ export async function loadMonthlySummaries(
       }).catch(() => ({ data: [] as LegacyMonthlyStatementRow[] })),
       listItems<Record<string, unknown>>(event, scope, 'finance_branch_settings', {
         filter: { branch: { _in: branchIds } },
-        fields: ['branch', 'pays_intervention'],
+        fields: ['branch', 'pays_intervention', 'opening_cash_balance'],
         limit: -1,
       }).catch(() => ({ data: [] as Array<Record<string, unknown>> })),
       months.length > 0
@@ -1616,8 +1616,13 @@ export async function loadMonthlySummaries(
     scopeId: string,
   ): BankAccountSummary[] => bankAccountsByScope.get(`${scopeType}|${scopeId}`) ?? []
   const paysInterventionByBranch = new Map<string, boolean>()
+  const openingCashByBranch = new Map<string, number>()
   for (const row of settingsRes.data) {
     paysInterventionByBranch.set(String(row.branch), row.pays_intervention === true)
+    openingCashByBranch.set(
+      String(row.branch),
+      roundMoney(moneyNumber(row.opening_cash_balance ?? 0)),
+    )
   }
   const attendanceByBranchMonth = new Map<string, { total: number; dates: Set<string> }>()
   const allMonths = new Set<string>()
@@ -1654,7 +1659,7 @@ export async function loadMonthlySummaries(
         0,
       ),
     )
-    let openingCash = 0
+    let openingCash = roundMoney(openingCashByBranch.get(branch.id) ?? 0)
     for (const month of sortedAllMonths) {
       if (!orderedMonth(month)) continue
       const weeklyRows = weekRowsFor(rawRows.weekly, branch.id, month)
@@ -2329,45 +2334,51 @@ export async function computeAvailableFunds(
 ): Promise<AvailableFunds> {
   const date = dateKey(asOfDate)
   if (scopeType === 'branch') {
-    const [weeklyRes, inflowsRes, expensesRes, transfersRes] = await Promise.all([
-      listItems<Record<string, unknown>>(event, scope, 'finance_weekly_remittances', {
-        filter: { branch: { _eq: scopeId } },
-        fields: [
-          'id',
-          'period_month',
-          'week_date',
-          'bank_amount',
-          'cash_amount',
-          'tithes_offerings',
-          'no_entry',
-        ],
-        limit: -1,
-      }),
-      listItems<Record<string, unknown>>(event, scope, 'finance_inflows', {
-        filter: { scope_type: { _eq: 'branch' }, scope_id: { _eq: scopeId } },
-        fields: ['id', 'entry_date', 'period_month', 'bank_amount', 'cash_amount'],
-        limit: -1,
-      }),
-      listItems<Record<string, unknown>>(event, scope, 'finance_expenses', {
-        filter: { scope_type: { _eq: 'branch' }, scope_id: { _eq: scopeId } },
-        fields: [
-          'id',
-          'expense_date',
-          'period_month',
-          'bank_amount',
-          'cash_amount',
-          'status',
-        ],
-        limit: -1,
-      }),
-      listItems<Record<string, unknown>>(event, scope, 'finance_transfers', {
-        filter: { scope_type: { _eq: 'branch' }, scope_id: { _eq: scopeId } },
-        fields: ['id', 'transfer_date', 'period_month', 'kind', 'amount'],
-        limit: -1,
-      }),
-    ])
+    const [weeklyRes, inflowsRes, expensesRes, transfersRes, settingsRes] =
+      await Promise.all([
+        listItems<Record<string, unknown>>(event, scope, 'finance_weekly_remittances', {
+          filter: { branch: { _eq: scopeId } },
+          fields: [
+            'id',
+            'period_month',
+            'week_date',
+            'bank_amount',
+            'cash_amount',
+            'tithes_offerings',
+            'no_entry',
+          ],
+          limit: -1,
+        }),
+        listItems<Record<string, unknown>>(event, scope, 'finance_inflows', {
+          filter: { scope_type: { _eq: 'branch' }, scope_id: { _eq: scopeId } },
+          fields: ['id', 'entry_date', 'period_month', 'bank_amount', 'cash_amount'],
+          limit: -1,
+        }),
+        listItems<Record<string, unknown>>(event, scope, 'finance_expenses', {
+          filter: { scope_type: { _eq: 'branch' }, scope_id: { _eq: scopeId } },
+          fields: [
+            'id',
+            'expense_date',
+            'period_month',
+            'bank_amount',
+            'cash_amount',
+            'status',
+          ],
+          limit: -1,
+        }),
+        listItems<Record<string, unknown>>(event, scope, 'finance_transfers', {
+          filter: { scope_type: { _eq: 'branch' }, scope_id: { _eq: scopeId } },
+          fields: ['id', 'transfer_date', 'period_month', 'kind', 'amount'],
+          limit: -1,
+        }),
+        listItems<Record<string, unknown>>(event, scope, 'finance_branch_settings', {
+          filter: { branch: { _eq: scopeId } },
+          fields: ['opening_cash_balance'],
+          limit: 1,
+        }).catch(() => ({ data: [] as Array<Record<string, unknown>> })),
+      ])
     let bank = 0
-    let cash = 0
+    let cash = roundMoney(moneyNumber(settingsRes.data[0]?.opening_cash_balance ?? 0))
     const openingAccounts = await listItems<Record<string, unknown>>(
       event,
       scope,
