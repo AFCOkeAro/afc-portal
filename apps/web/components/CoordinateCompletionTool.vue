@@ -44,6 +44,8 @@ const selectedFile = ref<File | null>(null)
 const importing = ref(false)
 const importError = ref('')
 const importResult = ref<CoordinateImportResult | null>(null)
+const geocodingKey = ref('')
+const geocodeErrors = ref<Record<string, string>>({})
 
 const kindLabels: Record<string, string> = {
   branch: 'Churches',
@@ -129,6 +131,39 @@ async function importCsv(): Promise<void> {
   }
 }
 
+async function geocodeItem(item: CoordinateItem): Promise<void> {
+  const key = `${item.kind}:${item.id}`
+  if (!item.address) {
+    geocodeErrors.value = {
+      ...geocodeErrors.value,
+      [key]: 'This record has no address to geocode.',
+    }
+    return
+  }
+  geocodingKey.value = key
+  geocodeErrors.value = { ...geocodeErrors.value, [key]: '' }
+  try {
+    const located = await api.post<{
+      data: { latitude: number; longitude: number; display_name: string }
+    }>('/api/coordinates/geocode', { address: item.address })
+    await api.post('/api/coordinates/set', {
+      kind: item.kind,
+      id: item.id,
+      latitude: located.data.latitude,
+      longitude: located.data.longitude,
+      overwrite: false,
+    })
+    await loadMissing()
+  } catch (cause) {
+    geocodeErrors.value = {
+      ...geocodeErrors.value,
+      [key]: (cause as { message?: string }).message ?? 'Could not geocode that address',
+    }
+  } finally {
+    geocodingKey.value = ''
+  }
+}
+
 onMounted(() => {
   void loadMissing()
 })
@@ -154,6 +189,16 @@ onMounted(() => {
             target="_blank"
             icon="i-lucide-download"
             label="Download missing CSV"
+            size="sm"
+            color="neutral"
+            variant="outline"
+          />
+          <UButton
+            :to="'/api/coordinates/template.csv'"
+            external
+            target="_blank"
+            icon="i-lucide-file-down"
+            label="Import template"
             size="sm"
             color="neutral"
             variant="outline"
@@ -227,14 +272,32 @@ onMounted(() => {
               <span v-if="item.email" class="block text-gray-500">{{ item.email }}</span>
             </td>
             <td class="px-2 py-1.5">
-              <PhoneLocationButton
-                :kind="item.kind"
-                :id="item.id"
-                :overwrite="false"
-                label="Use my location"
-                compact
-                @saved="loadMissing"
-              />
+              <div class="flex flex-wrap items-center gap-1">
+                <PhoneLocationButton
+                  :id="item.id"
+                  :kind="item.kind"
+                  :overwrite="false"
+                  label="Use my location"
+                  compact
+                  @saved="loadMissing"
+                />
+                <UButton
+                  v-if="item.address"
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-map-pin"
+                  label="Geocode address"
+                  :loading="geocodingKey === `${item.kind}:${item.id}`"
+                  @click="geocodeItem(item)"
+                />
+              </div>
+              <p
+                v-if="geocodeErrors[`${item.kind}:${item.id}`]"
+                class="mt-1 text-[11px] text-red-600"
+              >
+                {{ geocodeErrors[`${item.kind}:${item.id}`] }}
+              </p>
             </td>
           </tr>
         </tbody>
