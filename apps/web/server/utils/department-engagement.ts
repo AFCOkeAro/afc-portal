@@ -97,7 +97,7 @@ export async function canManageDepartmentAnnouncements(
   token: string,
   departmentId: string,
 ): Promise<boolean> {
-  if (can(scope, 'departments', 'update') || can(scope, 'announcements', 'create')) {
+  if (can(scope, 'announcements', 'create')) {
     return true
   }
   const personId = scope.session.user.personId

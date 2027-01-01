@@ -44,10 +44,8 @@ describe('batch 165 — positional member access', () => {
   })
 
   it('blocks assistants from leader changes and self-promotion server-side', () => {
-    assert.ok(
-      existsSync(path.join(root, 'apps/web/server/utils/positional-member-policy.ts')),
-    )
-    const policy = codeOf('apps/web/server/utils/positional-member-policy.ts')
+    assert.ok(existsSync(path.join(root, 'apps/web/server/utils/department-member.ts')))
+    const policy = codeOf('apps/web/server/utils/department-member.ts')
     assert.match(policy, /assertPositionalMemberChange/)
     assert.match(policy, /assertPositionalMemberUnlink/)
     assert.match(policy, /Assistants cannot assign the Leader role/)

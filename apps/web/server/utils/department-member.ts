@@ -100,3 +100,119 @@ export async function ensureDepartmentMember(
   }
   return { id: String(created.id), reactivated: false }
 }
+
+function positionalActorRole(scope: PortalScope, departmentId: string): string {
+  return (
+    scope.positionalAccess?.departments.find((entry) => entry.id === departmentId)
+      ?.role ?? ''
+  )
+}
+
+async function positionalMembershipRole(
+  event: H3Event,
+  scope: PortalScope,
+  departmentId: string,
+  personId: string,
+): Promise<string> {
+  const rows = await listItems<Record<string, unknown>>(
+    event,
+    scope,
+    'people_departments',
+    {
+      filter: {
+        _and: [
+          { departments: { _eq: departmentId } },
+          { people: { _eq: personId } },
+          { status: { _eq: 'active' } },
+        ],
+      },
+      fields: ['role'],
+      limit: 1,
+    },
+  )
+  return String(rows.data[0]?.role ?? '')
+}
+
+function forbidPositionalMember(message: string): never {
+  throw createError({
+    statusCode: 403,
+    statusMessage: message,
+    data: { code: 'positional_member_forbidden' },
+  })
+}
+
+export async function assertPositionalMemberChange(
+  event: H3Event,
+  scope: PortalScope,
+  departmentId: string,
+  personId: string,
+  nextRole: string | null,
+): Promise<void> {
+  if (!scope.positionalOnly) return
+  const actorRole = positionalActorRole(scope, departmentId)
+  if (!actorRole) forbidPositionalMember('Your role cannot change this team’s members')
+  const existingRole = await positionalMembershipRole(
+    event,
+    scope,
+    departmentId,
+    personId,
+  )
+  const next = String(nextRole ?? '')
+  const own = personId === String(scope.session.user.personId ?? '')
+  if (actorRole === 'assistant') {
+    if (next === 'leader')
+      forbidPositionalMember('Assistants cannot assign the Leader role')
+    if (existingRole === 'leader')
+      forbidPositionalMember('Assistants cannot change the Leader')
+    if (own) forbidPositionalMember('Assistants cannot change their own role')
+  }
+  if (actorRole === 'leader' && own && existingRole === 'leader' && next !== 'leader') {
+    forbidPositionalMember('Promote another leader before changing your own role')
+  }
+}
+
+export async function assertPositionalMemberUnlink(
+  event: H3Event,
+  scope: PortalScope,
+  departmentId: string,
+  personId: string,
+): Promise<void> {
+  if (!scope.positionalOnly) return
+  const actorRole = positionalActorRole(scope, departmentId)
+  if (!actorRole) forbidPositionalMember('Your role cannot remove members from this team')
+  const existingRole = await positionalMembershipRole(
+    event,
+    scope,
+    departmentId,
+    personId,
+  )
+  const own = personId === String(scope.session.user.personId ?? '')
+  if (actorRole === 'assistant') {
+    if (existingRole === 'leader')
+      forbidPositionalMember('Assistants cannot remove the Leader')
+    if (own) forbidPositionalMember('Assistants cannot remove themselves')
+  }
+  if (actorRole === 'leader' && own)
+    forbidPositionalMember('Leaders cannot remove themselves')
+  if (existingRole === 'leader') {
+    const rows = await listItems<Record<string, unknown>>(
+      event,
+      scope,
+      'people_departments',
+      {
+        filter: {
+          _and: [
+            { departments: { _eq: departmentId } },
+            { role: { _eq: 'leader' } },
+            { status: { _eq: 'active' } },
+          ],
+        },
+        fields: ['id'],
+        limit: -1,
+      },
+    )
+    if (rows.data.length <= 1) {
+      forbidPositionalMember('Choose another leader before removing the current leader')
+    }
+  }
+}

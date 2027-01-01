@@ -28,6 +28,13 @@ export default defineEventHandler(async (event) => {
       data: { code: 'positional_module_forbidden' },
     })
   }
+  if (scope.roles.includes('department_leader') && !scope.isArea) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'Only area administrators can archive departments or groups',
+      data: { code: 'department_archive_forbidden' },
+    })
+  }
   const parsed = departmentArchiveSchema.safeParse(
     (await readBody(event).catch(() => ({}))) ?? {},
   )

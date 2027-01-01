@@ -1,6 +1,6 @@
 import { departmentMemberUnlinkSchema } from '@afc/shared'
 import { syncDepartmentLeader } from '../../../utils/department-leader'
-import { assertPositionalMemberUnlink } from '../../../utils/positional-member-policy'
+import { assertPositionalMemberUnlink } from '../../../utils/department-member'
 import {
   departmentScopeFilter,
   findScopedItem,
