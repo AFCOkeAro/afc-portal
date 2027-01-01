@@ -77,6 +77,21 @@ interface ChartAccountRow {
   scope_level: string
   active: boolean
 }
+interface BalancePosition {
+  branch: string
+  period_month: string
+  week_no: number
+  service_date: string
+  bank_accounts_configured: boolean
+  bank_account_count: number
+  bank_opening_total: number
+  available_bank: number
+  available_cash: number
+  saved_bank_receipts: number
+  saved_cash_receipts: number
+  prior_bank: number
+  prior_cash: number
+}
 interface SaveResult {
   data: Record<string, unknown>
   meta?: {
@@ -103,6 +118,14 @@ const syncNote = ref('')
 const formError = ref('')
 const scheduleError = ref('')
 const saving = ref(false)
+const balancePosition = ref<BalancePosition | null>(null)
+const balanceLoading = ref(false)
+const balanceError = ref('')
+const balanceMessage = ref('')
+const autoBalancesActive = ref(true)
+const balancesEditedManually = ref(false)
+let balanceSeq = 0
+let balanceTimer: ReturnType<typeof setTimeout> | null = null
 
 watch(
   branchOptions,
@@ -194,6 +217,8 @@ const form = reactive({
 function hydrate(): void {
   formError.value = ''
   const cert = currentCert.value
+  autoBalancesActive.value = !cert
+  balancesEditedManually.value = false
   const countMap: Record<string, string> = {}
   for (const deno of payload.value?.denominations ?? []) {
     countMap[String(deno)] = String(cert?.denomination_counts?.[String(deno)] ?? '')
@@ -235,6 +260,8 @@ function hydrate(): void {
 watch(selectedWeek, () => {
   message.value = ''
   syncNote.value = ''
+  balanceMessage.value = ''
+  balanceError.value = ''
 })
 watch([payload, selectedWeek], hydrate, { immediate: true })
 
@@ -274,6 +301,114 @@ const weeklyTotal = computed(() => {
     100
   )
 })
+function roundMoneyValue(value: number): number {
+  return Math.round(value * 100) / 100
+}
+const currentBankReceipts = computed(() => {
+  const inflows = form.other_inflows.reduce(
+    (total: number, row: CashInflowRow) => total + (Number(row.bank_amount || 0) || 0),
+    0,
+  )
+  const weeklyBank = form.no_entry ? 0 : Number(form.bank_amount || 0) || 0
+  return roundMoneyValue(inflows + weeklyBank)
+})
+const currentCashReceipts = computed(() => {
+  const inflows = form.other_inflows.reduce(
+    (total: number, row: CashInflowRow) => total + (Number(row.cash_amount || 0) || 0),
+    0,
+  )
+  const denominations = form.no_entry ? 0 : denominationTotal.value
+  return roundMoneyValue(inflows + denominations + otherTotal.value)
+})
+const suggestedBankBalance = computed<number | null>(() => {
+  const position = balancePosition.value
+  if (!position || !position.bank_accounts_configured) return null
+  return roundMoneyValue(position.prior_bank + currentBankReceipts.value)
+})
+const suggestedCashBeforeBank = computed<number | null>(() => {
+  const position = balancePosition.value
+  if (!position) return null
+  return roundMoneyValue(position.prior_cash + currentCashReceipts.value)
+})
+function markBalancesManual(): void {
+  autoBalancesActive.value = false
+  balancesEditedManually.value = true
+  balanceMessage.value = ''
+}
+function applySuggestedBalances(force = false): void {
+  if (!force && !autoBalancesActive.value) return
+  if (!balancePosition.value) return
+  if (suggestedBankBalance.value !== null) {
+    form.bank_balance = String(suggestedBankBalance.value)
+  } else {
+    form.bank_balance = ''
+  }
+  if (suggestedCashBeforeBank.value !== null) {
+    form.cash_before_bank = String(suggestedCashBeforeBank.value)
+  }
+}
+async function loadBalancePosition(): Promise<void> {
+  if (!branch.value || !month.value) {
+    balancePosition.value = null
+    balanceLoading.value = false
+    return
+  }
+  const seq = ++balanceSeq
+  balanceLoading.value = true
+  balanceError.value = ''
+  try {
+    const res = await api.get<{ data: BalancePosition }>(
+      '/api/finance/cash-certificates/position',
+      {
+        query: {
+          branch: branch.value,
+          period_month: month.value,
+          week_no: selectedWeek.value,
+          ...(form.service_date ? { service_date: form.service_date } : {}),
+        },
+      },
+    )
+    if (seq !== balanceSeq) return
+    balancePosition.value = res.data
+    applySuggestedBalances()
+  } catch (cause) {
+    if (seq !== balanceSeq) return
+    balancePosition.value = null
+    balanceError.value = (cause as Error).message || 'Could not read account balances'
+  } finally {
+    if (seq === balanceSeq) balanceLoading.value = false
+  }
+}
+function scheduleBalancePositionLoad(delay = 150): void {
+  if (balanceTimer) clearTimeout(balanceTimer)
+  balanceTimer = setTimeout(() => {
+    balanceTimer = null
+    void loadBalancePosition()
+  }, delay)
+}
+async function refreshBalancesFromAccounts(): Promise<void> {
+  balanceMessage.value = ''
+  balanceError.value = ''
+  await loadBalancePosition()
+  if (!balancePosition.value) return
+  autoBalancesActive.value = true
+  balancesEditedManually.value = false
+  applySuggestedBalances(true)
+  const position = balancePosition.value
+  balanceMessage.value = position.bank_accounts_configured
+    ? `Balances refreshed from ${position.bank_account_count} branch bank account(s) and the cash ledger as of ${position.service_date}.`
+    : `No active branch bank account is configured — Bank Balance left blank. Add one under Finance → Accounts → Bank accounts.`
+}
+watch([suggestedBankBalance, suggestedCashBeforeBank, autoBalancesActive], () => {
+  if (autoBalancesActive.value) applySuggestedBalances()
+})
+watch(
+  [branch, month, selectedWeek, () => form.service_date],
+  () => {
+    scheduleBalancePositionLoad()
+  },
+  { immediate: true },
+)
 
 function onNoEntryChange(): void {
   if (!form.no_entry) return
@@ -877,6 +1012,7 @@ async function save(): Promise<void> {
             type="number"
             step="0.01"
             class="mt-1 w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm dark:border-gray-700 dark:bg-gray-950"
+            @input="markBalancesManual"
           />
         </label>
         <label class="text-xs">
@@ -886,6 +1022,7 @@ async function save(): Promise<void> {
             type="number"
             step="0.01"
             class="mt-1 w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm dark:border-gray-700 dark:bg-gray-950"
+            @input="markBalancesManual"
           />
         </label>
         <div class="rounded-lg border border-gray-200 p-2 text-xs dark:border-gray-800">
@@ -913,6 +1050,52 @@ async function save(): Promise<void> {
             class="mt-1 w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm dark:border-gray-700 dark:bg-gray-950"
           />
         </label>
+      </div>
+      <div
+        class="mt-3 flex flex-wrap items-start justify-between gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs dark:border-gray-800 dark:bg-gray-950"
+      >
+        <div class="space-y-0.5">
+          <p v-if="balanceLoading" class="text-gray-500">
+            Checking configured accounts and cash balance…
+          </p>
+          <p v-else-if="balanceError" class="text-red-600 dark:text-red-300">
+            {{ balanceError }}
+          </p>
+          <template v-else-if="balancePosition">
+            <p
+              v-if="!balancePosition.bank_accounts_configured"
+              class="text-amber-700 dark:text-amber-300"
+            >
+              No active branch bank account configured — Bank Balance stays blank until
+              one is added in Finance → Accounts → Bank accounts.
+            </p>
+            <p v-else class="text-gray-600 dark:text-gray-300">
+              Suggested from {{ balancePosition.bank_account_count }} branch bank
+              account(s) and the cash ledger as of {{ balancePosition.service_date }}.
+            </p>
+            <p class="text-gray-500">
+              Current week receipts included: Bank
+              {{ formatNaira(currentBankReceipts) }} · Cash
+              {{ formatNaira(currentCashReceipts) }}.
+            </p>
+            <p v-if="balancesEditedManually" class="text-amber-700 dark:text-amber-300">
+              Manual override active — click Refresh from accounts to use the calculated
+              balances.
+            </p>
+          </template>
+          <p v-if="balanceMessage" class="text-emerald-700 dark:text-emerald-300">
+            {{ balanceMessage }}
+          </p>
+        </div>
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-refresh-cw"
+          label="Refresh from accounts"
+          :loading="balanceLoading"
+          @click="refreshBalancesFromAccounts"
+        />
       </div>
     </div>
   </section>
