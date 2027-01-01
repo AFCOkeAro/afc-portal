@@ -1093,6 +1093,12 @@ export function navigationPathAllowed(path: string, can: CapabilityCheck): boole
     path === '/notifications'
   )
     return true
+  // A visible section's canonical hub route is always reachable, even when
+  // the section is triggered by a narrower module (Finance via Event Finance,
+  // Welfare via Celebrations). Prefix matching a register entry must not lock
+  // the overview page out for those roles.
+  const canonical = NAVIGATION_GROUPS.find((group) => group.to === path)
+  if (canonical) return navigationGroupAllowed(canonical.key, can)
   const match = navigationMatchForPath(path)
   if (match.item) {
     if (!navigationItemAllowed(match.item, can)) return false

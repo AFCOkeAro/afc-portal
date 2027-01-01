@@ -11,6 +11,9 @@ import SectionHubTabs from '~/components/SectionHubTabs.vue'
 definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
+const permissions = usePermissions()
+const canMinutes = computed(() => permissions.can(COLLECTIONS.officeMinutes, 'read'))
+const canTransfers = computed(() => permissions.can(COLLECTIONS.transfers, 'read'))
 
 interface PaginatedMeta {
   total?: number
@@ -200,6 +203,7 @@ const customizing = ref(false)
       class="grid grid-cols-2 gap-3 xl:grid-cols-4"
     >
       <ScoreCard
+        v-if="canMinutes"
         label="Meeting minutes"
         :value="counts?.minutes ?? '—'"
         accent="blue"
@@ -213,6 +217,7 @@ const customizing = ref(false)
         to="/tasks?status=todo"
       />
       <ScoreCard
+        v-if="canTransfers"
         label="Monetary transfers"
         :value="counts?.transfers ?? '—'"
         accent="amber"
@@ -228,7 +233,7 @@ const customizing = ref(false)
 
     <div class="mt-4 grid gap-4 xl:grid-cols-2">
       <UCard
-        v-show="!officeLayout.isHidden('minutes-pipeline')"
+        v-if="canMinutes && !officeLayout.isHidden('minutes-pipeline')"
         :style="{ order: officeLayout.rankOf('minutes-pipeline', 1) }"
       >
         <template #header>
@@ -292,7 +297,7 @@ const customizing = ref(false)
 
     <div class="mt-4 grid gap-4 xl:grid-cols-2">
       <UCard
-        v-show="!officeLayout.isHidden('transfers')"
+        v-if="canTransfers && !officeLayout.isHidden('transfers')"
         :style="{ order: officeLayout.rankOf('transfers', 3) }"
       >
         <template #header>
@@ -395,7 +400,7 @@ const customizing = ref(false)
         />
       </UCard>
       <UCard
-        v-show="!officeLayout.isHidden('recent-minutes')"
+        v-if="canMinutes && !officeLayout.isHidden('recent-minutes')"
         :style="{ order: officeLayout.rankOf('recent-minutes', 6) }"
       >
         <template #header><h2 class="text-sm font-semibold">Recent minutes</h2></template>

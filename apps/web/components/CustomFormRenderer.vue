@@ -11,6 +11,7 @@ import type { CustomFormRow } from '~/types/portal'
  */
 const props = defineProps<{
   module: string
+  initialFormId?: string
 }>()
 
 const api = useApi()
@@ -59,6 +60,10 @@ async function loadForms(): Promise<void> {
       query: { module: props.module },
     })
     forms.value = res.data ?? []
+    const target = props.initialFormId
+      ? forms.value.find((form: CustomFormRow) => form.id === props.initialFormId)
+      : null
+    if (target) openFill(target)
   } catch (cause) {
     error.value = (cause as { message?: string }).message ?? 'Could not load custom forms'
   } finally {

@@ -12,6 +12,7 @@ import type { BranchSummary, PersonDetail, ZoneSummary } from '~/types/portal'
 definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
+const { confirm: confirmAction } = useConfirmDialog()
 const { personOptions, personPending, onPersonSearch } = usePersonSearch()
 
 interface PocRow {
@@ -276,6 +277,12 @@ async function savePoc(): Promise<void> {
 }
 
 async function removePoc(row: PocRow): Promise<void> {
+  const ok = await confirmAction({
+    title: 'Remove POC?',
+    message: `Remove ${row.name} from the POC portal?`,
+    confirmLabel: 'Remove POC',
+  })
+  if (!ok) return
   try {
     await api.remove(`/api/youth/pocs/${row.id}`)
     notice.value = `Removed ${row.name}.`

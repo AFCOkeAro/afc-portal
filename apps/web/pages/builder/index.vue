@@ -11,6 +11,7 @@ import type { QueryChartRow } from '~/components/QueryChart.vue'
 definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
+const { confirm: confirmAction } = useConfirmDialog()
 const route = useRoute()
 
 interface SourceDim {
@@ -274,6 +275,12 @@ function newQuery(): void {
 }
 
 async function removeQuery(q: SavedQuery): Promise<void> {
+  const ok = await confirmAction({
+    title: 'Delete saved question?',
+    message: `Delete "${q.name}"? This cannot be undone.`,
+    confirmLabel: 'Delete question',
+  })
+  if (!ok) return
   try {
     await api.remove(`/api/queries/${q.id}`)
     if (editingId.value === q.id) newQuery()

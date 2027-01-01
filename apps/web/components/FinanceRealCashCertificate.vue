@@ -118,6 +118,7 @@ const syncNote = ref('')
 const formError = ref('')
 const scheduleError = ref('')
 const saving = ref(false)
+const actingKey = ref<string | null>(null)
 const balancePosition = ref<BalancePosition | null>(null)
 const balanceLoading = ref(false)
 const balanceError = ref('')
@@ -427,7 +428,8 @@ async function advanceWeek(
   week: WeekRow,
   next: 'submitted' | 'confirmed',
 ): Promise<void> {
-  if (!week.weekly_id) return
+  if (!week.weekly_id || actingKey.value) return
+  actingKey.value = `status:${week.weekly_id}:${next}`
   scheduleError.value = ''
   try {
     await api.patch(`/api/finance/weekly-remittances/${week.weekly_id}`, { status: next })
@@ -435,13 +437,16 @@ async function advanceWeek(
   } catch (cause) {
     scheduleError.value =
       (cause as { message?: string }).message ?? 'Could not update the remittance status.'
+  } finally {
+    actingKey.value = null
   }
 }
 async function decideApproval(
   week: WeekRow,
   approval: 'approved' | 'rejected',
 ): Promise<void> {
-  if (!week.weekly_id) return
+  if (!week.weekly_id || actingKey.value) return
+  actingKey.value = `approval:${week.weekly_id}:${approval}`
   scheduleError.value = ''
   try {
     await api.patch(`/api/finance/weekly-remittances/${week.weekly_id}/approval`, {
@@ -451,6 +456,8 @@ async function decideApproval(
   } catch (cause) {
     scheduleError.value =
       (cause as { message?: string }).message ?? 'Could not update late approval.'
+  } finally {
+    actingKey.value = null
   }
 }
 
@@ -658,6 +665,8 @@ async function save(): Promise<void> {
                     color="warning"
                     variant="outline"
                     label="Submit week"
+                    :loading="actingKey === `status:${week.weekly_id}:submitted`"
+                    :disabled="actingKey !== null"
                     @click="advanceWeek(week, 'submitted')"
                   />
                   <UButton
@@ -666,6 +675,8 @@ async function save(): Promise<void> {
                     color="success"
                     variant="outline"
                     label="Confirm week"
+                    :loading="actingKey === `status:${week.weekly_id}:confirmed`"
+                    :disabled="actingKey !== null"
                     @click="advanceWeek(week, 'confirmed')"
                   />
                   <template v-if="week.weekly_id && week.approval_status === 'pending'">
@@ -674,6 +685,8 @@ async function save(): Promise<void> {
                       color="success"
                       variant="outline"
                       label="Approve late"
+                      :loading="actingKey === `approval:${week.weekly_id}:approved`"
+                      :disabled="actingKey !== null"
                       @click="decideApproval(week, 'approved')"
                     />
                     <UButton
@@ -681,6 +694,8 @@ async function save(): Promise<void> {
                       color="error"
                       variant="ghost"
                       label="Reject"
+                      :loading="actingKey === `approval:${week.weekly_id}:rejected`"
+                      :disabled="actingKey !== null"
                       @click="decideApproval(week, 'rejected')"
                     />
                   </template>

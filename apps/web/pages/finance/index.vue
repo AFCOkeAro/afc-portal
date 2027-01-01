@@ -11,6 +11,7 @@ definePageMeta({ middleware: 'staff' })
 const permissions = usePermissions()
 
 const route = useRoute()
+const router = useRouter()
 type Tab =
   | 'dashboard'
   | 'weekly'
@@ -74,7 +75,13 @@ function selectFinanceTab(next: string): void {
     void navigateTo('/finance/formulas')
     return
   }
-  tab.value = normaliseTab(next)
+  if (next === 'event-finance') {
+    void navigateTo('/finance/event-finance')
+    return
+  }
+  const normalized = normaliseTab(next)
+  tab.value = normalized
+  void router.replace({ query: { ...route.query, tab: normalized } })
 }
 </script>
 

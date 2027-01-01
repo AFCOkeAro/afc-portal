@@ -3,6 +3,7 @@ import { COLLECTIONS } from '@afc/shared'
 import type { BranchSummary, Paginated, VisitorRow } from '~/types/portal'
 
 /* Embedded view — chrome is owned by /attendance. */
+const props = defineProps<{ embedded?: boolean }>()
 
 const api = useApi()
 const route = useRoute()
@@ -19,13 +20,19 @@ const TABS = [
 
 type TabId = (typeof TABS)[number]['id']
 
+const embeddedTab = ref<TabId>('list')
 const tab = computed<TabId>(() => {
+  if (props.embedded) return embeddedTab.value
   const raw = route.query.tab
   const value = Array.isArray(raw) ? raw[0] : raw
   return value === 'funnel' ? 'funnel' : 'list'
 })
 
 function goTab(next: TabId): void {
+  if (props.embedded) {
+    embeddedTab.value = next
+    return
+  }
   void router.replace({ query: { ...route.query, tab: next } })
 }
 

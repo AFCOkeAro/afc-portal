@@ -5,5 +5,5 @@
  */
 definePageMeta({ middleware: 'staff' })
 
-await navigateTo('/attendance?view=report', { replace: true })
+await navigateTo('/attendance?tab=attendance', { replace: true })
 </script>

@@ -7,7 +7,7 @@
  * their existing module surfaces while their dedicated report tabs are built
  * in the next phase. Every read uses the caller's existing scoped endpoints.
  */
-import type { CollectionName, PermissionAction } from '@afc/shared'
+import { COLLECTIONS, type CollectionName, type PermissionAction } from '@afc/shared'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
@@ -231,24 +231,28 @@ const visibleFamilies = computed(() =>
 
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <ScoreCard
+        v-if="permissions.can(COLLECTIONS.attendanceSessions, 'read')"
         label="Attendance sessions"
         :value="counts?.attendance ?? '—'"
         accent="blue"
         to="/attendance"
       />
       <ScoreCard
+        v-if="permissions.can(COLLECTIONS.attendanceSheets, 'read')"
         label="Weekly attendance sheets"
         :value="counts?.weekly ?? '—'"
         accent="green"
         to="/attendance/weekly"
       />
       <ScoreCard
+        v-if="permissions.can(COLLECTIONS.blessings, 'read')"
         label="Blessing records"
         :value="counts?.blessings ?? '—'"
         accent="amber"
         to="/blessings"
       />
       <ScoreCard
+        v-if="permissions.can(COLLECTIONS.events, 'read')"
         label="Events & programmes"
         :value="counts?.events ?? '—'"
         accent="violet"

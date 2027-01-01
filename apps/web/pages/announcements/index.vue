@@ -14,12 +14,15 @@ onMounted(() => {
 })
 const form = ref({ title: '', body: '', publish_from: '', publish_to: '', branch: '' })
 const error = ref('')
+const saving = ref(false)
 
 const { data, pending, refresh } = await useAsyncData('announcements-list', () =>
   api.get<{ data: Record<string, unknown>[] }>('/api/announcements'),
 )
 
 async function create() {
+  if (saving.value) return
+  saving.value = true
   error.value = ''
   try {
     await api.post('/api/announcements', {
@@ -39,6 +42,8 @@ async function create() {
   } catch (cause) {
     error.value =
       (cause as { message?: string }).message ?? 'Could not draft the announcement'
+  } finally {
+    saving.value = false
   }
 }
 
@@ -151,7 +156,13 @@ const stripItems = computed(() => [
             label="Cancel"
             @click="showForm = false"
           />
-          <UButton label="Save draft" icon="i-lucide-check" @click="create" />
+          <UButton
+            label="Save draft"
+            icon="i-lucide-check"
+            :loading="saving"
+            :disabled="saving"
+            @click="create"
+          />
         </div>
       </template>
     </UModal>

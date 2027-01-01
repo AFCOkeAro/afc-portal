@@ -818,6 +818,7 @@ onMounted(() => {
           @click="loadAll()"
         />
         <UButton
+          v-if="permissions.can(COLLECTIONS.users, 'read')"
           to="/admin/roles"
           color="neutral"
           variant="ghost"

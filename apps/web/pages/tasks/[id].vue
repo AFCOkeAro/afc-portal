@@ -4,6 +4,7 @@ import { COLLECTIONS } from '@afc/shared'
 definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
+const { confirm: confirmAction } = useConfirmDialog()
 const route = useRoute()
 const id = String(route.params.id)
 const error = ref('')
@@ -36,6 +37,13 @@ async function setStatus(status: string) {
 }
 
 async function removeTask(): Promise<void> {
+  const ok = await confirmAction({
+    title: 'Delete this task?',
+    message:
+      'The task and its activity trail will be permanently removed. This cannot be undone.',
+    confirmLabel: 'Delete task',
+  })
+  if (!ok) return
   error.value = ''
   removing.value = true
   try {

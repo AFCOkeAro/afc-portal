@@ -13,6 +13,7 @@ import SectionHubTabs from '~/components/SectionHubTabs.vue'
 definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
+const { confirm: confirmAction } = useConfirmDialog()
 
 interface TagRow {
   id: string
@@ -100,6 +101,12 @@ async function saveRename(row: TagRow): Promise<void> {
 
 async function removeTag(row: TagRow): Promise<void> {
   if (deletingId.value) return
+  const ok = await confirmAction({
+    title: 'Retire tag?',
+    message: `Retire "${row.name}"? It will be removed from ${row.in_use} ${row.in_use === 1 ? 'person' : 'people'}.`,
+    confirmLabel: 'Retire tag',
+  })
+  if (!ok) return
   deletingId.value = row.id
   actionError.value = ''
   actionNotice.value = ''

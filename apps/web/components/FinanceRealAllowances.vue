@@ -36,6 +36,7 @@ const AMOUNT_FIELDS = [
 ] as const
 
 const api = useApi()
+const { confirm: confirmAction } = useConfirmDialog()
 const search = ref('')
 const areaFilter = ref('all')
 const activeFilter = ref('all')
@@ -306,6 +307,12 @@ async function toggleActive(row: AllowanceRow): Promise<void> {
 }
 
 async function removeRow(row: AllowanceRow): Promise<void> {
+  const ok = await confirmAction({
+    title: 'Delete allowance row?',
+    message: `Delete the allowance row for ${row.name}? This cannot be undone.`,
+    confirmLabel: 'Delete row',
+  })
+  if (!ok) return
   formError.value = ''
   try {
     await api.remove(`/api/finance/allowances/${row.id}`)

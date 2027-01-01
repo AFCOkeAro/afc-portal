@@ -456,14 +456,16 @@ const pins = computed<MapPin[]>(() =>
 
     <div class="mb-4 flex flex-wrap gap-2" aria-label="People quick actions">
       <UButton to="/people" size="sm" icon="i-lucide-list" label="People list" />
-      <UButton
-        to="/households"
-        size="sm"
-        color="neutral"
-        variant="outline"
-        icon="i-lucide-home"
-        label="Households"
-      />
+      <PermissionGate :collection="COLLECTIONS.households" action="read">
+        <UButton
+          to="/households"
+          size="sm"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-home"
+          label="Households"
+        />
+      </PermissionGate>
       <PermissionGate :collection="COLLECTIONS.people" action="create">
         <UButton
           to="/people?new=1"

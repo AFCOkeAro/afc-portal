@@ -2,11 +2,16 @@
 /**
  * Admin dashboard (hub tab 1): branches, tags, worker claims, imports.
  */
+import { COLLECTIONS } from '@afc/shared'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
+const permissions = usePermissions()
+const canWorkerClaims = computed(() => permissions.can(COLLECTIONS.workerClaims, 'read'))
+const canUsers = computed(() => permissions.can(COLLECTIONS.users, 'read'))
+const canImport = computed(() => permissions.can(COLLECTIONS.people, 'create'))
 
 interface PaginatedResponse {
   data: Record<string, unknown>[]
@@ -63,18 +68,20 @@ const { data: recentClaims } = await useAsyncData('admin-dashboard-claims', () =
         to="/branches"
       />
       <ScoreCard
+        v-if="canWorkerClaims"
         label="Worker claims"
         :value="counts?.claims ?? '—'"
         accent="green"
         to="/workers/claims"
       />
       <ScoreCard
+        v-if="canUsers"
         label="Portal users"
         :value="counts?.users ?? '—'"
         accent="amber"
         to="/admin/roles"
       />
-      <UCard>
+      <UCard v-if="canImport">
         <p class="text-2xl font-bold tabular-nums">→</p>
         <p class="text-xs text-gray-500">Bulk data entry</p>
         <UButton
@@ -94,7 +101,7 @@ const { data: recentClaims } = await useAsyncData('admin-dashboard-claims', () =
       <DonutChart :segments="composition" />
     </UCard>
 
-    <UCard class="mt-4">
+    <UCard v-if="canWorkerClaims" class="mt-4">
       <template #header
         ><h2 class="text-sm font-semibold">Recent worker claims</h2></template
       >
