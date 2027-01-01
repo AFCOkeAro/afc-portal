@@ -103,7 +103,7 @@ describe('Telegram mini app colourful section theme', () => {
     assert.match(page, /sectionTheme\(section\.key\)\.tile/)
     assert.match(page, /sectionTheme\(section\.key\)\.tileIcon/)
     assert.match(page, /bg-gradient-to-b from-sky-100 via-indigo-50 to-amber-100/)
-    assert.match(page, /bg-gradient-to-r from-indigo-600 via-sky-600 to-emerald-500/)
+    assert.match(page, /bg-gradient-to-r from-indigo-700 via-indigo-700 to-emerald-700/)
     assert.match(page, /from-emerald-50 to-teal-100/)
     assert.match(page, /from-amber-50 via-white to-orange-100/)
     assert.match(page, /from-cyan-50 via-white to-sky-50/)

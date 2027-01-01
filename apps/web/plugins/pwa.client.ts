@@ -12,7 +12,7 @@ export default defineNuxtPlugin(() => {
       // revision, so updates propagate instead of sticking behind the CDN.
       // Bump the version whenever public/pwa-sw.js changes behaviour.
       navigator.serviceWorker
-        .register('/pwa-sw.js?v=2')
+        .register('/pwa-sw.js?v=3')
         .then((registration) => {
           const periodic = (
             registration as unknown as {

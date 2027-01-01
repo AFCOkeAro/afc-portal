@@ -627,9 +627,9 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
                   <SortableTh
                     v-if="visitorColumnVisible('visitor')"
                     label="Visitor"
-                    sort-key="name"
-                    :active-key="sortKey"
-                    :direction="sortDir"
+                    column-key="name"
+                    :sort-key="sortKey"
+                    :sort-dir="sortDir"
                     @sort="toggleSort"
                   />
                   <th v-if="visitorColumnVisible('phone')" class="px-3 py-2 font-medium">
@@ -641,17 +641,17 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
                   <SortableTh
                     v-if="visitorColumnVisible('visit')"
                     label="Visit"
-                    sort-key="visit_date"
-                    :active-key="sortKey"
-                    :direction="sortDir"
+                    column-key="visit_date"
+                    :sort-key="sortKey"
+                    :sort-dir="sortDir"
                     @sort="toggleSort"
                   />
                   <SortableTh
                     v-if="visitorColumnVisible('branch')"
                     label="Branch"
-                    sort-key="branch"
-                    :active-key="sortKey"
-                    :direction="sortDir"
+                    column-key="branch"
+                    :sort-key="sortKey"
+                    :sort-dir="sortDir"
                     @sort="toggleSort"
                   />
                   <th v-if="visitorColumnVisible('zone')" class="px-3 py-2 font-medium">
@@ -660,25 +660,25 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
                   <SortableTh
                     v-if="visitorColumnVisible('age_group')"
                     label="Age group"
-                    sort-key="age_group"
-                    :active-key="sortKey"
-                    :direction="sortDir"
+                    column-key="age_group"
+                    :sort-key="sortKey"
+                    :sort-dir="sortDir"
                     @sort="toggleSort"
                   />
                   <SortableTh
                     v-if="visitorColumnVisible('follow_up')"
                     label="Follow-up"
-                    sort-key="follow_up"
-                    :active-key="sortKey"
-                    :direction="sortDir"
+                    column-key="follow_up"
+                    :sort-key="sortKey"
+                    :sort-dir="sortDir"
                     @sort="toggleSort"
                   />
                   <SortableTh
                     v-if="visitorColumnVisible('status')"
                     label="Status"
-                    sort-key="status"
-                    :active-key="sortKey"
-                    :direction="sortDir"
+                    column-key="status"
+                    :sort-key="sortKey"
+                    :sort-dir="sortDir"
                     @sort="toggleSort"
                   />
                   <th class="px-3 py-2"><span class="sr-only">Open</span></th>

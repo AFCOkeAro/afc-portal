@@ -100,6 +100,7 @@ async function load(): Promise<void> {
   if (!id || loading.value || loadedFor.value === id) return
   loading.value = true
   loadError.value = ''
+  const failedSections: string[] = []
   try {
     const jobs: Promise<void>[] = []
 
@@ -120,6 +121,7 @@ async function load(): Promise<void> {
           })
           .catch(() => {
             overdue.value = []
+            failedSections.push('follow-ups')
           }),
       )
     }
@@ -147,6 +149,7 @@ async function load(): Promise<void> {
           })
           .catch(() => {
             celebrations.value = []
+            failedSections.push('celebrations')
           }),
       )
     }
@@ -167,6 +170,7 @@ async function load(): Promise<void> {
           })
           .catch(() => {
             todayEvents.value = []
+            failedSections.push('events')
           }),
       )
     }
@@ -182,12 +186,17 @@ async function load(): Promise<void> {
           })
           .catch(() => {
             announcements.value = []
+            failedSections.push('announcements')
           }),
       )
     }
 
     await Promise.all(jobs)
-    loadedFor.value = id
+    if (failedSections.length > 0) {
+      loadError.value = `Could not load: ${failedSections.join(', ')}.`
+    } else {
+      loadedFor.value = id
+    }
   } catch {
     loadError.value = 'Could not load notifications.'
   } finally {
@@ -265,7 +274,7 @@ onUnmounted(() => {
       square
       icon="i-lucide-bell"
       class="relative"
-      :aria-label="unread ? `Notifications, ${totalCount} unread` : 'Notifications'"
+      :aria-label="unread ? 'Notifications, new items' : 'Notifications'"
     >
       <template #trailing>
         <span
@@ -291,20 +300,35 @@ onUnmounted(() => {
             @click="open = false"
           />
         </div>
-        <div v-if="loading && totalCount === 0" class="flex justify-center py-8">
+        <div
+          v-if="loading && totalCount === 0"
+          class="flex justify-center py-8"
+          role="status"
+        >
           <UIcon
             name="i-lucide-loader-circle"
             class="size-5 animate-spin text-gray-400"
           />
+          <span class="sr-only">Loading notifications…</span>
         </div>
 
-        <UAlert
-          v-else-if="loadError && totalCount === 0"
-          color="error"
-          variant="subtle"
-          title="Could not load notifications"
-          :description="loadError"
-        />
+        <div v-else-if="loadError && totalCount === 0" class="p-2">
+          <UAlert
+            color="error"
+            variant="subtle"
+            title="Could not load notifications"
+            :description="loadError"
+          />
+          <UButton
+            class="mt-2"
+            size="xs"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-rotate-cw"
+            label="Retry"
+            @click="refresh"
+          />
+        </div>
 
         <p
           v-else-if="totalCount === 0"
@@ -314,6 +338,23 @@ onUnmounted(() => {
         </p>
 
         <template v-else>
+          <div v-if="loadError" class="p-2">
+            <UAlert
+              color="warning"
+              variant="subtle"
+              title="Some notifications could not load"
+              :description="loadError"
+            />
+            <UButton
+              class="mt-2"
+              size="xs"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-rotate-cw"
+              label="Retry"
+              @click="refresh"
+            />
+          </div>
           <section v-if="canFollowUps" aria-label="Overdue follow-ups">
             <div class="flex items-center justify-between px-3 pb-1 pt-2">
               <h2

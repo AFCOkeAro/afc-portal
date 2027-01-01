@@ -31,9 +31,18 @@ import { getPhoneLocation } from '~/utils/geolocation'
 definePageMeta({ layout: false })
 useHead({ title: 'AFC Portal mini app' })
 
+interface TelegramBackButton {
+  isVisible?: boolean
+  show?: () => void
+  hide?: () => void
+  onClick?: (callback: () => void) => void
+  offClick?: (callback: () => void) => void
+}
+
 interface TelegramWebApp {
   ready?: () => void
   expand?: () => void
+  BackButton?: TelegramBackButton
   initData?: string
   initDataUnsafe?: Record<string, unknown>
   openLink?: (url: string, options?: { try_instant_view?: boolean }) => void
@@ -1971,6 +1980,23 @@ async function loadQuarterlyReport(): Promise<void> {
   const seq = ++quarterlyLoadSeq
   quarterlyLoading.value = true
   quarterlyLoadError.value = ''
+  quarterlyEditingId.value = ''
+  Object.assign(quarterlyForm, {
+    worship_activities: '',
+    special_programs: '',
+    outreach_evangelism: '',
+    welfare_followup: '',
+    member_care: '',
+    infrastructure_status: '',
+    ongoing_projects: '',
+    recent_projects: '',
+    challenges: '',
+    next_quarter_plan: '',
+    testimony: '',
+    other_notes: '',
+  })
+  releaseMiniPhotoPreviews(quarterlyExistingPhotos.value)
+  quarterlyExistingPhotos.value = []
   try {
     const payload = await fetchMini<{
       report: Record<string, unknown> | null
@@ -2033,6 +2059,17 @@ async function loadYouthReport(): Promise<void> {
   const seq = ++youthLoadSeq
   youthLoading.value = true
   youthLoadError.value = ''
+  youthEditingId.value = ''
+  youthForm.youth_service_held = true
+  youthForm.prayer_meeting_held = true
+  youthForm.outreach_held = false
+  {
+    const record = youthForm as unknown as Record<string, unknown>
+    for (const key of YOUTH_COUNT_FIELDS) record[key] = 0
+    for (const key of YOUTH_TEXT_FIELDS) record[key] = ''
+  }
+  releaseMiniPhotoPreviews(youthExistingPhotos.value)
+  youthExistingPhotos.value = []
   try {
     const payload = await fetchMini<{
       report: Record<string, unknown> | null
@@ -4684,7 +4721,23 @@ onBeforeUnmount(() => {
   stopAttendeeUpdatesPolling()
 })
 
+function syncTelegramBackButton(): void {
+  const back = telegramWindow().Telegram?.WebApp?.BackButton
+  if (!back) return
+  if (activeTab.value !== 'overview' || embeddedModule.value) back.show?.()
+  else back.hide?.()
+}
+function handleTelegramBack(): void {
+  if (embeddedModule.value) {
+    closeEmbeddedModule()
+    return
+  }
+  if (activeTab.value !== 'overview') activeTab.value = 'overview'
+}
+watch(embeddedModule, () => syncTelegramBackButton())
+
 watch(activeTab, (tab: MiniTab) => {
+  syncTelegramBackButton()
   if (tab !== 'scanner') stopScannerCamera()
   if (tab !== 'attendee_scan') stopAttendeeCamera()
   if (tab !== 'attendee_updates') stopAttendeeUpdatesPolling()
@@ -4721,6 +4774,9 @@ watch(
 onBeforeUnmount(() => {
   releaseMiniPhotoPreviews(quarterlyExistingPhotos.value)
   releaseMiniPhotoPreviews(youthExistingPhotos.value)
+  const back = telegramWindow().Telegram?.WebApp?.BackButton
+  back?.offClick?.(handleTelegramBack)
+  back?.hide?.()
 })
 
 onMounted(async () => {
@@ -4728,6 +4784,8 @@ onMounted(async () => {
     const tg = await loadTelegramSdk()
     tg?.ready?.()
     tg?.expand?.()
+    tg?.BackButton?.onClick?.(handleTelegramBack)
+    syncTelegramBackButton()
     const candidates = await waitForInitData(tg)
     const initData = candidates[0] ?? ''
     if (!initData) {
@@ -4770,11 +4828,11 @@ onMounted(async () => {
 
 <template>
   <div
-    class="min-h-screen overflow-x-hidden bg-gradient-to-b from-sky-100 via-indigo-50 to-amber-100 p-3 text-gray-900 sm:p-4 dark:from-gray-950 dark:via-slate-950 dark:to-gray-950 dark:text-gray-100"
+    class="afc-telegram-shell min-h-screen overflow-x-hidden bg-gradient-to-b from-sky-100 via-indigo-50 to-amber-100 p-3 text-gray-900 sm:p-4 dark:from-gray-950 dark:via-slate-950 dark:to-gray-950 dark:text-gray-100"
   >
     <div class="mx-auto max-w-xl space-y-4">
       <div
-        class="flex items-center gap-3 rounded-2xl bg-gradient-to-r from-indigo-600 via-sky-600 to-emerald-500 p-3 text-white shadow-lg shadow-sky-200/60 sm:p-4 dark:shadow-none"
+        class="flex items-center gap-3 rounded-2xl bg-gradient-to-r from-indigo-700 via-indigo-700 to-emerald-700 p-3 text-white shadow-lg shadow-sky-200/60 sm:p-4 dark:shadow-none"
       >
         <div
           class="flex size-11 items-center justify-center rounded-2xl bg-white/20 text-xl backdrop-blur"
@@ -4783,7 +4841,7 @@ onMounted(async () => {
         </div>
         <div class="min-w-0">
           <h1 class="truncate text-base font-bold sm:text-lg">AFC Portal</h1>
-          <p class="truncate text-xs text-sky-100">Attendance, events &amp; reports</p>
+          <p class="truncate text-xs text-indigo-100">Attendance, events &amp; reports</p>
         </div>
         <button
           v-if="data"
@@ -4908,8 +4966,8 @@ onMounted(async () => {
               :key="embeddedFrameKey"
               :src="embeddedUrl"
               :title="embeddedModule.title"
-              class="h-[calc(100dvh-190px)] min-h-[420px] w-full rounded-xl border border-gray-200 bg-white sm:min-h-[520px] dark:border-gray-800 dark:bg-gray-950"
-              allow="clipboard-write"
+              class="afc-telegram-iframe h-[calc(100dvh-190px)] min-h-[420px] w-full rounded-xl border border-gray-200 bg-white sm:min-h-[520px] dark:border-gray-800 dark:bg-gray-950"
+              allow="clipboard-write; camera; geolocation"
             />
           </div>
         </template>
@@ -6391,8 +6449,40 @@ onMounted(async () => {
                     />
                   </span>
                 </label>
-                <label class="text-xs text-gray-500">
-                  Youth services held
+                <div class="grid gap-2 sm:col-span-2 sm:grid-cols-3">
+                  <label
+                    class="flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm dark:border-gray-800"
+                  >
+                    <input
+                      v-model="youthForm.youth_service_held"
+                      type="checkbox"
+                      class="size-5"
+                    />
+                    Youth services held
+                  </label>
+                  <label
+                    class="flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm dark:border-gray-800"
+                  >
+                    <input
+                      v-model="youthForm.prayer_meeting_held"
+                      type="checkbox"
+                      class="size-5"
+                    />
+                    Prayer meeting held
+                  </label>
+                  <label
+                    class="flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm dark:border-gray-800"
+                  >
+                    <input
+                      v-model="youthForm.outreach_held"
+                      type="checkbox"
+                      class="size-5"
+                    />
+                    Outreach held
+                  </label>
+                </div>
+                <label v-if="youthForm.youth_service_held" class="text-xs text-gray-500">
+                  Number of youth services
                   <input
                     v-model.number="youthForm.youth_services_count"
                     type="number"
@@ -6401,7 +6491,7 @@ onMounted(async () => {
                     class="mt-1"
                   />
                 </label>
-                <label class="text-xs text-gray-500">
+                <label v-if="youthForm.youth_service_held" class="text-xs text-gray-500">
                   Youth attendance total
                   <input
                     v-model.number="youthForm.youth_attendance_total"
@@ -6411,8 +6501,8 @@ onMounted(async () => {
                     class="mt-1"
                   />
                 </label>
-                <label class="text-xs text-gray-500">
-                  Prayer meetings held
+                <label v-if="youthForm.prayer_meeting_held" class="text-xs text-gray-500">
+                  Number of prayer meetings
                   <input
                     v-model.number="youthForm.prayer_meetings_count"
                     type="number"
@@ -6421,7 +6511,7 @@ onMounted(async () => {
                     class="mt-1"
                   />
                 </label>
-                <label class="text-xs text-gray-500">
+                <label v-if="youthForm.prayer_meeting_held" class="text-xs text-gray-500">
                   Prayer attendance total
                   <input
                     v-model.number="youthForm.prayer_attendance_total"
@@ -6431,7 +6521,7 @@ onMounted(async () => {
                     class="mt-1"
                   />
                 </label>
-                <label class="text-xs text-gray-500">
+                <label v-if="youthForm.outreach_held" class="text-xs text-gray-500">
                   Outreach count
                   <input
                     v-model.number="youthForm.outreach_count"
@@ -6441,7 +6531,7 @@ onMounted(async () => {
                     class="mt-1"
                   />
                 </label>
-                <label class="text-xs text-gray-500">
+                <label v-if="youthForm.outreach_held" class="text-xs text-gray-500">
                   Souls won
                   <input
                     v-model.number="youthForm.souls_won"
@@ -6451,7 +6541,7 @@ onMounted(async () => {
                     class="mt-1"
                   />
                 </label>
-                <label class="text-xs text-gray-500">
+                <label v-if="youthForm.outreach_held" class="text-xs text-gray-500">
                   Follow-ups
                   <input
                     v-model.number="youthForm.follow_ups"
@@ -6492,12 +6582,19 @@ onMounted(async () => {
                   />
                 </label>
               </div>
-              <p v-if="youthLoading" class="text-xs text-gray-500">
+              <p v-if="youthLoading" class="text-xs text-gray-500" role="status">
                 Loading saved report…
               </p>
-              <p v-if="youthLoadError" class="text-xs text-red-600">
-                {{ youthLoadError }}
-              </p>
+              <div v-if="youthLoadError" class="space-y-2" role="alert">
+                <p class="text-xs text-red-600">{{ youthLoadError }}</p>
+                <button
+                  type="button"
+                  class="min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-semibold dark:border-gray-700"
+                  @click="loadYouthReport()"
+                >
+                  Retry loading report
+                </button>
+              </div>
               <p
                 v-if="youthEditingId"
                 class="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200"
@@ -6616,9 +6713,28 @@ onMounted(async () => {
                   </li>
                 </ul>
               </div>
+              <p
+                v-if="submitMessage"
+                role="status"
+                class="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800 dark:border-green-900 dark:bg-green-950/40 dark:text-green-200"
+              >
+                {{ submitMessage }}
+              </p>
+              <p
+                v-if="submitError"
+                role="alert"
+                class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
+              >
+                {{ submitError }}
+              </p>
               <button
                 type="submit"
-                :disabled="submitting || !youthForm.branch"
+                :disabled="
+                  submitting ||
+                  !youthForm.branch ||
+                  youthLoading ||
+                  Boolean(youthLoadError)
+                "
                 class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
               >
                 {{
@@ -6670,12 +6786,19 @@ onMounted(async () => {
                   </select>
                 </label>
               </div>
-              <p v-if="quarterlyLoading" class="text-xs text-gray-500">
+              <p v-if="quarterlyLoading" class="text-xs text-gray-500" role="status">
                 Loading saved report…
               </p>
-              <p v-if="quarterlyLoadError" class="text-xs text-red-600">
-                {{ quarterlyLoadError }}
-              </p>
+              <div v-if="quarterlyLoadError" class="space-y-2" role="alert">
+                <p class="text-xs text-red-600">{{ quarterlyLoadError }}</p>
+                <button
+                  type="button"
+                  class="min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-semibold dark:border-gray-700"
+                  @click="loadQuarterlyReport()"
+                >
+                  Retry loading report
+                </button>
+              </div>
               <p
                 v-if="quarterlyEditingId"
                 class="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200"
@@ -6867,9 +6990,28 @@ onMounted(async () => {
                   </li>
                 </ul>
               </div>
+              <p
+                v-if="submitMessage"
+                role="status"
+                class="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800 dark:border-green-900 dark:bg-green-950/40 dark:text-green-200"
+              >
+                {{ submitMessage }}
+              </p>
+              <p
+                v-if="submitError"
+                role="alert"
+                class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
+              >
+                {{ submitError }}
+              </p>
               <button
                 type="submit"
-                :disabled="submitting || !quarterlyForm.branch"
+                :disabled="
+                  submitting ||
+                  !quarterlyForm.branch ||
+                  quarterlyLoading ||
+                  Boolean(quarterlyLoadError)
+                "
                 class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
               >
                 {{

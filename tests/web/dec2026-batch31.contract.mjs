@@ -98,7 +98,10 @@ describe('site-wide mobile responsiveness foundations', () => {
 
   it('uses mobile-first shell padding, wrapping headers and fitting banners', () => {
     const staff = codeOf('apps/web/layouts/default.vue')
-    assert.match(staff, /<main class="min-w-0 flex-1 p-3 sm:p-5 lg:p-8">/)
+    assert.match(
+      staff,
+      /<main id="main-content" tabindex="-1" class="min-w-0 flex-1 p-3 sm:p-5 lg:p-8">/,
+    )
     assert.match(staff, /fixed bottom-4 left-4 right-4/)
     assert.match(staff, /overflow-x-hidden/)
     const member = codeOf('apps/web/layouts/member.vue')

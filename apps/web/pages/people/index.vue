@@ -1622,73 +1622,73 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
               <SortableTh
                 v-if="personColumnVisible('person')"
                 label="Person"
-                sort-key="person"
-                :active-key="sortKey"
-                :direction="sortDir"
+                column-key="person"
+                :sort-key="sortKey"
+                :sort-dir="sortDir"
                 @sort="togglePeopleSort"
               />
               <SortableTh
                 v-if="personColumnVisible('phone')"
                 label="Phone"
-                sort-key="contact"
-                :active-key="sortKey"
-                :direction="sortDir"
+                column-key="contact"
+                :sort-key="sortKey"
+                :sort-dir="sortDir"
                 @sort="togglePeopleSort"
               />
               <SortableTh
                 v-if="personColumnVisible('email')"
                 label="Email"
-                sort-key="email"
-                :active-key="sortKey"
-                :direction="sortDir"
+                column-key="email"
+                :sort-key="sortKey"
+                :sort-dir="sortDir"
                 @sort="togglePeopleSort"
               />
               <SortableTh
                 v-if="personColumnVisible('branch')"
                 label="Branch"
-                sort-key="branch"
-                :active-key="sortKey"
-                :direction="sortDir"
+                column-key="branch"
+                :sort-key="sortKey"
+                :sort-dir="sortDir"
                 @sort="togglePeopleSort"
               />
               <SortableTh
                 v-if="personColumnVisible('membership')"
                 label="Membership"
-                sort-key="membership"
-                :active-key="sortKey"
-                :direction="sortDir"
+                column-key="membership"
+                :sort-key="sortKey"
+                :sort-dir="sortDir"
                 @sort="togglePeopleSort"
               />
               <SortableTh
                 v-if="personColumnVisible('joined')"
                 label="Joined"
-                sort-key="recent"
-                :active-key="sortKey"
-                :direction="sortDir"
+                column-key="recent"
+                :sort-key="sortKey"
+                :sort-dir="sortDir"
                 @sort="togglePeopleSort"
               />
               <SortableTh
                 v-if="personColumnVisible('profileCheck')"
                 label="Profile check"
-                sort-key="profile"
-                :active-key="sortKey"
-                :direction="sortDir"
+                column-key="profile"
+                :sort-key="sortKey"
+                :sort-dir="sortDir"
                 @sort="togglePeopleSort"
               />
               <SortableTh
                 v-if="showDob && personColumnVisible('age')"
                 label="Age"
-                sort-key="age"
-                :active-key="sortKey"
-                :direction="sortDir"
+                column-key="age"
+                :sort-key="sortKey"
+                :sort-dir="sortDir"
                 @sort="togglePeopleSort"
               />
               <SortableTh
                 v-if="personColumnVisible('status')"
                 label="Status"
-                sort-key="status"
-                :active-key="sortKey"
-                :direction="sortDir"
+                column-key="status"
+                :sort-key="sortKey"
+                :sort-dir="sortDir"
                 @sort="togglePeopleSort"
               />
               <th v-if="personColumnVisible('zone')" class="px-3 py-2 font-medium">

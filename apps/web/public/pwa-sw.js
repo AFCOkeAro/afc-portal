@@ -17,16 +17,29 @@
  *   triggers it after user confirmation. Periodic sync (when granted)
  *   refreshes the precached offline shell.
  */
-const VERSION = 'afc-portal-v2'
+const VERSION = 'afc-portal-v3'
 const CORE = ['/offline', '/manifest.webmanifest']
 
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches
-      .open(VERSION)
-      .then((cache) => cache.addAll(CORE))
-      .then(() => self.skipWaiting()),
+function isUsableResponse(response) {
+  return Boolean(response && response.ok && response.status < 400)
+}
+
+async function warmCoreCache() {
+  const cache = await caches.open(VERSION)
+  await Promise.all(
+    CORE.map(async (path) => {
+      try {
+        const response = await fetch(path, { cache: 'reload' })
+        if (isUsableResponse(response)) await cache.put(path, response.clone())
+      } catch (error) {
+        // Install still succeeds; navigation falls back to network when offline.
+      }
+    }),
   )
+}
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(warmCoreCache().then(() => self.skipWaiting()))
 })
 
 self.addEventListener('activate', (event) => {
@@ -55,13 +68,14 @@ self.addEventListener('message', (event) => {
 self.addEventListener('periodicsync', (event) => {
   if (event.tag === 'afc-refresh-shell') {
     event.waitUntil(
-      caches
-        .open(VERSION)
-        .then((cache) =>
-          Promise.allSettled(
-            CORE.map((path) => fetch(path).then((response) => cache.put(path, response))),
-          ),
+      caches.open(VERSION).then((cache) =>
+        Promise.allSettled(
+          CORE.map(async (path) => {
+            const response = await fetch(path, { cache: 'reload' })
+            if (isUsableResponse(response)) await cache.put(path, response.clone())
+          }),
         ),
+      ),
     )
   }
 })
@@ -103,8 +117,10 @@ self.addEventListener('fetch', (event) => {
         (hit) =>
           hit ||
           fetch(request).then((response) => {
-            const copy = response.clone()
-            caches.open(VERSION).then((cache) => cache.put(request, copy))
+            if (isUsableResponse(response)) {
+              const copy = response.clone()
+              caches.open(VERSION).then((cache) => cache.put(request, copy))
+            }
             return response
           }),
       ),

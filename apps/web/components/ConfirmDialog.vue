@@ -19,7 +19,9 @@ const open = computed({
       <p class="text-sm text-gray-600 dark:text-gray-300">{{ state?.message }}</p>
     </template>
     <template #footer>
-      <div class="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+      <div
+        class="afc-safe-bottom flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end"
+      >
         <UButton
           color="neutral"
           variant="ghost"

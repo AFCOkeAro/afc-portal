@@ -94,7 +94,11 @@ export default defineNuxtConfig({
         },
       ],
       meta: [
-        { name: 'theme-color', content: '#052e16' },
+        {
+          name: 'viewport',
+          content: 'width=device-width, initial-scale=1, viewport-fit=cover',
+        },
+        { name: 'theme-color', content: '#182f50' },
         { name: 'mobile-web-app-capable', content: 'yes' },
         { name: 'apple-mobile-web-app-capable', content: 'yes' },
         {
@@ -102,7 +106,7 @@ export default defineNuxtConfig({
           content: 'black-translucent',
         },
         { name: 'apple-mobile-web-app-title', content: 'Apostolic Faith Church Portal' },
-        { name: 'msapplication-TileColor', content: '#052e16' },
+        { name: 'msapplication-TileColor', content: '#182f50' },
         { name: 'msapplication-config', content: '/browserconfig.xml' },
       ],
     },

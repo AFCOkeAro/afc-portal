@@ -22,7 +22,7 @@ function retry(): void {
     </h2>
     <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">
       The portal needs a connection to load programmes, people and tasks. Reconnect and
-      try again — nothing you submitted is lost on this device.
+      try again — any form you were filling may not have been submitted.
     </p>
     <UButton label="Retry" icon="i-lucide-rotate-cw" class="mt-6" @click="retry()" />
   </div>
