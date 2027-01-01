@@ -1,9 +1,12 @@
 import type { VisitorRow } from '../../../types/portal'
 import {
   branchNames,
+  departmentLeaderVisitorScopeFilter,
   findScopedItem,
   getPortalScope,
+  mergeFilters,
   requireCan,
+  scopeFilter,
   throwStoreUnavailable,
 } from '../../utils/portal'
 import { JOURNEY_FIELDS, loadJourneyStages } from '../../utils/visitor-journey'
@@ -37,8 +40,10 @@ export default defineEventHandler(
     // own fail-soft try.
     let row: VisitorRow
     try {
+      const deptScope = await departmentLeaderVisitorScopeFilter(event, scope)
       row = await findScopedItem<VisitorRow>(event, scope, 'visitors', id, {
         fields: JOURNEY_FIELDS,
+        scope: mergeFilters(scopeFilter(scope), deptScope),
       })
     } catch (error) {
       if ((error as { statusCode?: number })?.statusCode) throw error

@@ -1,7 +1,9 @@
 import {
+  departmentLeaderTaskScopeFilter,
   findScopedItem,
   getPortalScope,
   listItems,
+  mergeFilters,
   requireCan,
   scopeFilter,
 } from '../../utils/portal'
@@ -13,8 +15,9 @@ export default defineEventHandler(async (event) => {
   requireCan(scope, 'tasks', 'read')
 
   const id = String(getRouterParam(event, 'id'))
+  const deptScope = await departmentLeaderTaskScopeFilter(event, scope)
   const row = await findScopedItem<Record<string, unknown>>(event, scope, 'tasks', id, {
-    scope: scopeFilter(scope),
+    scope: mergeFilters(scopeFilter(scope), deptScope),
   })
   const trail = await listItems<Record<string, unknown>>(event, scope, 'task_events', {
     filter: { task: { _eq: id } },

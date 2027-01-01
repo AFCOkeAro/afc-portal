@@ -1,5 +1,6 @@
 import type { VisitorRow } from '../../../types/portal'
 import {
+  departmentLeaderVisitorScopeFilter,
   requireZoneInScope,
   scopeZoneIds,
   branchNames,
@@ -96,6 +97,7 @@ export default defineEventHandler(async (event) => {
       : undefined
 
   const filter = expanded ? { status: { _in: expanded } } : undefined
+  const deptScope = await departmentLeaderVisitorScopeFilter(event, scope)
 
   // AFC-583: the list read hits the 0025 register. A missing table and a
   // missing read grant both arrive without a deliberate status — map to the
@@ -113,6 +115,7 @@ export default defineEventHandler(async (event) => {
         // Event-sourced visitors belong to the event (board Dec 2026):
         // excluded from the church list unless ?event= asks for them.
         eventId ? { event: { _eq: eventId } } : { event: { _null: true } },
+        deptScope,
         scopeFilter(scope),
       ),
       fields: FIELDS,

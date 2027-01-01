@@ -375,3 +375,18 @@ html:not(.dark) .text-gray-400 {
     min-height: 44px;
   }
 }
+
+/* Responsive data tables (batch 168): keep wide registers readable on phones
+ * by letting the existing overflow wrappers scroll instead of squeezing every
+ * column; touch scrolling is momentum-enabled. */
+@media (max-width: 767px) {
+  .overflow-x-auto > table,
+  .overflow-auto > table {
+    min-width: 44rem;
+  }
+
+  .overflow-x-auto,
+  .overflow-auto {
+    -webkit-overflow-scrolling: touch;
+  }
+}
