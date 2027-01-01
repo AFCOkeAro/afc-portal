@@ -1295,8 +1295,16 @@ const musicProfile = computed(() => {
                       class="mt-1 block text-xs text-amber-600 dark:text-amber-400"
                     >
                       Saved GPS pin looks wrong for this address — check it in Edit.
-                    </span></span
-                  >
+                    </span>
+                    <PhoneLocationButton
+                      v-if="canUpdatePeople"
+                      class="mt-2"
+                      kind="person"
+                      :id="person.id"
+                      :overwrite="true"
+                      label="Set address location from my phone"
+                      @saved="refresh()"
+                  /></span>
                 </li>
                 <li
                   class="flex min-h-11 items-start gap-3 rounded-md px-1 py-1.5"

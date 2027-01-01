@@ -5,6 +5,7 @@ import { coordinateNumber, hasUsableCoordinates } from './location-coordinates'
 import {
   branchCollectionScope,
   can,
+  fullName,
   listItems,
   mergeFilters,
   scopeFilter,
@@ -12,7 +13,13 @@ import {
   type PortalScope,
 } from './portal'
 
-export const COORDINATE_KINDS = ['branch', 'bsc', 'school', 'household'] as const
+export const COORDINATE_KINDS = [
+  'branch',
+  'bsc',
+  'school',
+  'household',
+  'person',
+] as const
 export type CoordinateKind = (typeof COORDINATE_KINDS)[number]
 
 export interface CoordinateAccess {
@@ -59,6 +66,13 @@ interface CoordinateRow {
   geo_lng?: unknown
   latitude?: unknown
   longitude?: unknown
+  address_latitude?: unknown
+  address_longitude?: unknown
+  first_name?: string | null
+  last_name?: string | null
+  preferred_name?: string | null
+  address_city?: string | null
+  address_state?: string | null
 }
 
 interface LookupMaps {
@@ -71,6 +85,7 @@ const KIND_COLLECTIONS = {
   bsc: 'bible_study_centres',
   school: 'outreach_locations',
   household: 'households',
+  person: 'people',
 } as const
 
 const KIND_LABELS: Record<CoordinateKind, string> = {
@@ -78,6 +93,7 @@ const KIND_LABELS: Record<CoordinateKind, string> = {
   bsc: 'Bible Study Centre',
   school: 'School / outreach',
   household: 'Household',
+  person: 'Person',
 }
 
 export function coordinateKindLabel(kind: CoordinateKind): string {
@@ -108,6 +124,7 @@ export function normalizeCoordinateKind(raw: unknown): CoordinateKind | null {
     return 'school'
   }
   if (value === 'household' || value === 'households') return 'household'
+  if (value === 'person' || value === 'people') return 'person'
   return null
 }
 
@@ -131,6 +148,10 @@ export function coordinateAccess(
       read: can(scope, 'households', 'read'),
       update: can(scope, 'households', 'update'),
     },
+    person: {
+      read: can(scope, 'people', 'read'),
+      update: can(scope, 'people', 'update'),
+    },
   }
 }
 
@@ -138,14 +159,21 @@ export function coordinateCollection(kind: CoordinateKind): string {
   return KIND_COLLECTIONS[kind]
 }
 
+export function coordinateLatLngFields(kind: CoordinateKind): readonly [string, string] {
+  if (kind === 'household') return ['latitude', 'longitude'] as const
+  if (kind === 'person') {
+    return ['address_latitude', 'address_longitude'] as const
+  }
+  return ['geo_lat', 'geo_lng'] as const
+}
+
 export function coordinatePatchFields(
   kind: CoordinateKind,
   latitude: number,
   longitude: number,
 ): Record<string, number> {
-  return kind === 'household'
-    ? { latitude, longitude }
-    : { geo_lat: latitude, geo_lng: longitude }
+  const [latField, lngField] = coordinateLatLngFields(kind)
+  return { [latField]: latitude, [lngField]: longitude }
 }
 
 async function loadLookupMaps(event: H3Event): Promise<LookupMaps> {
@@ -205,10 +233,16 @@ function rowAddress(kind: CoordinateKind, row: CoordinateRow): string {
   if (kind === 'branch') return joinedAddress([row.address, row.city, row.state])
   if (kind === 'bsc') return joinedAddress([row.address, row.location])
   if (kind === 'school') return joinedAddress([row.address])
+  if (kind === 'person') {
+    return joinedAddress([row.address, row.address_city, row.address_state])
+  }
   return joinedAddress([row.address, row.address_1, row.city, row.state])
 }
 
 function rowName(kind: CoordinateKind, row: CoordinateRow): string {
+  if (kind === 'person') {
+    return fullName(row.first_name, row.last_name, row.preferred_name)
+  }
   if (row.name) return String(row.name)
   return kind === 'household' ? 'Unnamed household' : KIND_LABELS[kind]
 }
@@ -252,10 +286,11 @@ function missingItemsFromRows(
   rows: CoordinateRow[],
   lookups: LookupMaps,
 ): CoordinateItem[] {
+  const [latField, lngField] = coordinateLatLngFields(kind)
   const items: CoordinateItem[] = []
   for (const row of rows) {
-    const lat = kind === 'household' ? row.latitude : row.geo_lat
-    const lng = kind === 'household' ? row.longitude : row.geo_lng
+    const lat = row[latField as keyof CoordinateRow]
+    const lng = row[lngField as keyof CoordinateRow]
     if (hasUsableCoordinates(lat, lng)) continue
     const item = itemFromRow(kind, row, lookups)
     items.push({ ...item, missing: true })
@@ -366,13 +401,40 @@ async function loadHouseholdItems(
   return missingItemsFromRows('household', rows, lookups)
 }
 
+async function loadPersonItems(
+  event: H3Event,
+  scope: PortalScope,
+  lookups: LookupMaps,
+): Promise<CoordinateItem[]> {
+  const result = await listItems<CoordinateRow>(event, scope, 'people', {
+    filter: mergeFilters({ status: { _eq: 'active' } }, scopeFilter(scope)),
+    fields: [
+      'id',
+      'first_name',
+      'last_name',
+      'preferred_name',
+      'address',
+      'address_city',
+      'address_state',
+      'branch',
+      'phone',
+      'email',
+      'address_latitude',
+      'address_longitude',
+    ],
+    sort: 'last_name,first_name',
+    limit: -1,
+  }).catch(() => ({ data: [] as CoordinateRow[] }))
+  return missingItemsFromRows('person', result.data, lookups)
+}
+
 export async function loadMissingCoordinateItems(
   event: H3Event,
   scope: PortalScope,
   access = coordinateAccess(scope),
 ): Promise<CoordinateItem[]> {
   const lookups = await loadLookupMaps(event)
-  const [branches, bscs, schools, households] = await Promise.all([
+  const [branches, bscs, schools, households, people] = await Promise.all([
     access.branch.read
       ? loadBranchItems(event, scope, lookups)
       : Promise.resolve([] as CoordinateItem[]),
@@ -385,8 +447,11 @@ export async function loadMissingCoordinateItems(
     access.household.read
       ? loadHouseholdItems(event, scope, lookups)
       : Promise.resolve([] as CoordinateItem[]),
+    access.person.read
+      ? loadPersonItems(event, scope, lookups)
+      : Promise.resolve([] as CoordinateItem[]),
   ])
-  return [...branches, ...bscs, ...schools, ...households]
+  return [...branches, ...bscs, ...schools, ...households, ...people]
 }
 
 export function coordinateItemFromInput(

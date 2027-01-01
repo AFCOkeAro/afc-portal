@@ -228,6 +228,24 @@ async function saveEdit(): Promise<void> {
               <dt class="text-gray-500">Address</dt>
               <dd>{{ data.address || 'No address on file' }}</dd>
             </div>
+            <div class="col-span-2">
+              <dt class="text-gray-500">Map location</dt>
+              <dd>
+                <span v-if="data.geo_lat != null && data.geo_lng != null">
+                  {{ data.geo_lat }}, {{ data.geo_lng }}
+                </span>
+                <span v-else class="text-gray-500">Not set</span>
+                <PhoneLocationButton
+                  v-if="canEdit"
+                  class="mt-2"
+                  kind="bsc"
+                  :id="data.id"
+                  :overwrite="true"
+                  label="Set BSC location from my phone"
+                  @saved="refresh()"
+                />
+              </dd>
+            </div>
           </dl>
         </UCard>
 

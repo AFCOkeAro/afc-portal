@@ -15,6 +15,8 @@ const FIELDS = [
   'name',
   'category',
   'address',
+  'geo_lat',
+  'geo_lng',
   'ownership',
   'contact_name',
   'contact_phone',

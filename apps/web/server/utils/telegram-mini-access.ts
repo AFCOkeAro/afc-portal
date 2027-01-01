@@ -828,7 +828,9 @@ export async function resolveTelegramMiniAccess(
     can(scope, 'leave_requests', 'update') ||
     can(scope, 'leave_requests', 'create')
   const canManageManagementTeam = isPastorLeader && Boolean(profileUnit)
-  const canSetCoordinates = Boolean(recipient.personId && branches.length > 0)
+  const canSetCoordinates = Boolean(
+    (recipient.personId || recipient.userId) && branches.length > 0,
+  )
   const canViewCoverage = leaderYouth || can(scope, 'youth_officers', 'read')
   const canManageNewcomers = leaderUsher || can(scope, 'visitors', 'read')
   const canCreateNewcomer = leaderUsher || can(scope, 'visitors', 'create')
