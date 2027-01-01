@@ -865,16 +865,28 @@ export async function resolveTelegramMiniAccess(
   const attendeeEvents = recipient.personId
     ? await loadAttendeeEvents(event, token, recipient.personId).catch(() => [])
     : []
+  const positionalRoleLabels = positionalAccess
+    ? [
+        ...positionalAccess.departmentRoleLabels,
+        ...positionalAccess.youthRoleLabels,
+        ...positionalAccess.outreachRoleLabels,
+        ...positionalAccess.treasurerRoleLabels,
+        ...positionalAccess.usherRoleLabels,
+        ...positionalAccess.ministryRoleLabels,
+      ]
+    : []
   const roleLabel =
     leaderLabel ??
-    (isYouthOfficer
-      ? 'Youth officer'
-      : organiserRegistrationEventIds.length > 0 &&
-          roles.every((entry) => String(entry) === 'none')
-        ? 'event organiser'
-        : roles.length > 0
-          ? roles.join(', ')
-          : 'none')
+    (positionalRoleLabels.length > 0
+      ? [...new Set(positionalRoleLabels)].join(', ')
+      : isYouthOfficer
+        ? 'Youth officer'
+        : organiserRegistrationEventIds.length > 0 &&
+            roles.every((entry) => String(entry) === 'none')
+          ? 'event organiser'
+          : roles.length > 0
+            ? roles.join(', ')
+            : 'none')
   return {
     recipient: {
       chatId: recipient.chatId,

@@ -123,10 +123,16 @@ export async function getPortalScope(
   ]
 
   const config = useRuntimeConfig(event)
-  const token =
-    accessToken && accessToken !== STUB_ACCESS_TOKEN
+  const serverToken = String(config.directusServerToken ?? '')
+  // Member / positional-only accounts are provisioned on the No Access Directus
+  // role; their session token cannot read portal collections. Positional module
+  // grants and department membership checks remain the control, so their reads
+  // run on the server token (matching the Telegram bridge and /api/member/me).
+  const token = positionalOnly
+    ? serverToken
+    : accessToken && accessToken !== STUB_ACCESS_TOKEN
       ? accessToken
-      : String(config.directusServerToken ?? '')
+      : serverToken
   if (!token) {
     throw createError({
       statusCode: 503,
@@ -134,7 +140,7 @@ export async function getPortalScope(
       data: { code: 'directus_not_configured' },
     })
   }
-  const lookupToken = String(config.directusServerToken ?? '') || token
+  const lookupToken = serverToken || token
   const memberOnlySession = roles.every(
     (entry) => String(entry) === 'none' || String(entry) === 'member',
   )

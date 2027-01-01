@@ -16,6 +16,7 @@ import SectionHubTabs from '~/components/SectionHubTabs.vue'
 definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
+const permissions = usePermissions()
 const route = useRoute()
 const router = useRouter()
 const showForm = ref(false)
@@ -286,6 +287,7 @@ const loadError = computed(() => upcomingError.value ?? pastError.value ?? null)
     >
       <template #actions>
         <UButton
+          v-if="permissions.can(COLLECTIONS.eventFeedback, 'read')"
           to="/events/feedback-templates"
           color="neutral"
           variant="outline"

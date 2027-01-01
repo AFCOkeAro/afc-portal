@@ -15,6 +15,7 @@ const route = useRoute()
 const api = useApi()
 const permissions = usePermissions()
 const auth = useAuth()
+const { confirm: confirmAction } = useConfirmDialog()
 const departmentId = String(route.params.id)
 interface PositionRoleOption {
   key: string
@@ -390,6 +391,14 @@ function formatCelebrationDate(value: string): string {
 }
 
 const myPersonId = computed(() => auth.user.value?.personId ?? null)
+const myDepartmentRole = computed(
+  () =>
+    (department.value?.members ?? []).find((member) => member.id === myPersonId.value)
+      ?.role ?? '',
+)
+const isPositionalAssistant = computed(
+  () => permissions.positionalOnly.value && myDepartmentRole.value === 'assistant',
+)
 
 const canEdit = computed(
   () =>
@@ -646,6 +655,25 @@ const memberStatusSaving = ref<string | null>(null)
 async function setMemberActive(personId: string, active: boolean): Promise<void> {
   const member = (department.value?.members ?? []).find((row) => row.id === personId)
   if (!member) return
+  if (isPositionalAssistant.value) {
+    if ((member.role ?? '') === 'leader') {
+      actionError.value = 'Assistants cannot change the Leader’s membership.'
+      return
+    }
+    if (personId === myPersonId.value) {
+      actionError.value = 'Assistants cannot change their own membership.'
+      return
+    }
+  }
+  const confirmed = await confirmAction({
+    title: active ? 'Reactivate member?' : 'Set member inactive?',
+    message: active
+      ? `Reactivate ${member.display_name} in this ${department.value?.department_type === 'group' ? 'group' : 'department'}?`
+      : `Set ${member.display_name} inactive? They will lose access until reactivated.`,
+    confirmLabel: active ? 'Reactivate' : 'Set inactive',
+    color: active ? 'primary' : 'error',
+  })
+  if (!confirmed) return
   memberStatusSaving.value = personId
   actionError.value = ''
   try {
@@ -699,6 +727,27 @@ async function changeMemberRole(personId: string, role: string): Promise<void> {
   const member = (department.value?.members ?? []).find((m) => m.id === personId)
   const normalized = role === NO_ROLE_VALUE ? '' : role
   if (!member || (member.role ?? '') === normalized) return
+  if (isPositionalAssistant.value) {
+    if (normalized === 'leader') {
+      actionError.value = 'Assistants cannot assign the Leader role.'
+      return
+    }
+    if ((member.role ?? '') === 'leader') {
+      actionError.value = 'Assistants cannot change the Leader’s role.'
+      return
+    }
+    if (personId === myPersonId.value) {
+      actionError.value = 'Assistants cannot change their own role.'
+      return
+    }
+  }
+  const confirmed = await confirmAction({
+    title: 'Change member role?',
+    message: `Change ${member.display_name}’s role from “${member.role || 'member'}” to “${normalized || 'member'}”?`,
+    confirmLabel: 'Change role',
+    color: 'primary',
+  })
+  if (!confirmed) return
   roleChanging.value = personId
   actionError.value = ''
   try {
@@ -784,7 +833,10 @@ const roleOptions = computed(() => {
   const global = syncedGlobalRoles.value
     .filter((role: PositionRoleOption) => !seen.has(role.key.toLowerCase()))
     .map((role: PositionRoleOption) => ({ label: role.label, value: role.key }))
-  return [...standard, ...local, ...global]
+  const options = [...standard, ...local, ...global]
+  return isPositionalAssistant.value
+    ? options.filter((option) => option.value !== 'leader')
+    : options
 })
 
 const newCustomRole = ref('')
@@ -1273,7 +1325,10 @@ async function saveLeaderActing(value: unknown): Promise<void> {
                       <div class="flex items-center justify-between gap-2">
                         <h2 class="text-base font-semibold">Group / Department fund</h2>
                         <UButton
-                          v-if="department.funds_enabled !== false"
+                          v-if="
+                            department.funds_enabled !== false &&
+                            positionalModuleEnabled('purse')
+                          "
                           size="xs"
                           color="neutral"
                           variant="outline"
@@ -1306,6 +1361,7 @@ async function saveLeaderActing(value: unknown): Promise<void> {
                       <template v-else>
                         <p>No fund has been opened for this group/department yet.</p>
                         <UButton
+                          v-if="positionalModuleEnabled('purse')"
                           size="sm"
                           icon="i-lucide-wallet"
                           label="Open group fund"
@@ -1320,6 +1376,7 @@ async function saveLeaderActing(value: unknown): Promise<void> {
                       <div class="flex items-center justify-between gap-2">
                         <h2 class="text-base font-semibold">Upcoming celebrations</h2>
                         <UButton
+                          v-if="positionalModuleEnabled('celebrations')"
                           size="xs"
                           color="neutral"
                           variant="ghost"
@@ -1362,6 +1419,7 @@ async function saveLeaderActing(value: unknown): Promise<void> {
                       <div class="flex items-center justify-between gap-2">
                         <h2 class="text-base font-semibold">Latest announcements</h2>
                         <UButton
+                          v-if="positionalModuleEnabled('announcements')"
                           size="xs"
                           color="neutral"
                           variant="ghost"
@@ -1410,6 +1468,7 @@ async function saveLeaderActing(value: unknown): Promise<void> {
                         @click="showLink = true"
                       />
                       <UButton
+                        v-if="positionalModuleEnabled('announcements')"
                         size="sm"
                         variant="outline"
                         icon="i-lucide-megaphone"
@@ -1417,6 +1476,10 @@ async function saveLeaderActing(value: unknown): Promise<void> {
                         @click="activeTab = 'announcements'"
                       />
                       <UButton
+                        v-if="
+                          positionalModuleEnabled('purse') &&
+                          department.funds_enabled !== false
+                        "
                         size="sm"
                         variant="outline"
                         icon="i-lucide-wallet"
@@ -1566,6 +1629,11 @@ async function saveLeaderActing(value: unknown): Promise<void> {
                         size="xs"
                         class="w-40"
                         :loading="roleChanging === member.id"
+                        :disabled="
+                          roleChanging !== null ||
+                          (isPositionalAssistant &&
+                            (member.id === myPersonId || member.role === 'leader'))
+                        "
                         :aria-label="`Change role for ${member.display_name}`"
                         @update:model-value="
                           (v: string) => changeMemberRole(member.id, v)
@@ -1580,7 +1648,13 @@ async function saveLeaderActing(value: unknown): Promise<void> {
                         {{ member.role || 'No role' }}
                       </UBadge>
                       <UButton
-                        v-if="canUnlink"
+                        v-if="
+                          canUnlink &&
+                          !(
+                            isPositionalAssistant &&
+                            (member.role === 'leader' || member.id === myPersonId)
+                          )
+                        "
                         color="neutral"
                         variant="ghost"
                         size="xs"
@@ -1619,7 +1693,13 @@ async function saveLeaderActing(value: unknown): Promise<void> {
                         </span>
                       </div>
                       <UButton
-                        v-if="canUnlink"
+                        v-if="
+                          canUnlink &&
+                          !(
+                            isPositionalAssistant &&
+                            (member.role === 'leader' || member.id === myPersonId)
+                          )
+                        "
                         color="neutral"
                         variant="outline"
                         size="xs"

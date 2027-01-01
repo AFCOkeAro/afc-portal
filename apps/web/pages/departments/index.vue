@@ -260,7 +260,11 @@ const stripItems = computed(() => {
 })
 
 const permissions = usePermissions()
-const canCreateGroup = computed(() => permissions.can(COLLECTIONS.departments, 'create'))
+const canCreateGroup = computed(
+  () =>
+    !permissions.positionalOnly.value &&
+    permissions.can(COLLECTIONS.departments, 'create'),
+)
 const createKind = ref<'ministry' | 'group'>('group')
 const createTitle = computed(() =>
   createKind.value === 'ministry' ? 'New ministry unit' : 'New group',

@@ -29,7 +29,6 @@ import {
  */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
-  requireCan(scope, 'departments', 'update')
 
   const id = getRouterParam(event, 'id')
   if (!id) {
@@ -51,6 +50,8 @@ export default defineEventHandler(async (event) => {
         data: { code: 'positional_module_forbidden' },
       })
     }
+  } else {
+    requireCan(scope, 'departments', 'update')
   }
   requirePositionalDepartmentModule(scope, id)
 

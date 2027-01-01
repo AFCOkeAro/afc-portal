@@ -32,6 +32,13 @@ import {
  */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
+  if (scope.positionalOnly) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'Your role cannot create departments or groups',
+      data: { code: 'positional_department_forbidden' },
+    })
+  }
   requireCan(scope, 'departments', 'create')
 
   const raw = await readBody(event)

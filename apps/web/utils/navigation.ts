@@ -361,7 +361,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     label: 'Event Finance',
     to: '/finance/event-finance',
     icon: 'i-lucide-receipt',
-    requires: ['events', 'read'],
+    requires: ['event_expenses', 'read'],
     group: 'finance',
     inSidebar: true,
   },

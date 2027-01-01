@@ -20,6 +20,8 @@ interface MemberModuleLink {
 }
 const memberPortalLinks = ref<MemberModuleLink[]>([])
 const memberRoles = ref<string[]>([])
+const moduleLoadFailed = ref(false)
+const isPositionalMember = computed(() => permissions.positionalAccess.value)
 const MODULE_META: Record<string, { label: string; icon: string }> = {
   overview: { label: 'Overview', icon: 'i-lucide-layout-dashboard' },
   members: { label: 'Members', icon: 'i-lucide-users' },
@@ -48,6 +50,7 @@ async function loadOrganiserFlag(): Promise<void> {
 }
 
 async function loadPortalModules(): Promise<void> {
+  moduleLoadFailed.value = false
   try {
     const capabilities = await permissions.load()
     try {
@@ -78,6 +81,7 @@ async function loadPortalModules(): Promise<void> {
       }))
       .filter((row) => row.modules.length > 0)
   } catch {
+    moduleLoadFailed.value = true
     memberModuleRows.value = []
   }
 }
@@ -326,6 +330,39 @@ function youthName(milestone: { milestone_type: string | null }): string {
             </div>
           </div>
         </div>
+      </UCard>
+
+      <UCard
+        v-if="
+          isPositionalMember &&
+          memberPortalLinks.length === 0 &&
+          memberModuleRows.length === 0
+        "
+      >
+        <h2 class="text-base font-semibold">Your portal modules are not enabled yet</h2>
+        <p class="mt-2 text-sm text-gray-500">
+          Your Leader or Assistant role is active, but no department/group modules have
+          been enabled for it. Ask an administrator to set the Department roles or Group
+          roles under Admin → Role modules.
+        </p>
+        <div v-if="memberRoles.length > 0" class="mt-3 flex flex-wrap gap-1.5">
+          <UBadge
+            v-for="role in memberRoles"
+            :key="role"
+            color="primary"
+            variant="subtle"
+          >
+            {{ role }}
+          </UBadge>
+        </div>
+        <UAlert
+          v-if="moduleLoadFailed"
+          class="mt-3"
+          color="warning"
+          variant="subtle"
+          title="Some module details could not be loaded"
+          description="Check your connection and try again, or contact an administrator."
+        />
       </UCard>
 
       <UCard v-if="data.youth_profile">

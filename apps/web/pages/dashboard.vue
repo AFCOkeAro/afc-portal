@@ -386,6 +386,15 @@ function formatDate(value: string | null | undefined): string {
         icon="i-lucide-send"
         label="New communication"
       />
+      <UButton
+        v-if="permissions.can(COLLECTIONS.eventRegistrations, 'update')"
+        to="/events"
+        size="sm"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-user-check"
+        label="Registration / check-in"
+      />
     </div>
 
     <SectionNav v-if="data && !error" :sections="sections" />

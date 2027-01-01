@@ -403,12 +403,7 @@ export const DEPARTMENT_POSITION_MODULES: PositionModuleDef[] = [
     label: 'Purse',
     description: 'Group or department purse and transactions',
     icon: 'i-lucide-wallet',
-    grants: [
-      g('departments', 'read'),
-      g('departments', 'create'),
-      g('departments', 'update'),
-      g('people', 'read'),
-    ],
+    grants: [g('departments', 'read'), g('people', 'read')],
   },
   {
     key: 'guides',
@@ -1233,6 +1228,7 @@ export interface PositionalAccess {
   ministryModules: string[]
   managementModules: string[]
   departments: PositionalDepartmentAssignment[]
+  departmentRoleLabels: string[]
   grants: Grant[]
 }
 
@@ -1256,6 +1252,7 @@ const EMPTY_ACCESS: PositionalAccess = {
   ministryModules: [],
   managementModules: [],
   departments: [],
+  departmentRoleLabels: [],
   grants: [],
 }
 
@@ -1732,6 +1729,7 @@ export async function resolvePositionalAccess(
     }
   }
   const departments: PositionalDepartmentAssignment[] = []
+  const departmentRoleLabelSet = new Set<string>()
   for (const [deptId, rawRole] of roleByDept) {
     const dept = deptRows.get(deptId)
     if (!dept) continue
@@ -1741,12 +1739,13 @@ export async function resolvePositionalAccess(
     const roleDefs = roleCatalog[kind]
     let roleKey = departmentRoleKey(rawRole, roleDefs)
     if (String(dept.leader_person ?? '') === person && !rawRole) roleKey = 'leader'
+    const roleLabel =
+      roleDefs.find((role) => role.key === roleKey)?.label ?? roleKey.replace(/_/g, ' ')
+    departmentRoleLabelSet.add(roleLabel)
     const modules = (config[kind][roleKey] ?? [])
       .filter((moduleKey) => isValidPositionModule(kind, moduleKey))
       .filter((moduleKey) => moduleKey !== 'purse' || dept.funds_enabled !== false)
     if (modules.length === 0) continue
-    const roleLabel =
-      roleDefs.find((role) => role.key === roleKey)?.label ?? roleKey.replace(/_/g, ' ')
     departments.push({
       id: String(dept.id),
       name: String(dept.name ?? 'Department'),
@@ -1804,6 +1803,7 @@ export async function resolvePositionalAccess(
     ministryModules,
     managementModules,
     departments: visibleDepartments,
+    departmentRoleLabels: [...departmentRoleLabelSet].sort(),
     grants: [...deduped.values()],
   }
   accessCache.set(person, { at: Date.now(), value: resolved })

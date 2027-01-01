@@ -129,7 +129,7 @@ describe('batch 164 — Telegram mini app UX', () => {
     assert.match(app, /afc-telegram-shell/)
     assert.match(app, /afc-telegram-iframe/)
     assert.match(app, /allow="clipboard-write; camera; geolocation"/)
-    assert.match(app, /from-indigo-700 via-indigo-700 to-emerald-700/)
+    assert.match(app, /from-afc-950 via-afc-900 to-afc-800/)
   })
 
   it('adds held controls and conditional counts to the youth report', () => {

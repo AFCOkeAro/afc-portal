@@ -6,12 +6,17 @@
  * workspaces remain the place to record and edit entries; this page makes the
  * shared ledger reachable from Finance as agreed.
  */
+import { COLLECTIONS } from '@afc/shared'
 import type { EventRow, Paginated } from '~/types/portal'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
+const permissions = usePermissions()
+const canViewEventFinance = computed(() =>
+  permissions.can(COLLECTIONS.eventExpenses, 'read'),
+)
 
 const { data, pending, error } = await useAsyncData('finance-event-list', () =>
   api
@@ -43,7 +48,15 @@ function formatDay(value: string | null | undefined): string {
     <SectionHubTabs group="finance" active="/finance/event-finance" />
 
     <UAlert
-      v-if="error"
+      v-if="!canViewEventFinance"
+      class="mb-4"
+      color="warning"
+      variant="subtle"
+      title="Event Finance is restricted"
+      description="Your role does not include event finance access."
+    />
+    <UAlert
+      v-else-if="error"
       class="mb-4"
       color="error"
       variant="subtle"

@@ -23,19 +23,24 @@ interface FinanceHubGroup {
 }
 
 const groups = computed<FinanceHubGroup[]>(() => {
+  const canBranchFinance = permissions.can(COLLECTIONS.branchFinancialRecords, 'read')
   const base: FinanceHubGroup[] = [
     {
       key: 'overview',
       label: 'Overview',
       icon: 'i-lucide-layout-dashboard',
       items: [
-        {
-          key: 'submission',
-          label: 'Submission Chart',
-          icon: 'i-lucide-grid-3x3',
-        },
-        { key: 'dashboard', label: 'Dashboard', icon: 'i-lucide-layout-dashboard' },
-        ...(permissions.can(COLLECTIONS.events, 'read')
+        ...(canBranchFinance
+          ? [
+              {
+                key: 'submission',
+                label: 'Submission Chart',
+                icon: 'i-lucide-grid-3x3',
+              },
+              { key: 'dashboard', label: 'Dashboard', icon: 'i-lucide-layout-dashboard' },
+            ]
+          : []),
+        ...(permissions.can(COLLECTIONS.eventExpenses, 'read')
           ? [{ key: 'event-finance', label: 'Event Finance', icon: 'i-lucide-receipt' }]
           : []),
       ],
@@ -134,7 +139,14 @@ const groups = computed<FinanceHubGroup[]>(() => {
       ],
     },
   ]
-  return base.filter((group) => group.items.some((item) => item.visible !== false))
+  return base
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => item.visible !== false),
+    }))
+    .filter(
+      (group) => group.items.length > 0 && (group.key === 'overview' || canBranchFinance),
+    )
 })
 
 const activeGroup = computed(() => {
