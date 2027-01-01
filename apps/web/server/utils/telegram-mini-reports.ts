@@ -10,7 +10,11 @@ import {
   photoToken,
   type PhotoAttachmentRow,
 } from './photo-attachments'
-import { miniBranchInScope } from './telegram-mini-access'
+import {
+  miniBranchInScope,
+  resolveTelegramMiniAccess,
+  verifyTelegramMiniRequest,
+} from './telegram-mini-access'
 
 export const MAX_TELEGRAM_QUARTERLY_PHOTOS = 6
 export const MAX_TELEGRAM_YOUTH_PHOTOS = 6
@@ -67,6 +71,42 @@ export interface TelegramReportPhoto {
   size_bytes: number | null
   created_at: string | null
   url: string
+}
+
+export async function requireQuarterlyMiniAccess(
+  event: H3Event,
+): Promise<TelegramMiniAccess> {
+  return requireMiniReportAccess(event, 'quarterly')
+}
+
+export async function requireYouthMiniAccess(
+  event: H3Event,
+): Promise<TelegramMiniAccess> {
+  return requireMiniReportAccess(event, 'youth')
+}
+
+async function requireMiniReportAccess(
+  event: H3Event,
+  kind: 'quarterly' | 'youth',
+): Promise<TelegramMiniAccess> {
+  const { chatId } = verifyTelegramMiniRequest(event)
+  const access = await resolveTelegramMiniAccess(event, chatId)
+  if (!access) {
+    throw createError({ statusCode: 401, statusMessage: 'Link this chat first' })
+  }
+  const allowed =
+    kind === 'quarterly' ? access.canSubmitQuarterlyReport : access.canSubmitYouthReport
+  if (!allowed) {
+    throw createError({
+      statusCode: 403,
+      statusMessage:
+        kind === 'quarterly'
+          ? 'Your role cannot submit church quarterly reports'
+          : 'Your role cannot submit youth monthly reports',
+      data: { code: 'forbidden' },
+    })
+  }
+  return access
 }
 
 export async function readTelegramReportRequest(
@@ -189,6 +229,107 @@ export async function assertTelegramReportPhotoCapacity(
   }
 }
 
+export async function findMiniReport(
+  event: H3Event,
+  access: TelegramMiniAccess,
+  collection: string,
+  fields: string,
+  filter: Record<string, unknown>,
+): Promise<Record<string, unknown> | null> {
+  const res = await directusFetch<{ data: Array<Record<string, unknown>> }>(
+    event,
+    `/items/${collection}`,
+    {
+      accessToken: access.scope.token,
+      query: { filter, fields, limit: 1 },
+    },
+  )
+  return res.data?.[0] ?? null
+}
+
+export async function loadMiniBranch(
+  event: H3Event,
+  access: TelegramMiniAccess,
+  branchId: string,
+): Promise<{ id: string; zone?: string | null }> {
+  const res = await directusFetch<{
+    data: { id: string; zone?: string | null } | null
+  }>(event, `/items/branches/${branchId}`, {
+    accessToken: access.scope.token,
+    query: { fields: 'id,zone' },
+  })
+  if (!res.data) {
+    throw createError({ statusCode: 404, statusMessage: 'Branch not found' })
+  }
+  return res.data
+}
+
+export async function saveMiniReport(
+  event: H3Event,
+  access: TelegramMiniAccess,
+  collection: string,
+  existingId: string | null,
+  body: Record<string, unknown>,
+  createExtra: Record<string, unknown>,
+): Promise<string> {
+  if (existingId) {
+    await directusFetch(event, `/items/${collection}/${existingId}`, {
+      method: 'PATCH',
+      accessToken: access.scope.token,
+      body,
+    })
+    return existingId
+  }
+  const created = await directusFetch<{ data: { id: string } }>(
+    event,
+    `/items/${collection}`,
+    {
+      method: 'POST',
+      accessToken: access.scope.token,
+      body: { ...body, ...createExtra },
+    },
+  )
+  return String(created.data.id)
+}
+
+async function photoEntityBranch(
+  event: H3Event,
+  collection: string,
+  entityId: string,
+): Promise<string> {
+  const token = await photoToken(event)
+  const res = await directusFetch<{ data: { branch?: string | null } | null }>(
+    event,
+    `/items/${collection}/${entityId}`,
+    { accessToken: token, query: { fields: 'branch' } },
+  ).catch(() => ({ data: null }))
+  return res.data?.branch ? String(res.data.branch) : ''
+}
+
+async function assertMiniPhotoBranch(
+  event: H3Event,
+  access: TelegramMiniAccess,
+  collection: string,
+  entityId: string,
+): Promise<void> {
+  const branch = await photoEntityBranch(event, collection, entityId)
+  if (!branch || !miniBranchInScope(access, branch)) {
+    throw createError({
+      statusCode: 404,
+      statusMessage: 'That report photo was not found in your scope',
+      data: { code: 'not_found' },
+    })
+  }
+}
+
+function forbiddenPhoto(message: string): never {
+  throw createError({
+    statusCode: 403,
+    statusMessage: message,
+    data: { code: 'forbidden' },
+  })
+}
+
 /**
  * Verify the Telegram caller can read or manage the photo's parent report.
  * Used by the mini app photo stream and delete routes.
@@ -198,58 +339,26 @@ export async function requireMiniPhotoAccess(
   access: TelegramMiniAccess,
   photo: PhotoAttachmentRow,
 ): Promise<void> {
-  const token = await photoToken(event)
   if (photo.entity_type === 'church_quarterly_report') {
     if (!access.canSubmitQuarterlyReport) {
-      throw createError({
-        statusCode: 403,
-        statusMessage: 'Your role cannot view quarterly report photos',
-        data: { code: 'forbidden' },
-      })
+      forbiddenPhoto('Your role cannot view quarterly report photos')
     }
-    const res = await directusFetch<{ data: { branch?: string | null } | null }>(
+    await assertMiniPhotoBranch(
       event,
-      `/items/church_quarterly_reports/${photo.entity_id}`,
-      { accessToken: token, query: { fields: 'branch' } },
-    ).catch(() => ({ data: null }))
-    const branch = res.data?.branch ? String(res.data.branch) : ''
-    if (!branch || !miniBranchInScope(access, branch)) {
-      throw createError({
-        statusCode: 404,
-        statusMessage: 'That report photo was not found in your scope',
-        data: { code: 'not_found' },
-      })
-    }
+      access,
+      'church_quarterly_reports',
+      photo.entity_id,
+    )
     return
   }
   if (photo.entity_type === 'youth_monthly_report') {
     if (!access.canSubmitYouthReport) {
-      throw createError({
-        statusCode: 403,
-        statusMessage: 'Your role cannot view youth report photos',
-        data: { code: 'forbidden' },
-      })
+      forbiddenPhoto('Your role cannot view youth report photos')
     }
-    const res = await directusFetch<{ data: { branch?: string | null } | null }>(
-      event,
-      `/items/youth_monthly_reports/${photo.entity_id}`,
-      { accessToken: token, query: { fields: 'branch' } },
-    ).catch(() => ({ data: null }))
-    const branch = res.data?.branch ? String(res.data.branch) : ''
-    if (!branch || !miniBranchInScope(access, branch)) {
-      throw createError({
-        statusCode: 404,
-        statusMessage: 'That report photo was not found in your scope',
-        data: { code: 'not_found' },
-      })
-    }
+    await assertMiniPhotoBranch(event, access, 'youth_monthly_reports', photo.entity_id)
     return
   }
-  throw createError({
-    statusCode: 403,
-    statusMessage: 'That photo is not available in Telegram',
-    data: { code: 'forbidden' },
-  })
+  forbiddenPhoto('That photo is not available in Telegram')
 }
 
 export async function loadPhotoForMini(

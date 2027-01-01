@@ -16,10 +16,11 @@ describe('batch 158 — Telegram quarterly edit, youth uploads and hidden module
       'QUARTERLY_REPORT_FIELDS',
       'loadTelegramReportPhotos',
       'miniBranchInScope',
-      'canSubmitQuarterlyReport',
+      'requireQuarterlyMiniAccess',
     ]) {
       assert.ok(get.includes(text), `quarterly GET includes ${text}`)
     }
+    has('apps/web/server/utils/telegram-mini-reports.ts', 'canSubmitQuarterlyReport')
     const post = read('apps/web/server/api/telegram/mini/quarterly-report.post.ts')
     for (const text of [
       'readTelegramReportRequest',

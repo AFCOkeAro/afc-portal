@@ -1,34 +1,30 @@
 import { z } from 'zod'
-import { directusFetch } from '../../../utils/directus'
 import {
   QUARTERLY_REPORT_FIELDS,
+  findMiniReport,
   loadTelegramReportPhotos,
+  requireQuarterlyMiniAccess,
 } from '../../../utils/telegram-mini-reports'
-import {
-  miniBranchInScope,
-  resolveTelegramMiniAccess,
-  verifyTelegramMiniRequest,
-} from '../../../utils/telegram-mini-access'
+import { miniBranchInScope } from '../../../utils/telegram-mini-access'
 
 const querySchema = z.object({
   branch: z.string().uuid('Choose a branch'),
   quarter: z.string().regex(/^\d{4}-Q[1-4]$/, 'Choose a quarter'),
 })
 
+const QUARTERLY_FIELDS = [
+  'id',
+  'branch',
+  'quarter',
+  'status',
+  'submitted_at',
+  'updated_at',
+  ...QUARTERLY_REPORT_FIELDS,
+].join(',')
+
 /** GET /api/telegram/mini/quarterly-report — preload a branch quarter report. */
 export default defineEventHandler(async (event) => {
-  const { chatId } = verifyTelegramMiniRequest(event)
-  const access = await resolveTelegramMiniAccess(event, chatId)
-  if (!access) {
-    throw createError({ statusCode: 401, statusMessage: 'Link this chat first' })
-  }
-  if (!access.canSubmitQuarterlyReport) {
-    throw createError({
-      statusCode: 403,
-      statusMessage: 'Your role cannot submit church quarterly reports',
-      data: { code: 'forbidden' },
-    })
-  }
+  const access = await requireQuarterlyMiniAccess(event)
   const parsed = querySchema.safeParse(getQuery(event))
   if (!parsed.success) {
     throw createError({
@@ -45,29 +41,14 @@ export default defineEventHandler(async (event) => {
       data: { code: 'branch_out_of_scope' },
     })
   }
-  const fields = [
-    'id',
-    'branch',
-    'quarter',
-    'status',
-    'submitted_at',
-    'updated_at',
-    ...QUARTERLY_REPORT_FIELDS,
-  ].join(',')
   try {
-    const res = await directusFetch<{ data: Array<Record<string, unknown>> }>(
+    const report = await findMiniReport(
       event,
-      '/items/church_quarterly_reports',
-      {
-        accessToken: access.scope.token,
-        query: {
-          filter: { branch: { _eq: branch }, quarter: { _eq: quarter } },
-          fields,
-          limit: 1,
-        },
-      },
+      access,
+      'church_quarterly_reports',
+      QUARTERLY_FIELDS,
+      { branch: { _eq: branch }, quarter: { _eq: quarter } },
     )
-    const report = res.data?.[0] ?? null
     if (!report) return { data: { report: null, photos: [] } }
     const photos = await loadTelegramReportPhotos(
       event,
