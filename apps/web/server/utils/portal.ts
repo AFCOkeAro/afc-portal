@@ -468,6 +468,58 @@ export function scopeFilter(scope: PortalScope, field = 'branch'): Filter {
 }
 
 /**
+ * Staff department leaders are matrix-scoped to their own assigned
+ * departments (`department_ids`) for people reads/edits. Returns null for
+ * every other role so callers leave existing branch scoping untouched.
+ */
+export async function departmentLeaderPersonIds(
+  event: H3Event,
+  scope: PortalScope,
+): Promise<string[] | null> {
+  if (
+    scope.positionalOnly ||
+    scope.isArea ||
+    !scope.roles.includes('department_leader')
+  ) {
+    return null
+  }
+  const departmentIds = [
+    ...new Set(
+      (scope.session.user.departmentIds ?? []).filter(
+        (id): id is string => typeof id === 'string' && id.length > 0,
+      ),
+    ),
+  ]
+  if (departmentIds.length === 0) return []
+  const rows = await directusFetch<{ data: Array<{ people?: string | null }> }>(
+    event,
+    '/items/people_departments',
+    {
+      accessToken: scope.token,
+      query: {
+        filter: {
+          _and: [{ departments: { _in: departmentIds } }, { status: { _eq: 'active' } }],
+        },
+        fields: 'people',
+        limit: -1,
+      },
+    },
+  ).catch(() => ({ data: [] as Array<{ people?: string | null }> }))
+  return [
+    ...new Set(
+      rows.data.map((row) => String(row.people ?? '')).filter((id) => id.length > 0),
+    ),
+  ]
+}
+
+export function personIdFilter(ids: string[] | null): Filter | undefined {
+  if (ids === null) return undefined
+  return ids.length > 0
+    ? { id: { _in: ids } }
+    : { id: { _eq: '00000000-0000-0000-0000-000000000000' } }
+}
+
+/**
  * Zone-level enforcement for collections that carry a `zone` denorm
  * (branches, bible_study_centres, attendance_sessions — data-model-expansion
  * §10 filter building blocks). Area staff see everything; explicit zone

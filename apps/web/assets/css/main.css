@@ -356,3 +356,22 @@
 .afc-safe-bottom {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
 }
+
+/* Accessibility (batch 167): WCAG-friendly secondary text in light mode and
+ * 44px touch targets on phones. */
+html:not(.dark) .text-gray-400 {
+  color: #6b7280;
+}
+
+@media (max-width: 640px) {
+  button:not(.afc-compact-control),
+  [role='button']:not(.afc-compact-control) {
+    min-height: 44px;
+  }
+
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+  select,
+  textarea {
+    min-height: 44px;
+  }
+}

@@ -243,11 +243,13 @@ async function save(): Promise<void> {
           v-model="search"
           icon="i-lucide-search"
           placeholder="Search title, institution, speaker…"
+          aria-label="Search campus forum sessions"
           class="sm:col-span-2"
         />
         <USelect
           v-model="typeFilter"
           :items="[{ label: 'All types', value: 'all' }, ...typeOptions]"
+          aria-label="Filter by type"
         />
         <USelect
           v-model="categoryFilter"
@@ -258,6 +260,7 @@ async function save(): Promise<void> {
               value,
             })),
           ]"
+          aria-label="Filter by category"
         />
       </div>
       <div v-if="pending" class="flex justify-center py-10">

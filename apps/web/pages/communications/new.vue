@@ -24,6 +24,12 @@ const canCompose = computed(() => permissions.can(COLLECTIONS.communications, 'c
 
 const step = ref<1 | 2 | 3>(1)
 const stepError = ref('')
+const DRAFT_KEY = 'afc:communications:new-draft:v1'
+const draftReady = ref(false)
+const draftSavedAt = ref<string | null>(null)
+const draftRestored = ref(false)
+const copyNotice = ref('')
+let draftTimer: ReturnType<typeof setTimeout> | undefined
 
 const name = ref('')
 const list = ref('manual')
@@ -70,6 +76,97 @@ const scheduledAt = ref('')
 const message = ref('Dear {{invitee_name}}, how are you doing?')
 const templateId = ref<string | null>(null)
 const messageBox = ref<HTMLTextAreaElement | null>(null)
+
+function saveLocalDraft(): void {
+  if (!import.meta.client) return
+  const now = new Date().toISOString()
+  const snapshot = {
+    name: name.value,
+    list: list.value,
+    topic: topic.value,
+    medium: medium.value,
+    classification: classification.value,
+    scheduleMode: scheduleMode.value,
+    scheduledAt: scheduledAt.value,
+    message: message.value,
+    templateId: templateId.value,
+    savedAt: now,
+  }
+  try {
+    window.localStorage.setItem(DRAFT_KEY, JSON.stringify(snapshot))
+    draftSavedAt.value = now
+  } catch {
+    // Storage is a convenience only.
+  }
+}
+function restoreLocalDraft(): void {
+  if (!import.meta.client) return
+  try {
+    const raw = window.localStorage.getItem(DRAFT_KEY)
+    if (!raw) return
+    const draft = JSON.parse(raw) as Record<string, unknown>
+    if (typeof draft.name === 'string') name.value = draft.name
+    if (typeof draft.list === 'string') list.value = draft.list
+    if (typeof draft.topic === 'string') topic.value = draft.topic
+    if (
+      draft.medium === 'email' ||
+      draft.medium === 'sms' ||
+      draft.medium === 'whatsapp' ||
+      draft.medium === 'personal'
+    ) {
+      medium.value = draft.medium
+    }
+    if (draft.classification === 'personal' || draft.classification === 'bulk') {
+      classification.value = draft.classification
+    }
+    if (draft.scheduleMode === 'now' || draft.scheduleMode === 'later') {
+      scheduleMode.value = draft.scheduleMode
+    }
+    if (typeof draft.scheduledAt === 'string') scheduledAt.value = draft.scheduledAt
+    if (typeof draft.message === 'string') message.value = draft.message
+    if (typeof draft.templateId === 'string' || draft.templateId === null) {
+      templateId.value = draft.templateId as string | null
+    }
+    if (typeof draft.savedAt === 'string') draftSavedAt.value = draft.savedAt
+    draftRestored.value = true
+  } catch {
+    // Ignore malformed drafts.
+  }
+}
+function clearLocalDraft(): void {
+  if (import.meta.client) {
+    try {
+      window.localStorage.removeItem(DRAFT_KEY)
+    } catch {
+      // Ignore storage failures.
+    }
+  }
+  draftSavedAt.value = null
+  draftRestored.value = false
+}
+watch(
+  [
+    name,
+    list,
+    topic,
+    medium,
+    classification,
+    scheduleMode,
+    scheduledAt,
+    message,
+    templateId,
+  ],
+  () => {
+    if (!draftReady.value) return
+    clearTimeout(draftTimer)
+    draftTimer = setTimeout(saveLocalDraft, 300)
+  },
+)
+onMounted(() => {
+  restoreLocalDraft()
+  draftReady.value = true
+})
+onUnmounted(() => clearTimeout(draftTimer))
 
 interface TemplateRow {
   id: string
@@ -306,6 +403,34 @@ function back(): void {
   stepError.value = ''
   if (step.value > 1) step.value = (step.value - 1) as 1 | 2
 }
+function goToStep(target: 1 | 2 | 3): void {
+  if (target === step.value) return
+  if (target > step.value) {
+    if (step.value === 1) {
+      nextFromStep1()
+      if (step.value < 2) return
+    }
+    if (step.value === 2 && target === 3) {
+      nextFromStep2()
+      if (step.value < 3) return
+    }
+  }
+  if (target < step.value) {
+    stepError.value = ''
+    step.value = target
+  }
+}
+async function copyDraftPreview(): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(draftPreview.value.text)
+    copyNotice.value = 'Message copied to clipboard.'
+    setTimeout(() => {
+      copyNotice.value = ''
+    }, 2500)
+  } catch {
+    copyNotice.value = 'Could not copy automatically — select the preview text to copy.'
+  }
+}
 
 function startAnother(): void {
   step.value = 1
@@ -315,6 +440,8 @@ function startAnother(): void {
   message.value = 'Dear {{invitee_name}}, how are you doing?'
   scheduleMode.value = 'now'
   scheduledAt.value = ''
+  copyNotice.value = ''
+  clearLocalDraft()
 }
 </script>
 
@@ -359,23 +486,42 @@ function startAnother(): void {
       <ol class="mb-4 flex flex-wrap gap-2 text-sm" aria-label="Communication steps">
         <li
           v-for="item in [
-            { n: 1, label: '1. Configure' },
-            { n: 2, label: '2. Choose template' },
-            { n: 3, label: '3. Review' },
+            { n: 1 as const, label: '1. Configure' },
+            { n: 2 as const, label: '2. Choose template' },
+            { n: 3 as const, label: '3. Review' },
           ]"
           :key="item.n"
-          class="rounded-full border px-3 py-1.5"
-          :class="
-            step === item.n
-              ? 'border-primary-600 bg-primary-50 font-semibold text-primary-800 dark:bg-primary-950/40 dark:text-primary-200'
-              : step > item.n
-                ? 'border-green-300 bg-green-50 text-green-800 dark:border-green-900 dark:bg-green-950/30 dark:text-green-200'
-                : 'border-gray-200 text-gray-500 dark:border-gray-800'
-          "
         >
-          {{ item.label }}
+          <button
+            type="button"
+            class="rounded-full border px-3 py-1.5"
+            :class="
+              step === item.n
+                ? 'border-primary-600 bg-primary-50 font-semibold text-primary-800 dark:bg-primary-950/40 dark:text-primary-200'
+                : step > item.n
+                  ? 'border-green-300 bg-green-50 text-green-800 dark:border-green-900 dark:bg-green-950/30 dark:text-green-200'
+                  : 'border-gray-200 text-gray-500 dark:border-gray-800'
+            "
+            :aria-current="step === item.n ? 'step' : undefined"
+            @click="goToStep(item.n)"
+          >
+            {{ item.label }}
+          </button>
         </li>
       </ol>
+      <p class="mb-3 text-xs text-gray-500" role="status">
+        <template v-if="draftRestored && draftSavedAt">
+          Draft restored from this browser —
+          {{ new Date(draftSavedAt).toLocaleString() }}. Nothing has been sent.
+        </template>
+        <template v-else-if="draftSavedAt">
+          Draft auto-saved in this browser at
+          {{ new Date(draftSavedAt).toLocaleTimeString() }}. Nothing has been sent.
+        </template>
+        <template v-else>
+          Your draft is auto-saved in this browser. Nothing is sent from this page.
+        </template>
+      </p>
 
       <UAlert
         v-if="stepError"
@@ -781,6 +927,9 @@ function startAnother(): void {
           <p v-if="preview?.data.gates_note" class="text-xs text-gray-500">
             {{ preview.data.gates_note }}
           </p>
+          <p v-if="copyNotice" class="text-xs text-green-700" role="status">
+            {{ copyNotice }}
+          </p>
         </div>
 
         <template #footer>
@@ -812,6 +961,27 @@ function startAnother(): void {
                 @click="nextFromStep2"
               />
               <template v-else>
+                <UButton
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-copy"
+                  label="Copy message"
+                  @click="copyDraftPreview"
+                />
+                <UButton
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-calendar-days"
+                  label="Open event messages"
+                  to="/events"
+                />
+                <UButton
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-workflow"
+                  label="Open workflows"
+                  to="/workflows"
+                />
                 <UButton
                   color="neutral"
                   variant="outline"

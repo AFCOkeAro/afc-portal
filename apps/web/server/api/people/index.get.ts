@@ -10,11 +10,13 @@ import {
   ageFromDob,
   branchNames,
   can,
+  departmentLeaderPersonIds,
   getPortalScope,
   isHidden,
   listItems,
   mergeFilters,
   multiQueryValues,
+  personIdFilter,
   requireCan,
   scopeFilter,
   stripHidden,
@@ -113,6 +115,7 @@ const PERSON_FIELDS = [
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   requireCan(scope, 'people', 'read')
+  const deptPersonFilter = personIdFilter(await departmentLeaderPersonIds(event, scope))
 
   const query = getQuery(event)
   const page = Math.max(1, Number(query.page) || 1)
@@ -267,7 +270,7 @@ export default defineEventHandler(async (event) => {
       scope,
       'people',
       {
-        filter: scopeFilter(scope),
+        filter: mergeFilters(scopeFilter(scope), deptPersonFilter),
         fields: ['id', 'tags'],
         limit: -1,
       },
@@ -472,6 +475,7 @@ export default defineEventHandler(async (event) => {
               ],
             }
         : undefined,
+      deptPersonFilter,
       scopeFilter(scope),
     ),
     fields: visibleFields(scope, 'people', PERSON_FIELDS),

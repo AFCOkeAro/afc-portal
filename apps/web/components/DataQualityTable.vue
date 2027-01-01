@@ -26,6 +26,8 @@ const search = ref('')
 const filter = ref(props.filterOptions?.[0]?.value ?? 'all')
 const sortKey = ref<string>('')
 const sortDir = ref<'asc' | 'desc'>('asc')
+const page = ref(1)
+const pageSize = 50
 
 const filtered = computed<Row[]>(() => {
   const term = search.value.trim().toLowerCase()
@@ -67,7 +69,19 @@ function sortBy(key: string): void {
     sortKey.value = key
     sortDir.value = 'asc'
   }
+  page.value = 1
 }
+watch([search, filter], () => {
+  page.value = 1
+})
+const pageCount = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize)))
+const paged = computed(() => {
+  const start = (page.value - 1) * pageSize
+  return filtered.value.slice(start, start + pageSize)
+})
+watch(pageCount, (count: number) => {
+  if (page.value > count) page.value = count
+})
 
 function exportCsv(): void {
   const columns = orderedVisibleColumns.value as Array<{
@@ -83,7 +97,7 @@ function exportCsv(): void {
 </script>
 
 <template>
-  <UCard class="mt-4">
+  <UCard :id="tableKey" class="mt-4 scroll-mt-28">
     <template #header>
       <div class="flex flex-wrap items-start justify-between gap-2">
         <div>
@@ -119,7 +133,7 @@ function exportCsv(): void {
           :aria-label="`Filter by ${filterLabel}`"
         />
       </UFormField>
-      <div class="flex items-end text-xs text-gray-500">
+      <div class="flex items-end text-xs text-gray-500" role="status">
         {{ filtered.length }} of {{ rows.length }} row(s)
       </div>
     </div>
@@ -142,7 +156,7 @@ function exportCsv(): void {
           </tr>
         </thead>
         <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-          <tr v-for="(row, index) in filtered" :key="index">
+          <tr v-for="(row, index) in paged" :key="index">
             <td
               v-for="column in orderedVisibleColumns"
               :key="column.key"
@@ -160,6 +174,36 @@ function exportCsv(): void {
           </tr>
         </tbody>
       </table>
+    </div>
+    <div
+      v-if="pageCount > 1"
+      class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500"
+    >
+      <span>
+        Showing {{ (page - 1) * pageSize + 1 }}–{{
+          Math.min(page * pageSize, filtered.length)
+        }}
+        of {{ filtered.length }}
+      </span>
+      <div class="flex items-center gap-2">
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="outline"
+          label="Previous"
+          :disabled="page <= 1"
+          @click="page -= 1"
+        />
+        <span>Page {{ page }} of {{ pageCount }}</span>
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="outline"
+          label="Next"
+          :disabled="page >= pageCount"
+          @click="page += 1"
+        />
+      </div>
     </div>
   </UCard>
 </template>
