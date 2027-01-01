@@ -148,10 +148,88 @@ const canSundaySchool = computed(() =>
  * celebrations but never follow-ups -- sees no birthday content at all.
  */
 const canCelebrations = computed(() => canVisitors.value)
+const canTasks = computed(() => permissions.can(COLLECTIONS.tasks, 'read'))
+
+interface MyWorkTask {
+  id: string
+  title: string
+  status?: string | null
+  priority?: string | null
+  due_date?: string | null
+}
+interface MyWorkFollowUp {
+  id: string
+  visitor_first_name?: string | null
+  visitor_last_name?: string | null
+  next_follow_up_date?: string | null
+  phone?: string | null
+  status?: string | null
+}
+const {
+  data: myWork,
+  pending: myWorkPending,
+  refresh: refreshMyWork,
+} = await useAsyncData(
+  'dashboard-my-work',
+  async () => {
+    const scopeParams = {
+      ...(pageScope.value.area ? { area: pageScope.value.area } : {}),
+      ...(pageScope.value.zone ? { zone: pageScope.value.zone } : {}),
+      ...(pageScope.value.branch ? { branch: pageScope.value.branch } : {}),
+    }
+    let taskError = ''
+    let followUpError = ''
+    const [taskRows, followUpRows] = await Promise.all([
+      canTasks.value
+        ? api
+            .get<{ data: MyWorkTask[] }>('/api/tasks', {
+              query: {
+                mine: '1',
+                status: 'todo,in_progress,blocked',
+                limit: 5,
+                sort: 'due_date',
+                ...scopeParams,
+              },
+            })
+            .then((res) => res.data ?? [])
+            .catch(() => {
+              taskError = 'Could not load your assigned tasks.'
+              return [] as MyWorkTask[]
+            })
+        : Promise.resolve([] as MyWorkTask[]),
+      canVisitors.value
+        ? api
+            .get<{ data: MyWorkFollowUp[] }>('/api/visitors', {
+              query: { status: 'follow_up', limit: 5, ...scopeParams },
+            })
+            .then((res) => res.data ?? [])
+            .catch(() => {
+              followUpError = 'Could not load visitor follow-ups.'
+              return [] as MyWorkFollowUp[]
+            })
+        : Promise.resolve([] as MyWorkFollowUp[]),
+    ])
+    return { tasks: taskRows, followUps: followUpRows, taskError, followUpError }
+  },
+  {
+    watch: [
+      () => pageScope.value.area,
+      () => pageScope.value.zone,
+      () => pageScope.value.branch,
+    ],
+  },
+)
+function followUpName(row: MyWorkFollowUp): string {
+  return (
+    [row.visitor_first_name, row.visitor_last_name].filter(Boolean).join(' ') ||
+    'Unnamed visitor'
+  )
+}
 
 /* ---- Dashboard customization (board request Dec 2026): reorder, hide,
  * personal link cards. Persisted per browser via useDashboardLayout. ---- */
 const BLOCK_KEYS = [
+  'my-work',
   'overview',
   'attendance-events',
   'followups-welfare',
@@ -160,6 +238,7 @@ const BLOCK_KEYS = [
   'sunday-school',
 ]
 const BLOCK_LABELS: Record<string, string> = {
+  'my-work': 'My work',
   overview: 'Overview cards',
   'attendance-events': 'Attendance & events',
   'followups-welfare': 'Follow-ups & welfare',
@@ -175,6 +254,7 @@ const blockStyle = (key: string, fallback: number) => ({
 })
 
 const sections = computed(() => [
+  ...(canTasks.value || canVisitors.value ? [{ id: 'my-work', label: 'My work' }] : []),
   { id: 'overview', label: 'Overview' },
   ...(canAttendance.value ? [{ id: 'attendance', label: 'Attendance' }] : []),
   ...(canEvents.value ? [{ id: 'events', label: 'Events' }] : []),
@@ -418,6 +498,132 @@ function formatDate(value: string | null | undefined): string {
     </div>
 
     <template v-else-if="data">
+      <section
+        v-if="canTasks || canVisitors"
+        id="my-work"
+        class="mb-8 scroll-mt-28"
+        v-show="!layout.isHidden('my-work')"
+        :style="blockStyle('my-work', 5)"
+      >
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 class="text-base font-semibold" tabindex="-1">My work</h2>
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              Assigned tasks and visitor follow-ups waiting on you.
+            </p>
+          </div>
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            icon="i-lucide-refresh-cw"
+            label="Refresh"
+            :loading="myWorkPending"
+            @click="refreshMyWork()"
+          />
+        </div>
+        <div
+          v-if="myWorkPending && !myWork"
+          class="mt-3 flex items-center gap-2 text-sm text-gray-500"
+          role="status"
+        >
+          <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />
+          Loading your work…
+        </div>
+        <div v-else class="mt-3 grid gap-4 lg:grid-cols-2">
+          <UCard v-if="canTasks">
+            <template #header>
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="text-sm font-semibold">My tasks</h3>
+                <UButton
+                  to="/tasks?mine=1"
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  label="View all"
+                />
+              </div>
+            </template>
+            <UAlert
+              v-if="myWork?.taskError"
+              color="warning"
+              variant="subtle"
+              :description="myWork.taskError"
+            />
+            <p
+              v-else-if="(myWork?.tasks ?? []).length === 0"
+              class="text-sm text-gray-500"
+            >
+              No open tasks assigned to you.
+            </p>
+            <ul v-else class="divide-y divide-gray-100 text-sm dark:divide-gray-800">
+              <li
+                v-for="task in myWork?.tasks ?? []"
+                :key="task.id"
+                class="flex items-center justify-between gap-2 py-2"
+              >
+                <UButton
+                  :to="`/tasks/${task.id}`"
+                  color="neutral"
+                  variant="link"
+                  size="xs"
+                  class="min-w-0 truncate px-0 text-left font-medium"
+                  :label="task.title"
+                />
+                <span class="shrink-0 text-xs text-gray-500">
+                  {{ task.due_date ?? task.status ?? '' }}
+                </span>
+              </li>
+            </ul>
+          </UCard>
+          <UCard v-if="canVisitors">
+            <template #header>
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="text-sm font-semibold">Visitor follow-ups</h3>
+                <UButton
+                  to="/visitors?status=follow_up"
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  label="View all"
+                />
+              </div>
+            </template>
+            <UAlert
+              v-if="myWork?.followUpError"
+              color="warning"
+              variant="subtle"
+              :description="myWork.followUpError"
+            />
+            <p
+              v-else-if="(myWork?.followUps ?? []).length === 0"
+              class="text-sm text-gray-500"
+            >
+              No visitor follow-ups waiting.
+            </p>
+            <ul v-else class="divide-y divide-gray-100 text-sm dark:divide-gray-800">
+              <li
+                v-for="row in myWork?.followUps ?? []"
+                :key="row.id"
+                class="flex items-center justify-between gap-2 py-2"
+              >
+                <UButton
+                  :to="`/visitors/${row.id}`"
+                  color="neutral"
+                  variant="link"
+                  size="xs"
+                  class="min-w-0 truncate px-0 text-left font-medium"
+                  :label="followUpName(row)"
+                />
+                <span class="shrink-0 text-xs text-gray-500">
+                  {{ row.next_follow_up_date ?? row.status ?? '' }}
+                </span>
+              </li>
+            </ul>
+          </UCard>
+        </div>
+      </section>
+
       <section
         id="overview"
         class="scroll-mt-28"

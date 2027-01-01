@@ -249,6 +249,23 @@ function rowMeta(row: Record<string, unknown>): string {
       />
     </div>
 
+    <div
+      v-if="availableTabs.length > 0"
+      class="mb-3 flex flex-wrap gap-2"
+      aria-label="Open registers directly"
+    >
+      <UButton
+        v-for="entry in availableTabs"
+        :key="`direct-${entry.id}`"
+        :to="entry.to"
+        size="sm"
+        color="neutral"
+        variant="outline"
+        :icon="entry.icon"
+        :label="`Open ${entry.label}`"
+      />
+    </div>
+
     <nav
       v-if="availableTabs.length > 0"
       aria-label="Office management sections"

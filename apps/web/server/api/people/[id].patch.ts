@@ -9,6 +9,7 @@ import {
 import {
   ageFromDob,
   can,
+  departmentLeaderPersonIds,
   findScopedItem,
   getPortalScope,
   isHidden,
@@ -34,6 +35,14 @@ export default defineEventHandler(async (event) => {
   const id = getRouterParam(event, 'id')
   if (!id)
     throw createError({ statusCode: 400, statusMessage: 'A person id is required' })
+  const deptPersonIds = await departmentLeaderPersonIds(event, scope)
+  if (deptPersonIds !== null && !deptPersonIds.includes(id)) {
+    throw createError({
+      statusCode: 404,
+      statusMessage: 'Person not found in your assigned departments',
+      data: { code: 'not_found' },
+    })
+  }
   const existing = await findScopedItem<Record<string, unknown>>(
     event,
     scope,

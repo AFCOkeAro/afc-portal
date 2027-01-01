@@ -42,6 +42,7 @@ const emit = defineEmits<{
 const api = useApi()
 const saving = ref(false)
 const formError = ref('')
+const savedNotice = ref('')
 const fieldErrors = ref<Record<string, string>>({})
 const {
   personOptions: guardianOptions,
@@ -240,12 +241,42 @@ const isMinor = computed(() => {
   )
   return born > cutoff
 })
+const hasSpiritualHistory = computed(() =>
+  Boolean(
+    form.salvation_when ||
+    form.sanctification_when ||
+    form.holy_ghost_baptism_when ||
+    form.water_baptism_when ||
+    form.christian_experience,
+  ),
+)
+const hasEmploymentEducation = computed(() =>
+  Boolean(
+    form.occupation ||
+    form.education_level ||
+    form.years_experience ||
+    form.course_of_study ||
+    form.institution,
+  ),
+)
+const hasAddressDetails = computed(() =>
+  Boolean(
+    form.address_house_number ||
+    form.address_street ||
+    form.address_bus_stop ||
+    form.address_landmark ||
+    form.address_lga ||
+    form.address_city ||
+    form.address_state,
+  ),
+)
 
 watch(
   () => props.open,
   (open: boolean) => {
     if (!open) return
     formError.value = ''
+    savedNotice.value = ''
     fieldErrors.value = {}
     Object.assign(form, empty())
     const person = props.person
@@ -340,7 +371,17 @@ function close(): void {
   emit('update:open', false)
 }
 
-async function submit(): Promise<void> {
+function clearForNextPerson(): void {
+  const context = {
+    branch: form.branch,
+    membership_status: form.membership_status,
+    consent_data: form.consent_data,
+    consent_media: form.consent_media,
+  }
+  Object.assign(form, { ...empty(), ...context })
+}
+
+async function submit(keepOpen = false): Promise<void> {
   formError.value = ''
   fieldErrors.value = {}
   if (!props.showDob) form.date_of_birth = ''
@@ -362,6 +403,14 @@ async function submit(): Promise<void> {
       await api.patch(`/api/people/${props.person.id}`, parsed.data)
     } else {
       await api.post('/api/people', parsed.data)
+      if (keepOpen) {
+        emit('saved')
+        fieldErrors.value = {}
+        savedNotice.value =
+          'Person saved. Add another with the same branch, membership and consent settings.'
+        clearForNextPerson()
+        return
+      }
     }
     emit('saved')
     close()
@@ -390,6 +439,12 @@ async function submit(): Promise<void> {
           color="error"
           variant="subtle"
           :description="formError"
+        />
+        <UAlert
+          v-if="savedNotice"
+          color="success"
+          variant="subtle"
+          :title="savedNotice"
         />
 
         <div class="grid gap-4 sm:grid-cols-2">
@@ -509,173 +564,202 @@ async function submit(): Promise<void> {
           </UFormField>
         </div>
 
-        <div class="grid gap-4 sm:grid-cols-2">
-          <UFormField label="Profession / Industry" :error="fieldErrors.occupation">
-            <UInput v-model="form.occupation" class="w-full" />
-          </UFormField>
-          <UFormField label="Years of experience" :error="fieldErrors.years_experience">
-            <UInput
-              v-model="form.years_experience"
-              type="number"
-              min="0"
-              max="80"
-              class="w-full"
-            />
-          </UFormField>
-        </div>
-
-        <UFormField label="Education level" :error="fieldErrors.education_level">
-          <USelect
-            v-model="form.education_level"
-            :items="educationOptions"
-            placeholder="Select education level"
-            class="w-full"
-          />
-        </UFormField>
-
-        <div v-if="form.education_level === 'primary'" class="grid gap-4 sm:grid-cols-2">
-          <UFormField label="Primary class" :error="fieldErrors.primary_level">
-            <USelect
-              v-model="form.primary_level"
-              :items="primaryLevelOptions"
-              placeholder="Select class"
-              class="w-full"
-            />
-          </UFormField>
-        </div>
-
-        <div
-          v-if="form.education_level === 'secondary'"
-          class="grid gap-4 sm:grid-cols-2"
+        <details
+          class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+          :open="hasEmploymentEducation"
         >
-          <UFormField label="Secondary class" :error="fieldErrors.secondary_level">
-            <USelect
-              v-model="form.secondary_level"
-              :items="secondaryLevelOptions"
-              placeholder="Select class"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField
-            label="Secondary department"
-            :error="fieldErrors.secondary_department"
-          >
-            <USelect
-              v-model="form.secondary_department"
-              :items="secondaryDepartmentOptions"
-              class="w-full"
-            />
-          </UFormField>
-        </div>
+          <summary class="cursor-pointer text-sm font-semibold">
+            Employment &amp; education (optional)
+          </summary>
+          <div class="mt-3 space-y-4">
+            <div class="grid gap-4 sm:grid-cols-2">
+              <UFormField label="Profession / Industry" :error="fieldErrors.occupation">
+                <UInput v-model="form.occupation" class="w-full" />
+              </UFormField>
+              <UFormField
+                label="Years of experience"
+                :error="fieldErrors.years_experience"
+              >
+                <UInput
+                  v-model="form.years_experience"
+                  type="number"
+                  min="0"
+                  max="80"
+                  class="w-full"
+                />
+              </UFormField>
+            </div>
 
-        <div
-          v-if="form.education_level === 'post_secondary'"
-          class="grid gap-4 sm:grid-cols-2"
+            <UFormField label="Education level" :error="fieldErrors.education_level">
+              <USelect
+                v-model="form.education_level"
+                :items="educationOptions"
+                placeholder="Select education level"
+                class="w-full"
+              />
+            </UFormField>
+
+            <div
+              v-if="form.education_level === 'primary'"
+              class="grid gap-4 sm:grid-cols-2"
+            >
+              <UFormField label="Primary class" :error="fieldErrors.primary_level">
+                <USelect
+                  v-model="form.primary_level"
+                  :items="primaryLevelOptions"
+                  placeholder="Select class"
+                  class="w-full"
+                />
+              </UFormField>
+            </div>
+
+            <div
+              v-if="form.education_level === 'secondary'"
+              class="grid gap-4 sm:grid-cols-2"
+            >
+              <UFormField label="Secondary class" :error="fieldErrors.secondary_level">
+                <USelect
+                  v-model="form.secondary_level"
+                  :items="secondaryLevelOptions"
+                  placeholder="Select class"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField
+                label="Secondary department"
+                :error="fieldErrors.secondary_department"
+              >
+                <USelect
+                  v-model="form.secondary_department"
+                  :items="secondaryDepartmentOptions"
+                  class="w-full"
+                />
+              </UFormField>
+            </div>
+
+            <div
+              v-if="form.education_level === 'post_secondary'"
+              class="grid gap-4 sm:grid-cols-2"
+            >
+              <UFormField
+                label="Post-secondary status"
+                :error="fieldErrors.post_secondary_status"
+              >
+                <USelect
+                  v-model="form.post_secondary_status"
+                  :items="postSecondaryOptions"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField
+                label="ND / HND class"
+                :error="fieldErrors.post_secondary_level"
+              >
+                <USelect
+                  v-model="form.post_secondary_level"
+                  :items="postSecondaryLevelOptions"
+                  placeholder="Select ND/HND class"
+                  class="w-full"
+                />
+              </UFormField>
+            </div>
+
+            <div
+              v-if="form.education_level === 'undergraduate'"
+              class="grid gap-4 sm:grid-cols-2"
+            >
+              <UFormField label="Level" :error="fieldErrors.undergraduate_level">
+                <USelect
+                  v-model="form.undergraduate_level"
+                  :items="undergraduateOptions"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField label="Admission year" :error="fieldErrors.admission_year">
+                <UInput
+                  v-model="form.admission_year"
+                  type="number"
+                  min="1950"
+                  max="2100"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField label="Course of study" :error="fieldErrors.course_of_study">
+                <UInput v-model="form.course_of_study" class="w-full" />
+              </UFormField>
+              <UFormField label="Institution" :error="fieldErrors.institution">
+                <USelect
+                  v-model="form.institution"
+                  :items="institutionOptions"
+                  placeholder="Select institution"
+                  class="w-full"
+                />
+              </UFormField>
+            </div>
+
+            <div
+              v-if="form.education_level === 'post_tertiary'"
+              class="grid gap-4 sm:grid-cols-2"
+            >
+              <UFormField label="Graduation year" :error="fieldErrors.graduation_year">
+                <UInput
+                  v-model="form.graduation_year"
+                  type="number"
+                  min="1950"
+                  max="2100"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField
+                label="Post-tertiary status"
+                :error="fieldErrors.post_tertiary_status"
+              >
+                <USelect
+                  v-model="form.post_tertiary_status"
+                  :items="postTertiaryOptions"
+                  class="w-full"
+                />
+              </UFormField>
+            </div>
+          </div>
+        </details>
+
+        <details
+          class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+          :open="hasAddressDetails"
         >
-          <UFormField
-            label="Post-secondary status"
-            :error="fieldErrors.post_secondary_status"
-          >
-            <USelect
-              v-model="form.post_secondary_status"
-              :items="postSecondaryOptions"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="ND / HND class" :error="fieldErrors.post_secondary_level">
-            <USelect
-              v-model="form.post_secondary_level"
-              :items="postSecondaryLevelOptions"
-              placeholder="Select ND/HND class"
-              class="w-full"
-            />
-          </UFormField>
-        </div>
-
-        <div
-          v-if="form.education_level === 'undergraduate'"
-          class="grid gap-4 sm:grid-cols-2"
-        >
-          <UFormField label="Level" :error="fieldErrors.undergraduate_level">
-            <USelect
-              v-model="form.undergraduate_level"
-              :items="undergraduateOptions"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="Admission year" :error="fieldErrors.admission_year">
-            <UInput
-              v-model="form.admission_year"
-              type="number"
-              min="1950"
-              max="2100"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="Course of study" :error="fieldErrors.course_of_study">
-            <UInput v-model="form.course_of_study" class="w-full" />
-          </UFormField>
-          <UFormField label="Institution" :error="fieldErrors.institution">
-            <USelect
-              v-model="form.institution"
-              :items="institutionOptions"
-              placeholder="Select institution"
-              class="w-full"
-            />
-          </UFormField>
-        </div>
-
-        <div
-          v-if="form.education_level === 'post_tertiary'"
-          class="grid gap-4 sm:grid-cols-2"
-        >
-          <UFormField label="Graduation year" :error="fieldErrors.graduation_year">
-            <UInput
-              v-model="form.graduation_year"
-              type="number"
-              min="1950"
-              max="2100"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField
-            label="Post-tertiary status"
-            :error="fieldErrors.post_tertiary_status"
-          >
-            <USelect
-              v-model="form.post_tertiary_status"
-              :items="postTertiaryOptions"
-              class="w-full"
-            />
-          </UFormField>
-        </div>
-
-        <div class="grid gap-4 sm:grid-cols-2">
-          <UFormField label="House number" :error="fieldErrors.address_house_number">
-            <UInput v-model="form.address_house_number" class="w-full" />
-          </UFormField>
-          <UFormField label="Street" :error="fieldErrors.address_street">
-            <UInput v-model="form.address_street" class="w-full" />
-          </UFormField>
-          <UFormField label="Nearest bus stop" :error="fieldErrors.address_bus_stop">
-            <UInput v-model="form.address_bus_stop" class="w-full" />
-          </UFormField>
-          <UFormField label="Landmark" :error="fieldErrors.address_landmark">
-            <UInput v-model="form.address_landmark" class="w-full" />
-          </UFormField>
-          <UFormField label="LGA" :error="fieldErrors.address_lga">
-            <UInput v-model="form.address_lga" class="w-full" />
-          </UFormField>
-          <UFormField label="City" :error="fieldErrors.address_city">
-            <UInput v-model="form.address_city" class="w-full" />
-          </UFormField>
-          <UFormField label="State" :error="fieldErrors.address_state">
-            <UInput v-model="form.address_state" class="w-full" />
-          </UFormField>
-          <UFormField label="Country" :error="fieldErrors.address_country">
-            <UInput v-model="form.address_country" class="w-full" />
-          </UFormField>
-        </div>
+          <summary class="cursor-pointer text-sm font-semibold">
+            Address details (optional)
+          </summary>
+          <div class="mt-3">
+            <div class="grid gap-4 sm:grid-cols-2">
+              <UFormField label="House number" :error="fieldErrors.address_house_number">
+                <UInput v-model="form.address_house_number" class="w-full" />
+              </UFormField>
+              <UFormField label="Street" :error="fieldErrors.address_street">
+                <UInput v-model="form.address_street" class="w-full" />
+              </UFormField>
+              <UFormField label="Nearest bus stop" :error="fieldErrors.address_bus_stop">
+                <UInput v-model="form.address_bus_stop" class="w-full" />
+              </UFormField>
+              <UFormField label="Landmark" :error="fieldErrors.address_landmark">
+                <UInput v-model="form.address_landmark" class="w-full" />
+              </UFormField>
+              <UFormField label="LGA" :error="fieldErrors.address_lga">
+                <UInput v-model="form.address_lga" class="w-full" />
+              </UFormField>
+              <UFormField label="City" :error="fieldErrors.address_city">
+                <UInput v-model="form.address_city" class="w-full" />
+              </UFormField>
+              <UFormField label="State" :error="fieldErrors.address_state">
+                <UInput v-model="form.address_state" class="w-full" />
+              </UFormField>
+              <UFormField label="Country" :error="fieldErrors.address_country">
+                <UInput v-model="form.address_country" class="w-full" />
+              </UFormField>
+            </div>
+          </div>
+        </details>
 
         <UFormField
           v-if="showDob"
@@ -707,11 +791,14 @@ async function submit(): Promise<void> {
           <UTextarea v-model="form.address" :rows="2" class="w-full" />
         </UFormField>
 
-        <UCard>
-          <template #header>
-            <h3 class="text-sm font-semibold">Spiritual history</h3>
-          </template>
-          <p class="mb-3 text-xs text-gray-500">
+        <details
+          class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+          :open="hasSpiritualHistory"
+        >
+          <summary class="cursor-pointer text-sm font-semibold">
+            Spiritual history (optional)
+          </summary>
+          <p class="mb-3 mt-3 text-xs text-gray-500">
             Enter either a date (YYYY-MM-DD) or a year (e.g. 2018) for each experience.
           </p>
           <div class="grid gap-4 sm:grid-cols-2">
@@ -747,7 +834,7 @@ async function submit(): Promise<void> {
               <UTextarea v-model="form.christian_experience" :rows="2" class="w-full" />
             </UFormField>
           </div>
-        </UCard>
+        </details>
 
         <UCard v-if="isChorister">
           <template #header>
@@ -806,9 +893,19 @@ async function submit(): Promise<void> {
       <div class="flex w-full justify-end gap-2">
         <UButton color="neutral" variant="ghost" label="Cancel" @click="close" />
         <UButton
+          v-if="!person"
+          color="neutral"
+          variant="outline"
+          label="Save & add another"
+          :loading="saving"
+          :disabled="saving"
+          @click="submit(true)"
+        />
+        <UButton
           :label="person ? 'Save changes' : 'Add person'"
           :loading="saving"
-          @click="submit"
+          :disabled="saving"
+          @click="submit(false)"
         />
       </div>
     </template>

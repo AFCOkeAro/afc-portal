@@ -169,13 +169,19 @@ async function save(): Promise<void> {
           v-model="search"
           icon="i-lucide-search"
           placeholder="Search person, cohort, skills…"
+          aria-label="Search digital skills enrolments"
           class="sm:col-span-2"
         />
         <USelect
           v-model="statusFilter"
           :items="[{ label: 'Any status', value: 'all' }, ...statusOptions]"
+          aria-label="Filter by status"
         />
-        <USelect v-model="cohortFilter" :items="cohortOptions" />
+        <USelect
+          v-model="cohortFilter"
+          :items="cohortOptions"
+          aria-label="Filter by cohort"
+        />
       </div>
       <div v-if="pending" class="flex justify-center py-10">
         <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />

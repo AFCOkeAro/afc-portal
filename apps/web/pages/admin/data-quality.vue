@@ -145,6 +145,13 @@ const contactKindOptions = [
           variant="outline"
         />
         <UButton
+          to="/churches#coordinate-completion"
+          icon="i-lucide-map-pin"
+          label="Open coordinate tool"
+          color="neutral"
+          variant="outline"
+        />
+        <UButton
           icon="i-lucide-refresh-cw"
           label="Refresh"
           color="neutral"
@@ -216,6 +223,20 @@ const contactKindOptions = [
             </template>
           </p>
         </UCard>
+      </div>
+
+      <div class="mt-3 flex flex-wrap gap-2 text-xs">
+        <a href="#data-quality-coordinates" class="underline"
+          >Jump to missing coordinates</a
+        >
+        <span aria-hidden="true">·</span>
+        <a href="#data-quality-contacts" class="underline">Jump to missing contacts</a>
+        <span aria-hidden="true">·</span>
+        <a href="#data-quality-duplicates" class="underline">Jump to duplicate groups</a>
+        <span aria-hidden="true">·</span>
+        <a href="#data-quality-incomplete" class="underline"
+          >Jump to incomplete profiles</a
+        >
       </div>
 
       <DataQualityTable

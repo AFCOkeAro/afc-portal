@@ -315,19 +315,36 @@ const priorityColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'>
             placeholder="Search cases"
             aria-label="Search welfare cases"
           />
-          <USelect v-model="status" :items="statusOptions" class="w-full" />
-          <USelect v-model="category" :items="categoryOptions" class="w-full" />
-          <USelect v-model="priority" :items="priorityOptions" class="w-full" />
+          <USelect
+            v-model="status"
+            :items="statusOptions"
+            class="w-full"
+            aria-label="Filter by status"
+          />
+          <USelect
+            v-model="category"
+            :items="categoryOptions"
+            class="w-full"
+            aria-label="Filter by category"
+          />
+          <USelect
+            v-model="priority"
+            :items="priorityOptions"
+            class="w-full"
+            aria-label="Filter by priority"
+          />
           <EntitySelect
             v-model="branch"
             :items="branchOptions"
             placeholder="Select branch…"
+            aria-label="Filter by branch"
             class="w-full"
           />
           <USelect
             v-model="confidentiality"
             :items="confidentialityOptions"
             class="w-full"
+            aria-label="Filter by confidentiality"
           />
         </div>
 

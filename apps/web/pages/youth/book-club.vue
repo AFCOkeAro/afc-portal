@@ -157,11 +157,13 @@ async function save(): Promise<void> {
           v-model="search"
           icon="i-lucide-search"
           placeholder="Search quarter, book, author, notes…"
+          aria-label="Search book club"
           class="sm:col-span-2"
         />
         <USelect
           v-model="statusFilter"
           :items="[{ label: 'Any status', value: 'all' }, ...statusOptions]"
+          aria-label="Filter by status"
         />
       </div>
       <div v-if="pending" class="flex justify-center py-10">
