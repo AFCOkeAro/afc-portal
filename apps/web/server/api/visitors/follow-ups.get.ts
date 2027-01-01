@@ -1,8 +1,11 @@
 import {
+  departmentLeaderVisitorScopeFilter,
   findScopedItem,
   getPortalScope,
   listItems,
+  mergeFilters,
   requireCan,
+  scopeFilter,
   stripHidden,
   throwStoreUnavailable,
   visibleFields,
@@ -42,7 +45,11 @@ export default defineEventHandler(async (event) => {
   let result: { data: Record<string, unknown>[] }
   try {
     // The visitor read scopes the timeline: no visitor in scope, no timeline.
-    await findScopedItem(event, scope, 'visitors', visitorId, { fields: ['id'] })
+    const deptScope = await departmentLeaderVisitorScopeFilter(event, scope)
+    await findScopedItem(event, scope, 'visitors', visitorId, {
+      fields: ['id'],
+      scope: mergeFilters(scopeFilter(scope), deptScope),
+    })
 
     result = await listItems<Record<string, unknown>>(
       event,

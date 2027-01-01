@@ -1,7 +1,9 @@
 import { z } from 'zod'
 import {
+  departmentLeaderTaskScopeFilter,
   findScopedItem,
   getPortalScope,
+  mergeFilters,
   requireCan,
   scopeFilter,
   throwValidation,
@@ -15,6 +17,23 @@ const raciSchema = z.object({
   raci_consulted: z.string().uuid().nullish(),
   raci_informed: z.string().uuid().nullish(),
 })
+
+function raciPatch(
+  form: z.infer<typeof raciSchema>,
+  now: string,
+): Record<string, unknown> {
+  const patch: Record<string, unknown> = { updated_at: now }
+  for (const key of [
+    'raci_responsible',
+    'raci_accountable',
+    'raci_consulted',
+    'raci_informed',
+  ] as const) {
+    const value = form[key]
+    if (value !== undefined) patch[key] = value
+  }
+  return patch
+}
 
 /**
  * PATCH /api/tasks/:id/raci — name the RACI ring (AFC-833). Null clears a
@@ -33,25 +52,18 @@ export default defineEventHandler(async (event) => {
   const form = parsed.data
 
   const id = String(getRouterParam(event, 'id'))
-  await findScopedItem(event, scope, 'tasks', id, { scope: scopeFilter(scope) })
+  const deptScope = await departmentLeaderTaskScopeFilter(event, scope)
+  await findScopedItem(event, scope, 'tasks', id, {
+    scope: mergeFilters(scopeFilter(scope), deptScope),
+  })
 
-  const patch: Record<string, unknown> = { updated_at: new Date().toISOString() }
-  for (const key of [
-    'raci_responsible',
-    'raci_accountable',
-    'raci_consulted',
-    'raci_informed',
-  ] as const) {
-    const value = form[key]
-    if (value !== undefined) patch[key] = value
-  }
-
+  const now = new Date().toISOString()
   const updated = await updateItem<Record<string, unknown>>(
     event,
     scope,
     'tasks',
     id,
-    patch,
+    raciPatch(form, now),
   )
 
   await writeOfficeAudit(event, scope, 'task_events', {

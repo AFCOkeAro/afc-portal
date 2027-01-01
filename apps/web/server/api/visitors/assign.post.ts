@@ -1,8 +1,11 @@
 import { z } from 'zod'
 import {
+  departmentLeaderVisitorScopeFilter,
   findScopedItem,
   getPortalScope,
+  mergeFilters,
   requireCan,
+  scopeFilter,
   throwStoreUnavailable,
   throwValidation,
   updateItem,
@@ -26,12 +29,13 @@ export default defineEventHandler(async (event) => {
   // unreadable store to the named error, never a bare 500. Deliberate 4xx
   // (scope 404s, officer/validation 400s) pass through untouched.
   try {
+    const deptScope = await departmentLeaderVisitorScopeFilter(event, scope)
     const visitor = await findScopedItem<Record<string, unknown>>(
       event,
       scope,
       'visitors',
       parsed.data.id,
-      { fields: JOURNEY_FIELDS },
+      { fields: JOURNEY_FIELDS, scope: mergeFilters(scopeFilter(scope), deptScope) },
     )
     const branchId = (visitor.branch as string | null) ?? null
 

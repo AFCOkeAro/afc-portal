@@ -519,6 +519,60 @@ export function personIdFilter(ids: string[] | null): Filter | undefined {
     : { id: { _eq: '00000000-0000-0000-0000-000000000000' } }
 }
 
+/** Staff department-leader task scope: assigned to self or a department member. */
+export async function departmentLeaderTaskScopeFilter(
+  event: H3Event,
+  scope: PortalScope,
+): Promise<Filter | undefined> {
+  if (
+    scope.positionalOnly ||
+    scope.isArea ||
+    !scope.roles.includes('department_leader')
+  ) {
+    return undefined
+  }
+  const ids = (await departmentLeaderPersonIds(event, scope)) ?? []
+  const or: Filter[] = [
+    { assignee_user: { _eq: scope.session.user.id } },
+    { created_by: { _eq: scope.session.user.id } },
+  ]
+  if (ids.length > 0) or.push({ assignee_person: { _in: ids } })
+  return { _or: or }
+}
+
+/** Staff department-leader visitor scope: linked to self or a department member. */
+export async function departmentLeaderVisitorScopeFilter(
+  event: H3Event,
+  scope: PortalScope,
+): Promise<Filter | undefined> {
+  if (
+    scope.positionalOnly ||
+    scope.isArea ||
+    !scope.roles.includes('department_leader')
+  ) {
+    return undefined
+  }
+  const ids = (await departmentLeaderPersonIds(event, scope)) ?? []
+  const people = [
+    ...new Set(
+      [
+        ...ids,
+        ...(scope.session.user.personId ? [scope.session.user.personId] : []),
+      ].filter(Boolean),
+    ),
+  ]
+  if (people.length === 0) {
+    return { id: { _eq: '00000000-0000-0000-0000-000000000000' } }
+  }
+  return {
+    _or: [
+      { person: { _in: people } },
+      { follow_up_owner: { _in: people } },
+      { invited_by: { _in: people } },
+    ],
+  }
+}
+
 /**
  * Zone-level enforcement for collections that carry a `zone` denorm
  * (branches, bible_study_centres, attendance_sessions — data-model-expansion

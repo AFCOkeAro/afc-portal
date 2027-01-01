@@ -1,6 +1,8 @@
 import {
+  departmentLeaderTaskScopeFilter,
   findScopedItem,
   getPortalScope,
+  mergeFilters,
   requireCan,
   scopeFilter,
   updateItem,
@@ -26,12 +28,16 @@ export default defineEventHandler(async (event) => {
     })
   }
   const id = String(getRouterParam(event, 'id'))
+  const deptScope = await departmentLeaderTaskScopeFilter(event, scope)
   await findScopedItem(event, scope, 'tasks', id, {
-    scope: scope.isArea
-      ? {}
-      : scope.zoneIds.length > 0
-        ? zoneScopeFilter(scope)
-        : scopeFilter(scope),
+    scope: mergeFilters(
+      scope.isArea
+        ? {}
+        : scope.zoneIds.length > 0
+          ? zoneScopeFilter(scope)
+          : scopeFilter(scope),
+      deptScope,
+    ),
   })
   const now = new Date().toISOString()
   const updated = await updateItem<Record<string, unknown>>(event, scope, 'tasks', id, {

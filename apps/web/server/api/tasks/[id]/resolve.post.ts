@@ -1,7 +1,9 @@
 import { z } from 'zod'
 import {
+  departmentLeaderTaskScopeFilter,
   findScopedItem,
   getPortalScope,
+  mergeFilters,
   requireCan,
   scopeFilter,
   throwValidation,
@@ -48,8 +50,9 @@ export default defineEventHandler(async (event) => {
   const input = parsed.data as { decision: 'approve' | 'decline'; reason?: string }
 
   const id = String(getRouterParam(event, 'id'))
+  const deptScope = await departmentLeaderTaskScopeFilter(event, scope)
   const task = await findScopedItem<Record<string, unknown>>(event, scope, 'tasks', id, {
-    scope: scopeFilter(scope),
+    scope: mergeFilters(scopeFilter(scope), deptScope),
   })
   const personId =
     typeof task.related_id === 'string' && task.related_id !== '' ? task.related_id : null

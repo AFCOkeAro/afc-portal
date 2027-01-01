@@ -879,7 +879,11 @@ const MATRIX: Readonly<
     super_admin: [ALL, 'all'],
     area_admin: [ALL, 'all'],
     branch_admin: [ALL, 'own_branch'],
-    department_leader: [CRU, 'own_department'],
+    // The attendance_sheets table is branch/zone based (no department FK);
+    // department leaders keep branch-scoped sheet access. Department role
+    // scoping applies to people, tasks and visitor follow-ups, where the
+    // portal translates department_ids into person/assignee predicates.
+    department_leader: [CRU, 'own_branch'],
     volunteer: [CRU, 'own_branch'],
     none: [NONE, 'none'],
     zone_admin: [ALL, 'own_zone'],

@@ -1,7 +1,9 @@
 import { taskStatusSchema } from '@afc/shared'
 import {
+  departmentLeaderTaskScopeFilter,
   findScopedItem,
   getPortalScope,
+  mergeFilters,
   requireCan,
   throwValidation,
   updateItem,
@@ -27,7 +29,10 @@ export default defineEventHandler(async (event) => {
         ? m.zoneScopeFilter(scope)
         : m.scopeFilter(scope),
   )
-  await findScopedItem(event, scope, 'tasks', id, { scope: zoneScope })
+  const deptScope = await departmentLeaderTaskScopeFilter(event, scope)
+  await findScopedItem(event, scope, 'tasks', id, {
+    scope: mergeFilters(zoneScope, deptScope),
+  })
 
   const now = new Date().toISOString()
   const updated = await updateItem<Record<string, unknown>>(event, scope, 'tasks', id, {

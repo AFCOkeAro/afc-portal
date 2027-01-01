@@ -1,9 +1,12 @@
 import { visitorFormSchema } from '@afc/shared'
 import {
+  departmentLeaderVisitorScopeFilter,
   findScopedItem,
   getPortalScope,
+  mergeFilters,
   requireCan,
   resolveBranch,
+  scopeFilter,
   throwStoreUnavailable,
   throwValidation,
   updateItem,
@@ -22,7 +25,11 @@ export default defineEventHandler(async (event) => {
   // store to the named error, never a bare 500. Deliberate 4xx (scope 404s,
   // officer/validation 400s) pass through untouched.
   try {
-    await findScopedItem(event, scope, 'visitors', id, { fields: ['id'] })
+    const deptScope = await departmentLeaderVisitorScopeFilter(event, scope)
+    await findScopedItem(event, scope, 'visitors', id, {
+      fields: ['id'],
+      scope: mergeFilters(scopeFilter(scope), deptScope),
+    })
 
     const body = (await readBody(event)) as Record<string, unknown>
     const statuses = ['new', 'follow_up', 'converted', 'closed', 'declined']
