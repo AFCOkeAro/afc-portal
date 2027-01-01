@@ -284,6 +284,56 @@ function bibleStudySheet(report: ChurchGrowthReport): XlsxSheet {
   return { name: 'Bible Study centres', header, rows }
 }
 
+function targetSheet(report: ChurchGrowthReport): XlsxSheet {
+  const header = [
+    'Branch',
+    'Zone',
+    'Year',
+    'Attendance target',
+    'Attendance actual',
+    'Attendance variance',
+    'Attendance %',
+    'Newcomers target',
+    'Newcomers actual',
+    'Newcomers variance',
+    'Newcomers %',
+    'Blessings target',
+    'Blessings actual',
+    'Blessings variance',
+    'Blessings %',
+    'Special programme target',
+    'Special programme actual',
+    'Special programme variance',
+    'Special programme %',
+    'Achievement %',
+    'Status',
+  ]
+  const rows = report.targetComparisons.map((row) => [
+    row.branchName,
+    row.zoneName ?? '',
+    String(row.year),
+    n(row.attendance_target),
+    n(row.attendance_actual),
+    n(row.attendance_variance),
+    n(row.attendance_pct),
+    n(row.newcomers_target),
+    n(row.newcomers_actual),
+    n(row.newcomers_variance),
+    n(row.newcomers_pct),
+    n(row.blessings_target),
+    n(row.blessings_actual),
+    n(row.blessings_variance),
+    n(row.blessings_pct),
+    n(row.special_program_attendance_target),
+    n(row.special_program_attendance_actual),
+    n(row.special_program_attendance_variance),
+    n(row.special_program_attendance_pct),
+    n(row.achievement_pct),
+    row.status,
+  ])
+  return { name: 'Growth targets', header, rows }
+}
+
 function insightSheet(report: ChurchGrowthReport): XlsxSheet {
   return {
     name: 'Insights',
@@ -305,6 +355,7 @@ export function buildGrowthWorkbook(report: ChurchGrowthReport): XlsxSheet[] {
     blessingSheet(report),
     newcomerSheet(report),
     bibleStudySheet(report),
+    targetSheet(report),
     insightSheet(report),
   ]
 }
