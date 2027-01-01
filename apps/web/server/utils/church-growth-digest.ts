@@ -129,6 +129,14 @@ function validEmail(value: string | null | undefined): string | null {
   const email = String(value ?? '').trim()
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null
 }
+function unitScopeLabel(
+  name: string | null | undefined,
+  suffix: 'Area' | 'Zone',
+): string {
+  const clean = String(name ?? '').trim() || suffix
+  return clean.toLowerCase().endsWith(suffix.toLowerCase()) ? clean : `${clean} ${suffix}`
+}
+
 function personName(person: PersonRow | undefined, fallback: string): string {
   if (!person) return fallback
   return (
@@ -285,7 +293,7 @@ function areaLeaders(
       'area',
       String(area.id),
       String(area.name ?? 'Area'),
-      `${area.name ?? 'Area'} Area`,
+      unitScopeLabel(area.name, 'Area'),
       branchIds,
       area.overseer,
       contactFor,
@@ -309,7 +317,7 @@ function zoneLeaders(
       'zone',
       String(zone.id),
       String(zone.name ?? 'Zone'),
-      `${zone.name ?? 'Zone'} Zone`,
+      unitScopeLabel(zone.name, 'Zone'),
       branchIds,
       zone.leader,
       contactFor,
