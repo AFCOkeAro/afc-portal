@@ -188,6 +188,7 @@ const formulaVersion = computed(() => data.value?.meta?.formula?.version ?? null
 const showForm = ref(false)
 const editingId = ref('')
 const saving = ref(false)
+const actingKey = ref<string | null>(null)
 const formError = ref('')
 const form = reactive({
   branch: '',
@@ -419,6 +420,8 @@ async function save(): Promise<void> {
 }
 
 async function advance(row: WeeklyRow, next: 'submitted' | 'confirmed'): Promise<void> {
+  if (actingKey.value) return
+  actingKey.value = `status:${row.id}:${next}`
   formError.value = ''
   try {
     await api.patch(`/api/finance/weekly-remittances/${row.id}`, { status: next })
@@ -426,12 +429,16 @@ async function advance(row: WeeklyRow, next: 'submitted' | 'confirmed'): Promise
   } catch (cause) {
     formError.value =
       (cause as { message?: string }).message ?? 'Could not update the remittance status.'
+  } finally {
+    actingKey.value = null
   }
 }
 async function decideApproval(
   row: WeeklyRow,
   approval: 'approved' | 'rejected',
 ): Promise<void> {
+  if (actingKey.value) return
+  actingKey.value = `approval:${row.id}:${approval}`
   formError.value = ''
   try {
     await api.patch(`/api/finance/weekly-remittances/${row.id}/approval`, {
@@ -441,6 +448,8 @@ async function decideApproval(
   } catch (cause) {
     formError.value =
       (cause as { message?: string }).message ?? 'Could not update late approval.'
+  } finally {
+    actingKey.value = null
   }
 }
 </script>
@@ -675,6 +684,8 @@ async function decideApproval(
                     color="warning"
                     variant="outline"
                     label="Submit week"
+                    :loading="actingKey === `status:${row.id}:submitted`"
+                    :disabled="actingKey !== null"
                     @click="advance(row, 'submitted')"
                   />
                   <UButton
@@ -683,6 +694,8 @@ async function decideApproval(
                     color="success"
                     variant="outline"
                     label="Confirm week"
+                    :loading="actingKey === `status:${row.id}:confirmed`"
+                    :disabled="actingKey !== null"
                     @click="advance(row, 'confirmed')"
                   />
                   <template v-if="row.approval_status === 'pending'">
@@ -691,6 +704,8 @@ async function decideApproval(
                       color="success"
                       variant="outline"
                       label="Approve late"
+                      :loading="actingKey === `approval:${row.id}:approved`"
+                      :disabled="actingKey !== null"
                       @click="decideApproval(row, 'approved')"
                     />
                     <UButton
@@ -698,6 +713,8 @@ async function decideApproval(
                       color="error"
                       variant="ghost"
                       label="Reject"
+                      :loading="actingKey === `approval:${row.id}:rejected`"
+                      :disabled="actingKey !== null"
                       @click="decideApproval(row, 'rejected')"
                     />
                   </template>

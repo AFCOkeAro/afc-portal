@@ -13,6 +13,7 @@ interface AnnouncementRow {
 
 const props = defineProps<{ eventId: string }>()
 const api = useApi()
+const { confirm: confirmAction } = useConfirmDialog()
 const rows = ref<AnnouncementRow[]>([])
 const loading = ref(true)
 const error = ref('')
@@ -96,6 +97,12 @@ async function publish(): Promise<void> {
   }
 }
 async function remove(row: AnnouncementRow): Promise<void> {
+  const ok = await confirmAction({
+    title: 'Remove announcement?',
+    message: `Remove "${row.title || 'this announcement'}" from attendee updates?`,
+    confirmLabel: 'Remove announcement',
+  })
+  if (!ok) return
   busyId.value = row.id
   error.value = ''
   try {

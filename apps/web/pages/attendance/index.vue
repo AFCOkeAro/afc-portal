@@ -12,6 +12,7 @@ definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
 const route = useRoute()
+const router = useRouter()
 /**
  * Combined attendance register (AFC-831 + Dec 2026): the split-contract
  * report and the session list on one page; /attendance/report redirects in.
@@ -38,6 +39,19 @@ const rawTab = typeof route.query.tab === 'string' ? route.query.tab : ''
 const reportTab = ref<ReportTab>(
   reportTabs.some((entry) => entry.id === rawTab) ? (rawTab as ReportTab) : 'attendance',
 )
+function selectReportTab(next: ReportTab): void {
+  reportTab.value = next
+  void router.replace({ query: { ...route.query, tab: next } })
+}
+watch(
+  () => route.query.tab,
+  (next: unknown) => {
+    const value = typeof next === 'string' ? next : ''
+    if (reportTabs.some((entry) => entry.id === value)) {
+      reportTab.value = value as ReportTab
+    }
+  },
+)
 const recordLink = computed(() => {
   const params = new URLSearchParams({ kind: 'sunday', capture: '1', locked: '1' })
   if (branch.value !== 'all') params.set('branch', branch.value)
@@ -45,8 +59,9 @@ const recordLink = computed(() => {
 })
 const searchInput = ref('')
 const search = ref('')
-const type = ref('all')
-const specialProgram = ref('all')
+const type = ref(queryParam('session_type') ?? 'all')
+const specialProgram = ref(queryParam('special_program') ?? 'all')
+const includeEvent = ref(queryParam('include_event') === '1')
 /** Drill-down contract: dashboard/branch pages link here with ?branch=. */
 function queryParam(name: string): string | null {
   const value = route.query[name]
@@ -103,6 +118,8 @@ watch(
     const programNext =
       typeof next.special_program === 'string' ? next.special_program : null
     specialProgram.value = programNext ?? 'all'
+    includeEvent.value =
+      typeof next.include_event === 'string' && next.include_event === '1'
   },
 )
 
@@ -112,6 +129,7 @@ const query = computed(() => ({
   ...(search.value ? { search: search.value } : {}),
   ...(type.value !== 'all' ? { session_type: type.value } : {}),
   ...(specialProgram.value !== 'all' ? { special_program: specialProgram.value } : {}),
+  ...(includeEvent.value ? { include_event: '1' } : {}),
   ...(branch.value !== 'all' ? { branch: branch.value } : {}),
   ...(zoneId.value ? { zone: zoneId.value } : {}),
   ...(areaId.value ? { area: areaId.value } : {}),
@@ -514,7 +532,7 @@ function typeLabel(value: string): string {
               ? 'bg-primary-950 font-medium text-white'
               : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800',
           ]"
-          @click="reportTab = entry.id"
+          @click="selectReportTab(entry.id)"
         >
           <UIcon :name="entry.icon" class="size-4" />{{ entry.label }}
         </button>
@@ -525,7 +543,7 @@ function typeLabel(value: string): string {
     <ProgrammeReportView v-else-if="reportTab === 'programmes'" />
     <AttendanceSpecialTrackingDashboard v-else-if="reportTab === 'special_tracking'" />
     <AttendanceTrackingDashboard v-else-if="reportTab === 'tracking'" />
-    <VisitorsListView v-else-if="reportTab === 'newcomers'" />
+    <VisitorsListView v-else-if="reportTab === 'newcomers'" embedded />
     <template v-else-if="reportTab === 'services'">
       <DashboardStrip :items="stripItems" />
       <UCard>

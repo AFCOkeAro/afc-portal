@@ -31,6 +31,7 @@ import SectionHubTabs from '~/components/SectionHubTabs.vue'
 definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
+const { confirm: confirmAction } = useConfirmDialog()
 const permissions = usePermissions()
 const route = useRoute()
 const router = useRouter()
@@ -351,6 +352,8 @@ const approvals = ref<LeaveRow[]>([])
 const approvalsPending = ref(false)
 const approvalsError = ref('')
 const actionError = ref('')
+const decidingId = ref<string | null>(null)
+const leaveDeletingId = ref<string | null>(null)
 
 const statusOptions = [
   { label: 'All statuses', value: 'all' },
@@ -548,6 +551,8 @@ async function createRequest(): Promise<void> {
 }
 
 async function decide(id: string, status: 'approved' | 'rejected'): Promise<void> {
+  if (decidingId.value) return
+  decidingId.value = id
   actionError.value = ''
   try {
     await api.patch(`/api/leave-requests/${id}`, { status })
@@ -556,17 +561,20 @@ async function decide(id: string, status: 'approved' | 'rejected'): Promise<void
   } catch (cause) {
     actionError.value =
       (cause as { message?: string }).message ?? 'Could not record the decision'
+  } finally {
+    decidingId.value = null
   }
 }
 
 async function deleteLeave(row: LeaveRow): Promise<void> {
-  if (
-    typeof window !== 'undefined' &&
-    !window.confirm(
-      `Delete this leave request for ${row.requester_name ?? 'this Pastor'}? This cannot be undone.`,
-    )
-  )
-    return
+  const ok = await confirmAction({
+    title: 'Delete leave request?',
+    message: `Delete this leave request for ${row.requester_name ?? 'this Pastor'}? This cannot be undone.`,
+    confirmLabel: 'Delete request',
+  })
+  if (!ok) return
+  if (leaveDeletingId.value) return
+  leaveDeletingId.value = row.id
   actionError.value = ''
   try {
     await api.remove(`/api/leave-requests/${row.id}`)
@@ -574,6 +582,8 @@ async function deleteLeave(row: LeaveRow): Promise<void> {
   } catch (cause) {
     actionError.value =
       (cause as { message?: string }).message ?? 'Could not delete the leave request'
+  } finally {
+    leaveDeletingId.value = null
   }
 }
 
@@ -989,6 +999,8 @@ watch([approvalsQuery, canApprove], () => {
                     size="xs"
                     icon="i-lucide-trash-2"
                     aria-label="Delete request"
+                    :loading="leaveDeletingId === row.id"
+                    :disabled="leaveDeletingId !== null"
                     @click="deleteLeave(row)"
                   />
                 </td>
@@ -1187,6 +1199,8 @@ watch([approvalsQuery, canApprove], () => {
                       color="success"
                       variant="soft"
                       :label="row.status === 'pending' ? 'Approve → area' : 'Approve'"
+                      :loading="decidingId === row.id"
+                      :disabled="decidingId !== null"
                       @click="decide(row.id, 'approved')"
                     />
                     <UButton
@@ -1194,6 +1208,8 @@ watch([approvalsQuery, canApprove], () => {
                       color="error"
                       variant="soft"
                       label="Reject"
+                      :loading="decidingId === row.id"
+                      :disabled="decidingId !== null"
                       @click="decide(row.id, 'rejected')"
                     />
                   </span>
@@ -1204,6 +1220,8 @@ watch([approvalsQuery, canApprove], () => {
                     variant="ghost"
                     icon="i-lucide-trash-2"
                     aria-label="Delete request"
+                    :loading="leaveDeletingId === row.id"
+                    :disabled="leaveDeletingId !== null"
                     @click="deleteLeave(row)"
                   />
                 </td>

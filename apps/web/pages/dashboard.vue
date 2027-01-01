@@ -71,6 +71,7 @@ const eventsCardLink = computed(
 )
 function attendanceCardLink(type?: string): string {
   return `/attendance${linkQs({
+    tab: 'services',
     session_type: type,
     date_from: data.value?.window?.from,
     date_to: data.value?.window?.to,

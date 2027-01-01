@@ -11,7 +11,9 @@ import type { CustomFormRow } from '~/types/portal'
 definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
+const { confirm: confirmAction } = useConfirmDialog()
 const permissions = usePermissions()
+const route = useRoute()
 
 const MODULE_LABELS: Record<string, string> = {
   visitors: 'Visitors',
@@ -32,8 +34,19 @@ const { data, pending, error, refresh } = await useAsyncData('custom-forms-list'
 )
 
 const rows = computed(() => data.value?.data ?? [])
-
 const canManage = computed(() => permissions.can(COLLECTIONS.customForms, 'create'))
+const fillId = computed(() =>
+  typeof route.query.fill === 'string' ? route.query.fill : '',
+)
+const fillForm = computed(() =>
+  fillId.value
+    ? (rows.value.find((row: CustomFormRow) => row.id === fillId.value) ?? null)
+    : null,
+)
+
+onMounted(() => {
+  if (route.query.new !== undefined && canManage.value) showBuilder.value = true
+})
 
 function onCreated(): void {
   showBuilder.value = false
@@ -41,6 +54,13 @@ function onCreated(): void {
 }
 
 async function removeForm(id: string): Promise<void> {
+  const row = rows.value.find((entry: CustomFormRow) => entry.id === id)
+  const ok = await confirmAction({
+    title: 'Delete custom form?',
+    message: `Delete "${row?.name ?? 'this form'}"? This cannot be undone.`,
+    confirmLabel: 'Delete form',
+  })
+  if (!ok) return
   deleting.value = id
   actionError.value = ''
   try {
@@ -81,6 +101,18 @@ async function removeForm(id: string): Promise<void> {
 
     <div v-if="pending" class="mt-8 flex justify-center py-10">
       <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
+    </div>
+
+    <div v-else-if="fillForm" class="mt-4">
+      <UButton
+        to="/custom-forms"
+        color="neutral"
+        variant="ghost"
+        icon="i-lucide-arrow-left"
+        label="Back to custom forms"
+        class="mb-3"
+      />
+      <CustomFormRenderer :module="fillForm.module" :initial-form-id="fillForm.id" />
     </div>
 
     <CustomFormBuilder

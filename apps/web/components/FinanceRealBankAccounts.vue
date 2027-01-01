@@ -22,6 +22,7 @@ interface BankScopeBalance {
 }
 
 const api = useApi()
+const { confirm: confirmAction } = useConfirmDialog()
 const { branchOptions, zoneOptions, areaOptions } = useBranchOptions({
   finance: true,
 })
@@ -145,6 +146,13 @@ async function addBankAccount(): Promise<void> {
 }
 
 async function removeBankAccount(id: string): Promise<void> {
+  const ok = await confirmAction({
+    title: 'Remove bank account?',
+    message:
+      'This bank account will be removed from statements and available funds. This cannot be undone.',
+    confirmLabel: 'Remove account',
+  })
+  if (!ok) return
   bankError.value = ''
   try {
     await api.remove(`/api/finance/bank-accounts/${id}`)

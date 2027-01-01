@@ -15,6 +15,7 @@ interface Props {
 const props = defineProps<Props>()
 
 const api = useApi()
+const { confirm: confirmAction } = useConfirmDialog()
 
 interface CollaboratorRow {
   id: string
@@ -131,6 +132,12 @@ async function addCollaborator(): Promise<void> {
 }
 
 async function removeCollaborator(id: string): Promise<void> {
+  const ok = await confirmAction({
+    title: 'Remove collaborator?',
+    message: 'This collaborator will lose access to this event workspace.',
+    confirmLabel: 'Remove collaborator',
+  })
+  if (!ok) return
   saving.value = true
   error.value = ''
   try {

@@ -22,12 +22,13 @@ defineProps<{
 const permissions = usePermissions()
 
 const tabs = computed(() => {
+  const canSeeHouseholds = permissions.can(COLLECTIONS.households, 'read')
   const base = [
     { label: 'Dashboard', to: '/people/dashboard', key: 'dashboard' },
     { label: 'People', to: '/people', key: 'people' },
     { label: 'Household', to: '/households', key: 'households' },
     { label: 'Map', to: '/map', key: 'map' },
-  ]
+  ].filter((entry) => entry.key !== 'households' || canSeeHouseholds)
   const extras = [
     {
       label: 'Workers',

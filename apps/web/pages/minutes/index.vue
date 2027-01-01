@@ -4,6 +4,11 @@ import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
+const route = useRoute()
+if (route.query.new !== undefined) {
+  await navigateTo('/minutes/new', { replace: true })
+}
+
 const api = useApi()
 const { data, pending, error } = await useAsyncData('minutes-list', () =>
   api.get<{ data: Record<string, unknown>[] }>('/api/minutes'),

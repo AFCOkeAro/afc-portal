@@ -35,6 +35,9 @@ const groups = computed<FinanceHubGroup[]>(() => {
           icon: 'i-lucide-grid-3x3',
         },
         { key: 'dashboard', label: 'Dashboard', icon: 'i-lucide-layout-dashboard' },
+        ...(permissions.can(COLLECTIONS.events, 'read')
+          ? [{ key: 'event-finance', label: 'Event Finance', icon: 'i-lucide-receipt' }]
+          : []),
       ],
     },
     {

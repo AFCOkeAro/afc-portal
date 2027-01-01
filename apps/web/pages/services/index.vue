@@ -7,7 +7,17 @@ definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
 const route = useRoute()
+const router = useRouter()
 const showForm = ref(false)
+onMounted(() => {
+  if (route.query.new !== undefined) showForm.value = true
+})
+watch(showForm, (open: boolean) => {
+  if (open || route.query.new === undefined) return
+  const query = { ...route.query }
+  delete query.new
+  void router.replace({ query })
+})
 const searchInput = ref('')
 const search = ref('')
 const type = ref(queryParam('service_type') ?? 'all')

@@ -14,6 +14,7 @@ interface Props {
 
 const props = defineProps<Props>()
 const api = useApi()
+const { confirm: confirmAction } = useConfirmDialog()
 const { personOptions, personPending, onPersonSearch } = usePersonSearch()
 
 interface CollaboratorRow {
@@ -190,6 +191,12 @@ async function saveAreas(row: CollaboratorRow): Promise<void> {
 }
 
 async function removeOrganiser(row: CollaboratorRow): Promise<void> {
+  const ok = await confirmAction({
+    title: 'Remove organiser?',
+    message: `Remove ${row.person_name} from this event's organisers?`,
+    confirmLabel: 'Remove organiser',
+  })
+  if (!ok) return
   busyId.value = row.id
   try {
     await api.remove(`/api/events/${props.eventId}/collaborators/${row.id}`)

@@ -89,6 +89,7 @@ interface AccommodationResponse {
 
 const props = defineProps<{ eventId: string }>()
 const api = useApi()
+const { confirm: confirmAction } = useConfirmDialog()
 
 const data = ref<AccommodationResponse | null>(null)
 const pending = ref(true)
@@ -454,6 +455,12 @@ async function removeRoom(room: Room): Promise<void> {
     notice.value = 'Remove the allocations before deleting this room.'
     return
   }
+  const ok = await confirmAction({
+    title: 'Delete room?',
+    message: `Delete "${room.name}"? This cannot be undone.`,
+    confirmLabel: 'Delete room',
+  })
+  if (!ok) return
   busy.value = true
   try {
     await api.remove(`/api/events/${props.eventId}/rooms/${room.id}`)
@@ -721,6 +728,12 @@ async function saveMoveSelected(): Promise<void> {
 }
 
 async function removeAllocation(allocationId: string): Promise<void> {
+  const ok = await confirmAction({
+    title: 'Remove allocation?',
+    message: 'This participant will be removed from the room allocation.',
+    confirmLabel: 'Remove allocation',
+  })
+  if (!ok) return
   busy.value = true
   try {
     await api.remove(`/api/events/${props.eventId}/allocations/${allocationId}`)

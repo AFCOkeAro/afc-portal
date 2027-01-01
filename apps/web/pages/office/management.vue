@@ -101,6 +101,17 @@ function selectTab(id: ManagementTab): void {
   void router.replace({ query: { ...route.query, tab: id } })
 }
 
+function recordLink(row: Record<string, unknown>): string {
+  const id = encodeURIComponent(String(row.id ?? ''))
+  const tab = current.value?.id
+  if (tab === 'tasks') return `/tasks/${id}`
+  if (tab === 'transfers') return `/transfers/${id}`
+  if (tab === 'minutes') return `/minutes/${id}`
+  if (tab === 'marriage') return `/marriage/${id}`
+  if (tab === 'funerals') return `/funerals/${id}`
+  return current.value?.to ?? '/'
+}
+
 interface Summary {
   count: number | null
   recent: Array<Record<string, unknown>>
@@ -298,7 +309,7 @@ function rowMeta(row: Record<string, unknown>): string {
         <ul v-else class="divide-y divide-gray-100 dark:divide-gray-800">
           <li v-for="row in currentSummary.recent" :key="String(row.id)">
             <NuxtLink
-              :to="`${current.to}?highlight=${encodeURIComponent(String(row.id))}`"
+              :to="recordLink(row)"
               class="flex flex-wrap items-center justify-between gap-2 rounded-lg px-2 py-2.5 hover:bg-gray-50 dark:hover:bg-gray-900/60"
             >
               <span class="min-w-0">

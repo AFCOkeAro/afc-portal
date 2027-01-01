@@ -122,8 +122,8 @@ const counters = computed(() => {
           variant="outline"
           size="sm"
           icon="i-lucide-rotate-ccw"
-          label="Failed invites — retry once"
-          to="/invites?status=failed"
+          label="Failed sends — retry"
+          to="/communications/history?view=messages&status=failed"
         />
       </template>
     </PageHeader>

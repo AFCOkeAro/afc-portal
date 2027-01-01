@@ -12,6 +12,7 @@ import { EXPENSE_FUNDING_SOURCES, EXPENSE_FUNDING_SOURCE_LABELS } from '@afc/sha
 definePageMeta({ layout: 'organiser' })
 
 const api = useApi()
+const { confirm: confirmAction } = useConfirmDialog()
 const route = useRoute()
 const id = String(route.params.id)
 
@@ -280,6 +281,12 @@ async function publishAnnouncement(): Promise<void> {
   }
 }
 async function removeAnnouncement(announcement: OrgAnnouncement): Promise<void> {
+  const ok = await confirmAction({
+    title: 'Remove announcement?',
+    message: `Remove "${announcement.title || 'this announcement'}" from attendee updates?`,
+    confirmLabel: 'Remove announcement',
+  })
+  if (!ok) return
   announcementBusyId.value = announcement.id
   announcementError.value = ''
   try {
@@ -1193,6 +1200,12 @@ async function saveBudget(): Promise<void> {
   }
 }
 async function removeBudgetLine(row: OrgBudget): Promise<void> {
+  const ok = await confirmAction({
+    title: 'Remove budget line?',
+    message: `Remove this budget line for ${row.category_key}?`,
+    confirmLabel: 'Remove budget line',
+  })
+  if (!ok) return
   budgetError.value = ''
   budgetDeleting.value = row.id
   try {

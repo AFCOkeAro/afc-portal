@@ -70,17 +70,33 @@ const kind = ref<Kind>(
 )
 const search = ref(typeof route.query.search === 'string' ? route.query.search : '')
 /** Shared page scope (area > zone > branch); the server narrows each list. */
-const pageScope = ref({ area: '', zone: '', branch: '' })
+const pageScope = ref({
+  area: typeof route.query.area === 'string' ? route.query.area : '',
+  zone: typeof route.query.zone === 'string' ? route.query.zone : '',
+  branch: typeof route.query.branch === 'string' ? route.query.branch : '',
+})
 const selectedId = ref<string | null>(null)
 
-watch([kind, search], () => {
-  router.replace({
-    query: {
-      ...(kind.value !== 'all' ? { kind: kind.value } : {}),
-      ...(search.value ? { search: search.value } : {}),
-    },
-  })
-})
+watch(
+  [
+    kind,
+    search,
+    () => pageScope.value.area,
+    () => pageScope.value.zone,
+    () => pageScope.value.branch,
+  ],
+  () => {
+    router.replace({
+      query: {
+        ...(pageScope.value.area ? { area: pageScope.value.area } : {}),
+        ...(pageScope.value.zone ? { zone: pageScope.value.zone } : {}),
+        ...(pageScope.value.branch ? { branch: pageScope.value.branch } : {}),
+        ...(kind.value !== 'all' ? { kind: kind.value } : {}),
+        ...(search.value ? { search: search.value } : {}),
+      },
+    })
+  },
+)
 
 const canBranches = computed(() => permissions.can(COLLECTIONS.branches, 'read'))
 const canZones = computed(() => permissions.can(COLLECTIONS.zones, 'read'))

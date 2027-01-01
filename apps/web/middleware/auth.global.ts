@@ -78,6 +78,14 @@ const PUBLIC_ROUTES = [
   // Exact '/workers/claim' only — the prefix check needs the trailing '/'
   // so the staff review queue at '/workers/claims' stays guarded.
   '/workers/claim',
+  // Public branch requisition link, passcode-gated on the page itself.
+  '/requisition',
+  // Public AVS weekly report link shared with branch secretaries.
+  '/avs-weekly-report',
+  // Public calendar feed linked from public event and rules pages.
+  '/calendar/public',
+  // PWA offline fallback: the service worker installs while signed out.
+  '/offline',
 ] as const
 
 function isPublic(path: string): boolean {

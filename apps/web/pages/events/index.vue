@@ -17,6 +17,7 @@ definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
 const route = useRoute()
+const router = useRouter()
 const showForm = ref(false)
 const searchInput = ref('')
 const search = ref('')
@@ -29,6 +30,15 @@ const branch = ref(
     ? route.query.branch
     : 'all',
 )
+onMounted(() => {
+  if (route.query.new !== undefined) showForm.value = true
+})
+watch(showForm, (open: boolean) => {
+  if (open || route.query.new === undefined) return
+  const query = { ...route.query }
+  delete query.new
+  void router.replace({ query })
+})
 
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 watch(searchInput, (value: string) => {

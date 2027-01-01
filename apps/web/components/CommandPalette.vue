@@ -20,9 +20,9 @@
  */
 
 import {
+  NAVIGATION,
   navigationGroupAllowed,
   navigationItemAllowed,
-  visibleNavigationItems,
   type NavigationItem,
 } from '~/utils/navigation'
 import type { Paginated } from '~/types/portal'
@@ -226,25 +226,28 @@ watch(debounced, async (term: string) => {
 })
 
 const flatPages = computed<NavigationItem[]>(() =>
-  visibleNavigationItems(permissions.can)
-    .filter((item: NavigationItem) => navigationGroupAllowed(item.group, permissions.can))
-    .flatMap((item: NavigationItem) => [
-      item,
-      ...(item.children ?? []).map((child) => ({
-        ...child,
-        group: item.group,
-        inSidebar: item.inSidebar,
-        label: `${item.label} / ${child.label}`,
-      })),
-    ]),
+  NAVIGATION.filter(
+    (item: NavigationItem) =>
+      navigationItemAllowed(item, permissions.can) &&
+      navigationGroupAllowed(item.group, permissions.can),
+  ).flatMap((item: NavigationItem) => [
+    item,
+    ...(item.children ?? []).map((child) => ({
+      ...child,
+      group: item.group,
+      inSidebar: item.inSidebar,
+      label: `${item.label} / ${child.label}`,
+    })),
+  ]),
 )
 
 const pageItems = computed<PaletteItem[]>(() => {
   const term = debounced.value.trim().toLowerCase()
   return flatPages.value
+    .filter((item: NavigationItem) => navigationItemAllowed(item, permissions.can))
     .filter(
-      (item: NavigationItem) =>
-        navigationItemAllowed(item, permissions.can) && item.inSidebar !== false,
+      (item: NavigationItem, index: number, all: NavigationItem[]) =>
+        all.findIndex((entry) => entry.to === item.to) === index,
     )
     .filter((item: NavigationItem) => !term || item.label.toLowerCase().includes(term))
     .slice(0, 7)
@@ -267,7 +270,7 @@ const createItems = computed<PaletteItem[]>(() => {
       kind: 'create',
       label: 'New person…',
       hint: 'New',
-      to: '/people',
+      to: '/people?new=1',
     })
   if (permissions.can('events', 'create'))
     candidates.push({
@@ -275,7 +278,7 @@ const createItems = computed<PaletteItem[]>(() => {
       kind: 'create',
       label: 'New event…',
       hint: 'New',
-      to: '/events',
+      to: '/events?new=1',
     })
   if (permissions.can('households', 'create'))
     candidates.push({
@@ -291,7 +294,7 @@ const createItems = computed<PaletteItem[]>(() => {
       kind: 'create',
       label: 'New service…',
       hint: 'New',
-      to: '/services',
+      to: '/services?new=1',
     })
   if (!term) return candidates
   return candidates.filter(

@@ -47,6 +47,7 @@ const form = ref({
   priority: 'normal',
 })
 const error = ref('')
+const saving = ref(false)
 
 /** Recurring checklist templates (AFC-668): one modal fans a template out
  *  to ordinary task rows via POST /api/tasks/from-template. */
@@ -187,6 +188,8 @@ const stripItems = computed(() => [
 ])
 
 async function create() {
+  if (saving.value) return
+  saving.value = true
   error.value = ''
   try {
     await api.post('/api/tasks', {
@@ -211,6 +214,8 @@ async function create() {
     await refresh()
   } catch (cause) {
     error.value = (cause as { message?: string }).message ?? 'Could not create the task'
+  } finally {
+    saving.value = false
   }
 }
 
@@ -391,7 +396,13 @@ function isOverdue(row: Record<string, unknown>): boolean {
             label="Cancel"
             @click="showForm = false"
           />
-          <UButton label="Save" icon="i-lucide-check" @click="create" />
+          <UButton
+            label="Save"
+            icon="i-lucide-check"
+            :loading="saving"
+            :disabled="saving"
+            @click="create"
+          />
         </div>
       </template>
     </UModal>

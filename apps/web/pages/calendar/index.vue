@@ -24,6 +24,7 @@ import SectionHubTabs from '~/components/SectionHubTabs.vue'
 definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
+const { confirm: confirmAction } = useConfirmDialog()
 const permissions = usePermissions()
 const route = useRoute()
 const router = useRouter()
@@ -606,6 +607,12 @@ async function toggleReminderActive(row: ReminderRow): Promise<void> {
   }
 }
 async function deleteReminder(row: ReminderRow): Promise<void> {
+  const ok = await confirmAction({
+    title: 'Delete reminder?',
+    message: `Delete "${row.title}" and all of its exceptions? This cannot be undone.`,
+    confirmLabel: 'Delete reminder',
+  })
+  if (!ok) return
   reminderError.value = ''
   try {
     await api.remove(`/api/calendar/reminders/${row.id}`)
@@ -652,6 +659,12 @@ async function addException(): Promise<void> {
 }
 async function removeException(exception: ReminderException): Promise<void> {
   if (!editingReminderId.value) return
+  const ok = await confirmAction({
+    title: 'Remove exception?',
+    message: `Remove the exception for ${exception.occurrence_date}?`,
+    confirmLabel: 'Remove exception',
+  })
+  if (!ok) return
   exceptionError.value = ''
   try {
     await api.remove(

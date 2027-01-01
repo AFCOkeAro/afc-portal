@@ -14,6 +14,7 @@ import type { BranchSummary, PersonDetail, ZoneSummary } from '~/types/portal'
 definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
+const { confirm: confirmAction } = useConfirmDialog()
 const { personOptions, personPending, onPersonSearch } = usePersonSearch()
 
 interface OfficerRow {
@@ -223,7 +224,12 @@ async function saveExempt(): Promise<void> {
   }
 }
 async function removeExemption(id: string): Promise<void> {
-  if (!confirm('Remove this coverage exemption?')) return
+  const ok = await confirmAction({
+    title: 'Remove exemption?',
+    message: 'Remove this coverage exemption?',
+    confirmLabel: 'Remove exemption',
+  })
+  if (!ok) return
   try {
     await api.remove(`/api/youth/officers/exemptions/${id}`)
     notice.value = 'Coverage exemption removed.'
@@ -590,6 +596,12 @@ async function saveOfficer(): Promise<void> {
 }
 
 async function removeOfficer(row: OfficerRow): Promise<void> {
+  const ok = await confirmAction({
+    title: 'Remove youth officer?',
+    message: `Remove ${row.person_name ?? 'this officer'} from the youth officer register?`,
+    confirmLabel: 'Remove officer',
+  })
+  if (!ok) return
   try {
     await api.remove(`/api/youth/officers/${row.id}`)
     notice.value = `Removed ${row.person_name ?? 'officer'}.`

@@ -2,6 +2,7 @@
 const props = defineProps<{ departmentId: string; departmentName?: string }>()
 
 const api = useApi()
+const { confirm: confirmAction } = useConfirmDialog()
 
 interface DepartmentMeta {
   id: string
@@ -212,6 +213,8 @@ async function updateApproval(
   tx: TxRow,
   action: 'approve' | 'disburse' | 'reject' | 'reset',
 ): Promise<void> {
+  if (txActionBusy.value) return
+  txActionBusy.value = `${action}:${tx.id}`
   txError.value = ''
   try {
     await api.patch(`/api/department-purse/transactions/${tx.id}`, { action })
@@ -219,6 +222,8 @@ async function updateApproval(
   } catch (cause) {
     txError.value =
       cause instanceof Error ? cause.message : 'Could not update the approval status'
+  } finally {
+    txActionBusy.value = null
   }
 }
 
@@ -370,6 +375,7 @@ async function saveAccount(): Promise<void> {
 const showTxForm = ref(false)
 const editingTx = ref<TxRow | null>(null)
 const txSaving = ref(false)
+const txActionBusy = ref<string | null>(null)
 const txFormError = ref('')
 const txForm = reactive({
   entry_date: new Date().toISOString().slice(0, 10),
@@ -494,12 +500,21 @@ async function saveTx(): Promise<void> {
   }
 }
 async function removeTx(tx: TxRow): Promise<void> {
-  if (!confirm(`Delete this ${tx.entry_type} entry of ${money(tx.amount)}?`)) return
+  const ok = await confirmAction({
+    title: 'Delete purse entry?',
+    message: `Delete this ${tx.entry_type} entry of ${money(tx.amount)}? This cannot be undone.`,
+    confirmLabel: 'Delete entry',
+  })
+  if (!ok) return
+  if (txActionBusy.value) return
+  txActionBusy.value = `delete:${tx.id}`
   try {
     await api.remove(`/api/department-purse/transactions/${tx.id}`)
     await Promise.all([refreshAccounts(), loadTransactions()])
   } catch (cause) {
     txError.value = cause instanceof Error ? cause.message : 'Could not delete the entry'
+  } finally {
+    txActionBusy.value = null
   }
 }
 function exportEntries(): void {
@@ -919,6 +934,8 @@ function exportEntries(): void {
                         variant="soft"
                         icon="i-lucide-check"
                         label="Approve"
+                        :loading="txActionBusy === `approve:${tx.id}`"
+                        :disabled="txActionBusy !== null"
                         @click="updateApproval(tx, 'approve')"
                       />
                       <UButton
@@ -928,6 +945,8 @@ function exportEntries(): void {
                         variant="soft"
                         icon="i-lucide-banknote"
                         label="Disburse"
+                        :loading="txActionBusy === `disburse:${tx.id}`"
+                        :disabled="txActionBusy !== null"
                         @click="updateApproval(tx, 'disburse')"
                       />
                       <UButton
@@ -937,6 +956,8 @@ function exportEntries(): void {
                         variant="ghost"
                         icon="i-lucide-x"
                         aria-label="Reject entry"
+                        :loading="txActionBusy === `reject:${tx.id}`"
+                        :disabled="txActionBusy !== null"
                         @click="updateApproval(tx, 'reject')"
                       />
                       <UButton
@@ -946,6 +967,8 @@ function exportEntries(): void {
                         variant="ghost"
                         icon="i-lucide-rotate-ccw"
                         label="Reset"
+                        :loading="txActionBusy === `reset:${tx.id}`"
+                        :disabled="txActionBusy !== null"
                         @click="updateApproval(tx, 'reset')"
                       />
                     </div>
@@ -973,6 +996,8 @@ function exportEntries(): void {
                       variant="ghost"
                       icon="i-lucide-trash-2"
                       aria-label="Delete entry"
+                      :loading="txActionBusy === `delete:${tx.id}`"
+                      :disabled="txActionBusy !== null"
                       @click="removeTx(tx)"
                     />
                   </div>
