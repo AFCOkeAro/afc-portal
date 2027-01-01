@@ -566,6 +566,14 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
+    label: 'Church growth 2023–2026',
+    to: '/reports/church-growth',
+    icon: 'i-lucide-trending-up',
+    requires: ['attendance_sessions', 'read'],
+    group: 'reports',
+    inSidebar: true,
+  },
+  {
     // Phase 3 report additions: scoped Outreach & AVS report.
     label: 'Outreach & AVS reports',
     to: '/reports/outreach',

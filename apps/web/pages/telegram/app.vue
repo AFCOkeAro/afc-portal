@@ -1845,6 +1845,44 @@ const quarterlyForm = reactive({
   testimony: '',
   other_notes: '',
 })
+const quarterlyPhotos = ref<File[]>([])
+const quarterlyPhotoInput = ref<HTMLInputElement | null>(null)
+const quarterlyPhotoError = ref('')
+const MAX_QUARTERLY_PHOTOS = 6
+
+function chooseQuarterlyPhotos(): void {
+  quarterlyPhotoInput.value?.click()
+}
+function onQuarterlyPhotoPick(event: Event): void {
+  const input = event.target as HTMLInputElement
+  const picked = Array.from(input.files ?? [])
+  quarterlyPhotoError.value = ''
+  if (picked.length === 0) return
+  if (quarterlyPhotos.value.length + picked.length > MAX_QUARTERLY_PHOTOS) {
+    quarterlyPhotoError.value = 'Attach at most 6 photos.'
+    input.value = ''
+    return
+  }
+  for (const file of picked) {
+    if (!file.type.startsWith('image/')) {
+      quarterlyPhotoError.value = 'Photos must be image files.'
+      input.value = ''
+      return
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      quarterlyPhotoError.value = 'Each photo must be 15 MB or smaller.'
+      input.value = ''
+      return
+    }
+  }
+  quarterlyPhotos.value = [...quarterlyPhotos.value, ...picked]
+  input.value = ''
+}
+function removeQuarterlyPhoto(index: number): void {
+  quarterlyPhotos.value = quarterlyPhotos.value.filter(
+    (_file: File, position: number) => position !== index,
+  )
+}
 const avsLocations = ref<
   Array<{
     id: string
@@ -2211,8 +2249,34 @@ async function submitQuarterlyReport(): Promise<void> {
   submitMessage.value = ''
   submitError.value = ''
   try {
-    await postMini('/api/telegram/mini/quarterly-report', { ...quarterlyForm })
-    submitMessage.value = 'Church quarterly report submitted ✓'
+    const payload = { ...quarterlyForm }
+    const photoCount = quarterlyPhotos.value.length
+    if (photoCount > 0) {
+      const form = new FormData()
+      form.append('payload', JSON.stringify(payload))
+      for (const file of quarterlyPhotos.value) form.append('photos', file)
+      const fetcher = $fetch as unknown as (
+        url: string,
+        options: {
+          method: 'POST'
+          headers: Record<string, string>
+          body: FormData
+        },
+      ) => Promise<unknown>
+      await fetcher('/api/telegram/mini/quarterly-report', {
+        method: 'POST',
+        headers: miniHeaders.value,
+        body: form,
+      })
+    } else {
+      await postMini('/api/telegram/mini/quarterly-report', payload)
+    }
+    quarterlyPhotos.value = []
+    quarterlyPhotoError.value = ''
+    submitMessage.value =
+      photoCount > 0
+        ? `Church quarterly report submitted with ${photoCount} photo${photoCount === 1 ? '' : 's'} ✓`
+        : 'Church quarterly report submitted ✓'
     await refreshMini()
   } catch (cause) {
     submitError.value = submitErrorText(cause)
@@ -6243,6 +6307,51 @@ onMounted(async () => {
                 />
               </label>
               <label class="block text-xs text-gray-500">
+                Welfare — follow-up of new converts, visitors and members
+                <textarea
+                  v-model="quarterlyForm.welfare_followup"
+                  rows="2"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <label class="block text-xs text-gray-500">
+                Member care / welfare support
+                <textarea
+                  v-model="quarterlyForm.member_care"
+                  rows="2"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <label class="block text-xs text-gray-500">
+                Infrastructure status
+                <textarea
+                  v-model="quarterlyForm.infrastructure_status"
+                  rows="2"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <label class="block text-xs text-gray-500">
+                Ongoing projects
+                <textarea
+                  v-model="quarterlyForm.ongoing_projects"
+                  rows="2"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <label class="block text-xs text-gray-500">
+                Recent projects completed
+                <textarea
+                  v-model="quarterlyForm.recent_projects"
+                  rows="2"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <label class="block text-xs text-gray-500">
                 Challenges
                 <textarea
                   v-model="quarterlyForm.challenges"
@@ -6269,6 +6378,58 @@ onMounted(async () => {
                   class="mt-1"
                 />
               </label>
+              <label class="block text-xs text-gray-500">
+                Other notes
+                <textarea
+                  v-model="quarterlyForm.other_notes"
+                  rows="2"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <div class="rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+                <p class="text-xs text-gray-500">
+                  Attach up to 6 photos of the quarter's activities.
+                </p>
+                <input
+                  ref="quarterlyPhotoInput"
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  class="hidden"
+                  @change="onQuarterlyPhotoPick"
+                />
+                <button
+                  type="button"
+                  class="mt-2 min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-semibold dark:border-gray-700"
+                  @click="chooseQuarterlyPhotos"
+                >
+                  Add photos
+                </button>
+                <p v-if="quarterlyPhotoError" class="mt-2 text-xs text-red-600">
+                  {{ quarterlyPhotoError }}
+                </p>
+                <ul v-if="quarterlyPhotos.length > 0" class="mt-2 space-y-1">
+                  <li
+                    v-for="(file, index) in quarterlyPhotos"
+                    :key="`${file.name}-${index}`"
+                    class="flex items-center gap-2 rounded-lg bg-gray-50 px-2 py-1.5 text-xs dark:bg-gray-950"
+                  >
+                    <span class="min-w-0 flex-1 truncate">{{ file.name }}</span>
+                    <span class="text-gray-500">
+                      {{ Math.max(1, Math.round(file.size / 1024)) }} KB
+                    </span>
+                    <button
+                      type="button"
+                      class="px-2 py-1 text-red-600"
+                      :aria-label="`Remove ${file.name}`"
+                      @click="removeQuarterlyPhoto(index)"
+                    >
+                      Remove
+                    </button>
+                  </li>
+                </ul>
+              </div>
               <button
                 type="submit"
                 :disabled="submitting || !quarterlyForm.branch"

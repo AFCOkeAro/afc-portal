@@ -1,6 +1,12 @@
 import { z } from 'zod'
+import type { H3Event } from 'h3'
 import { directusFetch } from '../../../utils/directus'
 import { notifyBranchSubmission } from '../../../utils/telegram-notify'
+import {
+  PHOTO_MAX_BYTES,
+  PHOTO_MIME_TYPES,
+  uploadPhotoFiles,
+} from '../../../utils/photo-attachments'
 import {
   miniBranchInScope,
   resolveTelegramMiniAccess,
@@ -32,8 +38,15 @@ const schema = z.object({
   other_notes: optional(8000),
 })
 
-/** POST /api/telegram/mini/quarterly-report — submit a church quarterly report. */
-export default defineEventHandler(async (event) => {
+interface QuarterlyPhoto {
+  data: Buffer
+  type?: string
+  filename?: string
+}
+
+const MAX_QUARTERLY_PHOTOS = 6
+
+async function requireQuarterlyAccess(event: H3Event) {
   const { chatId } = verifyTelegramMiniRequest(event)
   const access = await resolveTelegramMiniAccess(event, chatId)
   if (!access) {
@@ -46,7 +59,88 @@ export default defineEventHandler(async (event) => {
       data: { code: 'forbidden' },
     })
   }
-  const parsed = schema.safeParse(await readBody(event))
+  return access
+}
+
+async function readQuarterlyRequest(
+  event: H3Event,
+): Promise<{ raw: Record<string, unknown>; photos: QuarterlyPhoto[] }> {
+  const contentType = String(getHeader(event, 'content-type') ?? '')
+  if (!contentType.includes('multipart/form-data')) {
+    return {
+      raw: ((await readBody(event)) ?? {}) as Record<string, unknown>,
+      photos: [],
+    }
+  }
+  const parts = await readMultipartFormData(event).catch(() => null)
+  if (!parts) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'Could not read the report upload',
+      data: { code: 'invalid_report' },
+    })
+  }
+  let raw: Record<string, unknown>
+  try {
+    raw = JSON.parse(
+      String(
+        parts.find((part) => part.name === 'payload')?.data?.toString('utf8') ?? '{}',
+      ),
+    ) as Record<string, unknown>
+  } catch {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'Could not read the report fields',
+      data: { code: 'invalid_report' },
+    })
+  }
+  const photos = parts
+    .filter(
+      (part) => (part.name === 'photos' || part.name === 'file') && part.data?.length,
+    )
+    .map((part) => ({
+      data: part.data,
+      type: part.type,
+      filename: part.filename,
+    }))
+  return { raw, photos }
+}
+
+function validateQuarterlyPhotos(photos: QuarterlyPhoto[]): void {
+  if (photos.length > MAX_QUARTERLY_PHOTOS) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'Attach at most 6 photos per quarterly report',
+      data: { code: 'too_many_photos', fields: { photos: 'Attach up to 6 photos' } },
+    })
+  }
+  for (const photo of photos) {
+    if (photo.data.length > PHOTO_MAX_BYTES) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'Each photo must be 15 MB or smaller',
+        data: {
+          code: 'photo_too_large',
+          fields: { photos: 'Keep each photo under 15 MB' },
+        },
+      })
+    }
+    if (!PHOTO_MIME_TYPES.has(String(photo.type ?? '').toLowerCase())) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'Photos must be JPEG, PNG, WebP, GIF, HEIC or AVIF',
+        data: { code: 'invalid_photo_type', fields: { photos: 'Send image files only' } },
+      })
+    }
+  }
+}
+
+/** POST /api/telegram/mini/quarterly-report — submit a church quarterly report. */
+export default defineEventHandler(async (event) => {
+  const access = await requireQuarterlyAccess(event)
+  const { raw, photos } = await readQuarterlyRequest(event)
+  validateQuarterlyPhotos(photos)
+  const parsed = schema.safeParse(raw)
   if (!parsed.success) {
     throw createError({
       statusCode: 400,
@@ -132,13 +226,20 @@ export default defineEventHandler(async (event) => {
       )
       reportId = String(created.data.id)
     }
+    if (photos.length > 0) {
+      await uploadPhotoFiles(event, photos, {
+        entityType: 'church_quarterly_report',
+        entityId: reportId,
+        uploadedBy: access.userId,
+      })
+    }
     await notifyBranchSubmission(event, {
       branchId: form.branch,
       title: 'Church quarterly report submitted from Telegram',
-      lines: [`Quarter: ${form.quarter}`],
+      lines: [`Quarter: ${form.quarter}`, `Photos: ${photos.length}`],
       path: '/churches/quarterly-reports',
     }).catch(() => 0)
-    return { data: { id: reportId } }
+    return { data: { id: reportId, photos_uploaded: photos.length } }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error
     throw createError({
