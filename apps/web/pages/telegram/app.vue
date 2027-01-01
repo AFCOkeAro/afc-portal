@@ -359,109 +359,62 @@ interface SectionTheme {
 }
 const SECTION_THEMES: SectionTheme[] = [
   {
-    card: 'border-rose-200/80 bg-gradient-to-br from-rose-50 via-white to-orange-50 dark:border-rose-900/60 dark:from-rose-950/40 dark:via-gray-900 dark:to-orange-950/30',
-    iconBox:
-      'bg-gradient-to-br from-rose-500 to-orange-500 text-white shadow-md shadow-rose-200 dark:shadow-none',
-    title: 'text-rose-950 dark:text-rose-100',
-    desc: 'text-rose-700/80 dark:text-rose-200/80',
-    count: 'bg-rose-100 text-rose-700 dark:bg-rose-900/60 dark:text-rose-200',
-    tile: 'border-rose-200/80 bg-white/90 hover:border-rose-400 hover:bg-rose-50 dark:border-rose-900/60 dark:bg-gray-950/70 dark:hover:bg-rose-950/40',
-    tileIcon: 'text-rose-600 dark:text-rose-300',
-    divider: 'border-rose-100/80 dark:border-rose-900/40',
+    card: 'border-afc-100 bg-white dark:border-afc-900/70 dark:bg-gray-900',
+    iconBox: 'bg-afc-800 text-afc-gold-300',
+    title: 'text-afc-950 dark:text-afc-100',
+    desc: 'text-gray-600 dark:text-gray-300',
+    count: 'bg-afc-50 text-afc-800 dark:bg-afc-950 dark:text-afc-200',
+    tile: 'border-gray-200 bg-white hover:border-afc-400 hover:bg-afc-50/60 dark:border-gray-800 dark:bg-gray-950/60 dark:hover:border-afc-600 dark:hover:bg-afc-950/30',
+    tileIcon: 'text-afc-700 dark:text-afc-300',
+    divider: 'border-afc-100 dark:border-afc-900/60',
   },
   {
-    card: 'border-amber-200/80 bg-gradient-to-br from-amber-50 via-white to-yellow-50 dark:border-amber-900/60 dark:from-amber-950/40 dark:via-gray-900 dark:to-yellow-950/30',
-    iconBox:
-      'bg-gradient-to-br from-amber-500 to-yellow-500 text-white shadow-md shadow-amber-200 dark:shadow-none',
-    title: 'text-amber-950 dark:text-amber-100',
-    desc: 'text-amber-700/80 dark:text-amber-200/80',
-    count: 'bg-amber-100 text-amber-700 dark:bg-amber-900/60 dark:text-amber-200',
-    tile: 'border-amber-200/80 bg-white/90 hover:border-amber-400 hover:bg-amber-50 dark:border-amber-900/60 dark:bg-gray-950/70 dark:hover:bg-amber-950/40',
-    tileIcon: 'text-amber-600 dark:text-amber-300',
-    divider: 'border-amber-100/80 dark:border-amber-900/40',
+    card: 'border-afc-gold-200 bg-white dark:border-afc-gold-900/60 dark:bg-gray-900',
+    iconBox: 'bg-afc-gold-500 text-afc-950',
+    title: 'text-afc-950 dark:text-afc-gold-100',
+    desc: 'text-gray-600 dark:text-gray-300',
+    count:
+      'bg-afc-gold-50 text-afc-gold-800 dark:bg-afc-gold-950/60 dark:text-afc-gold-200',
+    tile: 'border-gray-200 bg-white hover:border-afc-gold-400 hover:bg-afc-gold-50/60 dark:border-gray-800 dark:bg-gray-950/60 dark:hover:border-afc-gold-700 dark:hover:bg-afc-gold-950/30',
+    tileIcon: 'text-afc-gold-700 dark:text-afc-gold-300',
+    divider: 'border-afc-gold-100 dark:border-afc-gold-900/60',
   },
   {
-    card: 'border-emerald-200/80 bg-gradient-to-br from-emerald-50 via-white to-teal-50 dark:border-emerald-900/60 dark:from-emerald-950/40 dark:via-gray-900 dark:to-teal-950/30',
-    iconBox:
-      'bg-gradient-to-br from-emerald-500 to-teal-500 text-white shadow-md shadow-emerald-200 dark:shadow-none',
-    title: 'text-emerald-950 dark:text-emerald-100',
-    desc: 'text-emerald-700/80 dark:text-emerald-200/80',
-    count: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-200',
-    tile: 'border-emerald-200/80 bg-white/90 hover:border-emerald-400 hover:bg-emerald-50 dark:border-emerald-900/60 dark:bg-gray-950/70 dark:hover:bg-emerald-950/40',
-    tileIcon: 'text-emerald-600 dark:text-emerald-300',
-    divider: 'border-emerald-100/80 dark:border-emerald-900/40',
+    card: 'border-emerald-100 bg-white dark:border-emerald-900/50 dark:bg-gray-900',
+    iconBox: 'bg-emerald-700 text-white',
+    title: 'text-afc-950 dark:text-emerald-100',
+    desc: 'text-gray-600 dark:text-gray-300',
+    count: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200',
+    tile: 'border-gray-200 bg-white hover:border-emerald-400 hover:bg-emerald-50/50 dark:border-gray-800 dark:bg-gray-950/60 dark:hover:border-emerald-700 dark:hover:bg-emerald-950/30',
+    tileIcon: 'text-emerald-700 dark:text-emerald-300',
+    divider: 'border-emerald-100 dark:border-emerald-900/60',
   },
   {
-    card: 'border-sky-200/80 bg-gradient-to-br from-sky-50 via-white to-blue-50 dark:border-sky-900/60 dark:from-sky-950/40 dark:via-gray-900 dark:to-blue-950/30',
-    iconBox:
-      'bg-gradient-to-br from-sky-500 to-blue-600 text-white shadow-md shadow-sky-200 dark:shadow-none',
-    title: 'text-sky-950 dark:text-sky-100',
-    desc: 'text-sky-700/80 dark:text-sky-200/80',
-    count: 'bg-sky-100 text-sky-700 dark:bg-sky-900/60 dark:text-sky-200',
-    tile: 'border-sky-200/80 bg-white/90 hover:border-sky-400 hover:bg-sky-50 dark:border-sky-900/60 dark:bg-gray-950/70 dark:hover:bg-sky-950/40',
-    tileIcon: 'text-sky-600 dark:text-sky-300',
-    divider: 'border-sky-100/80 dark:border-sky-900/40',
-  },
-  {
-    card: 'border-violet-200/80 bg-gradient-to-br from-violet-50 via-white to-purple-50 dark:border-violet-900/60 dark:from-violet-950/40 dark:via-gray-900 dark:to-purple-950/30',
-    iconBox:
-      'bg-gradient-to-br from-violet-500 to-purple-600 text-white shadow-md shadow-violet-200 dark:shadow-none',
-    title: 'text-violet-950 dark:text-violet-100',
-    desc: 'text-violet-700/80 dark:text-violet-200/80',
-    count: 'bg-violet-100 text-violet-700 dark:bg-violet-900/60 dark:text-violet-200',
-    tile: 'border-violet-200/80 bg-white/90 hover:border-violet-400 hover:bg-violet-50 dark:border-violet-900/60 dark:bg-gray-950/70 dark:hover:bg-violet-950/40',
-    tileIcon: 'text-violet-600 dark:text-violet-300',
-    divider: 'border-violet-100/80 dark:border-violet-900/40',
-  },
-  {
-    card: 'border-fuchsia-200/80 bg-gradient-to-br from-fuchsia-50 via-white to-pink-50 dark:border-fuchsia-900/60 dark:from-fuchsia-950/40 dark:via-gray-900 dark:to-pink-950/30',
-    iconBox:
-      'bg-gradient-to-br from-fuchsia-500 to-pink-500 text-white shadow-md shadow-fuchsia-200 dark:shadow-none',
-    title: 'text-fuchsia-950 dark:text-fuchsia-100',
-    desc: 'text-fuchsia-700/80 dark:text-fuchsia-200/80',
-    count: 'bg-fuchsia-100 text-fuchsia-700 dark:bg-fuchsia-900/60 dark:text-fuchsia-200',
-    tile: 'border-fuchsia-200/80 bg-white/90 hover:border-fuchsia-400 hover:bg-fuchsia-50 dark:border-fuchsia-900/60 dark:bg-gray-950/70 dark:hover:bg-fuchsia-950/40',
-    tileIcon: 'text-fuchsia-600 dark:text-fuchsia-300',
-    divider: 'border-fuchsia-100/80 dark:border-fuchsia-900/40',
-  },
-  {
-    card: 'border-cyan-200/80 bg-gradient-to-br from-cyan-50 via-white to-indigo-50 dark:border-cyan-900/60 dark:from-cyan-950/40 dark:via-gray-900 dark:to-indigo-950/30',
-    iconBox:
-      'bg-gradient-to-br from-cyan-500 to-indigo-600 text-white shadow-md shadow-cyan-200 dark:shadow-none',
-    title: 'text-cyan-950 dark:text-cyan-100',
-    desc: 'text-cyan-700/80 dark:text-cyan-200/80',
-    count: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/60 dark:text-cyan-200',
-    tile: 'border-cyan-200/80 bg-white/90 hover:border-cyan-400 hover:bg-cyan-50 dark:border-cyan-900/60 dark:bg-gray-950/70 dark:hover:bg-cyan-950/40',
-    tileIcon: 'text-cyan-600 dark:text-cyan-300',
-    divider: 'border-cyan-100/80 dark:border-cyan-900/40',
-  },
-  {
-    card: 'border-lime-200/80 bg-gradient-to-br from-lime-50 via-white to-green-50 dark:border-lime-900/60 dark:from-lime-950/40 dark:via-gray-900 dark:to-green-950/30',
-    iconBox:
-      'bg-gradient-to-br from-lime-500 to-green-600 text-white shadow-md shadow-lime-200 dark:shadow-none',
-    title: 'text-lime-950 dark:text-lime-100',
-    desc: 'text-lime-700/80 dark:text-lime-200/80',
-    count: 'bg-lime-100 text-lime-700 dark:bg-lime-900/60 dark:text-lime-200',
-    tile: 'border-lime-200/80 bg-white/90 hover:border-lime-400 hover:bg-lime-50 dark:border-lime-900/60 dark:bg-gray-950/70 dark:hover:bg-lime-950/40',
-    tileIcon: 'text-lime-600 dark:text-lime-300',
-    divider: 'border-lime-100/80 dark:border-lime-900/40',
+    card: 'border-slate-200 bg-white dark:border-slate-700 dark:bg-gray-900',
+    iconBox: 'bg-slate-700 text-afc-gold-300',
+    title: 'text-slate-900 dark:text-slate-100',
+    desc: 'text-gray-600 dark:text-gray-300',
+    count: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200',
+    tile: 'border-gray-200 bg-white hover:border-slate-400 hover:bg-slate-50 dark:border-gray-800 dark:bg-gray-950/60 dark:hover:border-slate-600 dark:hover:bg-slate-900/60',
+    tileIcon: 'text-slate-700 dark:text-slate-300',
+    divider: 'border-slate-100 dark:border-slate-800',
   },
 ]
 function sectionTheme(key: string): SectionTheme {
   const fixed: Record<string, number> = {
-    profile: 4,
-    youth: 5,
+    profile: 3,
+    youth: 1,
     usher: 2,
     office: 1,
-    events: 3,
-    worship: 4,
-    registration: 0,
-    attendee: 6,
+    events: 1,
+    worship: 0,
+    registration: 2,
+    attendee: 2,
   }
   if (key in fixed) return SECTION_THEMES[fixed[key] ?? 0] ?? SECTION_THEMES[0]!
-  if (key.startsWith('organiser')) return SECTION_THEMES[3]!
+  if (key.startsWith('organiser')) return SECTION_THEMES[1]!
   if (key.startsWith('department')) return SECTION_THEMES[1]!
-  if (key.startsWith('portal')) return SECTION_THEMES[6]!
+  if (key.startsWith('portal')) return SECTION_THEMES[0]!
   let hash = 0
   for (let i = 0; i < key.length; i += 1)
     hash = (hash * 31 + key.charCodeAt(i)) % SECTION_THEMES.length
@@ -4828,20 +4781,20 @@ onMounted(async () => {
 
 <template>
   <div
-    class="afc-telegram-shell min-h-screen overflow-x-hidden bg-gradient-to-b from-sky-100 via-indigo-50 to-amber-100 p-3 text-gray-900 sm:p-4 dark:from-gray-950 dark:via-slate-950 dark:to-gray-950 dark:text-gray-100"
+    class="afc-telegram-shell min-h-screen overflow-x-hidden bg-slate-50 p-3 text-gray-900 sm:p-4 dark:bg-gray-950 dark:text-gray-100"
   >
     <div class="mx-auto max-w-xl space-y-4">
       <div
-        class="flex items-center gap-3 rounded-2xl bg-gradient-to-r from-indigo-700 via-indigo-700 to-emerald-700 p-3 text-white shadow-lg shadow-sky-200/60 sm:p-4 dark:shadow-none"
+        class="flex items-center gap-3 rounded-2xl border border-afc-700 border-b-2 border-b-afc-gold-400 bg-gradient-to-r from-afc-950 via-afc-900 to-afc-800 p-3 text-white shadow-lg shadow-afc-900/15 sm:p-4"
       >
         <div
-          class="flex size-11 items-center justify-center rounded-2xl bg-white/20 text-xl backdrop-blur"
+          class="flex size-11 items-center justify-center rounded-2xl bg-white/10 text-afc-gold-300 ring-1 ring-white/15 backdrop-blur"
         >
-          ⛪
+          <UIcon name="i-lucide-church" class="size-6" />
         </div>
         <div class="min-w-0">
           <h1 class="truncate text-base font-bold sm:text-lg">AFC Portal</h1>
-          <p class="truncate text-xs text-indigo-100">Attendance, events &amp; reports</p>
+          <p class="truncate text-xs text-afc-100">Attendance, events &amp; reports</p>
         </div>
         <button
           v-if="data"
@@ -4898,13 +4851,13 @@ onMounted(async () => {
       <template v-else-if="data && (data.attendance || attendeeEvents.length > 0)">
         <div
           v-if="!embeddedModule"
-          class="rounded-2xl border border-indigo-200/70 bg-gradient-to-r from-white via-indigo-50 to-sky-50 p-4 shadow-sm dark:border-indigo-900/60 dark:from-gray-900 dark:via-indigo-950/30 dark:to-sky-950/30"
+          class="rounded-2xl border border-afc-100 bg-white p-4 shadow-sm dark:border-afc-900/60 dark:bg-gray-900"
         >
-          <p class="text-sm font-bold text-indigo-950 dark:text-indigo-100">
+          <p class="text-sm font-bold text-afc-950 dark:text-afc-100">
             {{ data.name }}
           </p>
-          <p class="text-xs text-indigo-700/80 dark:text-indigo-200/80">
-            Role: <span class="font-semibold">{{ data.permissions.roleLabel }}</span> · 📍
+          <p class="text-xs text-gray-600 dark:text-gray-300">
+            Role: <span class="font-semibold">{{ data.permissions.roleLabel }}</span> ·
             {{ data.scopeLabel }}
           </p>
           <button
@@ -5099,34 +5052,34 @@ onMounted(async () => {
               class="grid grid-cols-2 gap-3"
             >
               <div
-                class="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-teal-100 p-4 shadow-sm dark:border-emerald-900/60 dark:from-emerald-950/50 dark:to-teal-950/40"
+                class="rounded-2xl border border-afc-100 bg-white p-4 shadow-sm dark:border-afc-900/60 dark:bg-gray-900"
               >
-                <p class="text-xs font-semibold text-emerald-700 dark:text-emerald-200">
+                <p class="text-xs font-semibold text-afc-700 dark:text-afc-200">
                   Last 7 days attendance
                 </p>
                 <p
-                  class="mt-1 text-2xl font-bold tabular-nums text-emerald-950 dark:text-white"
+                  class="mt-1 text-2xl font-bold tabular-nums text-afc-950 dark:text-white"
                 >
                   {{ data.attendance.last7Total }}
                 </p>
-                <p class="text-xs text-emerald-700/80 dark:text-emerald-200/80">
+                <p class="text-xs text-gray-500 dark:text-gray-400">
                   {{ data.attendance.last7Sessions }} session(s)
                 </p>
               </div>
               <div
-                class="rounded-2xl border border-sky-200 bg-gradient-to-br from-sky-50 to-indigo-100 p-4 shadow-sm dark:border-sky-900/60 dark:from-sky-950/50 dark:to-indigo-950/40"
+                class="rounded-2xl border border-afc-gold-200 bg-afc-gold-50/60 p-4 shadow-sm dark:border-afc-gold-900/50 dark:bg-afc-gold-950/20"
               >
-                <p class="text-xs font-semibold text-sky-700 dark:text-sky-200">
+                <p class="text-xs font-semibold text-afc-gold-800 dark:text-afc-gold-200">
                   4-week average
                 </p>
                 <p
-                  class="mt-1 text-2xl font-bold tabular-nums text-sky-950 dark:text-white"
+                  class="mt-1 text-2xl font-bold tabular-nums text-afc-950 dark:text-white"
                 >
                   {{
                     data.attendance.average28 === null ? '—' : data.attendance.average28
                   }}
                 </p>
-                <p class="text-xs text-sky-700/80 dark:text-sky-200/80">
+                <p class="text-xs text-afc-gold-800/80 dark:text-afc-gold-200/80">
                   {{ data.attendance.sessions28 }} session(s)
                 </p>
               </div>
@@ -5134,10 +5087,10 @@ onMounted(async () => {
 
             <div
               v-if="data.permissions.canViewEventsOverview"
-              class="rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50 via-white to-orange-100 p-4 shadow-sm dark:border-amber-900/60 dark:from-amber-950/40 dark:via-gray-900 dark:to-orange-950/30"
+              class="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900"
             >
-              <h2 class="text-sm font-bold text-amber-950 dark:text-amber-100">
-                📅 Upcoming events
+              <h2 class="text-sm font-bold text-afc-950 dark:text-afc-100">
+                Upcoming events
               </h2>
               <ul v-if="data.events.length > 0" class="mt-3 space-y-2 text-sm">
                 <li
@@ -5160,10 +5113,10 @@ onMounted(async () => {
 
             <div
               v-if="data.permissions.canViewAttendanceOverview"
-              class="rounded-2xl border border-violet-200 bg-gradient-to-br from-violet-50 via-white to-purple-50 p-4 shadow-sm dark:border-violet-900/60 dark:from-violet-950/40 dark:via-gray-900 dark:to-purple-950/30"
+              class="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900"
             >
-              <h2 class="text-sm font-bold text-violet-950 dark:text-violet-100">
-                📊 Recent attendance
+              <h2 class="text-sm font-bold text-afc-950 dark:text-afc-100">
+                Recent attendance
               </h2>
               <ul v-if="data.attendance.recent.length > 0" class="mt-3 space-y-1 text-sm">
                 <li
@@ -5204,10 +5157,10 @@ onMounted(async () => {
 
             <div
               v-if="data.permissions.canViewReportsOverview"
-              class="rounded-2xl border border-fuchsia-200 bg-gradient-to-br from-fuchsia-50 via-white to-pink-50 p-4 shadow-sm dark:border-fuchsia-900/60 dark:from-fuchsia-950/40 dark:via-gray-900 dark:to-pink-950/30"
+              class="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900"
             >
-              <h2 class="text-sm font-bold text-fuchsia-950 dark:text-fuchsia-100">
-                📝 Recent branch reports
+              <h2 class="text-sm font-bold text-afc-950 dark:text-afc-100">
+                Recent branch reports
               </h2>
               <ul v-if="data.reports.length > 0" class="mt-3 space-y-2 text-sm">
                 <li
@@ -7409,11 +7362,13 @@ onMounted(async () => {
           <template v-else-if="activeTab === 'attendee_updates'">
             <div class="space-y-4">
               <div
-                class="rounded-2xl border border-cyan-200 bg-gradient-to-br from-cyan-50 via-white to-sky-50 p-4 shadow-sm dark:border-cyan-900/60 dark:from-cyan-950/40 dark:via-gray-900 dark:to-sky-950/30"
+                class="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900"
               >
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h2 class="text-sm font-semibold">📣 Live event updates</h2>
+                    <h2 class="text-sm font-semibold text-afc-950 dark:text-afc-100">
+                      Live event updates
+                    </h2>
                     <p class="text-xs text-gray-500">
                       Announcements from your event team refresh automatically.
                     </p>
@@ -7490,11 +7445,9 @@ onMounted(async () => {
               </div>
               <div
                 v-if="attendeeSessions.length > 0"
-                class="rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50 via-white to-orange-50 p-4 shadow-sm dark:border-amber-900/60 dark:from-amber-950/40 dark:via-gray-900 dark:to-orange-950/30"
+                class="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900"
               >
-                <h2 class="text-sm font-bold text-amber-950 dark:text-amber-100">
-                  🗓️ Schedule
-                </h2>
+                <h2 class="text-sm font-bold text-afc-950 dark:text-afc-100">Schedule</h2>
                 <ul class="mt-3 space-y-1 text-sm">
                   <li
                     v-for="session in attendeeSessions"
@@ -7526,11 +7479,13 @@ onMounted(async () => {
 
           <template v-else-if="activeTab === 'attendee_resources'">
             <div
-              class="space-y-4 rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 via-white to-teal-50 p-4 shadow-sm dark:border-emerald-900/60 dark:from-emerald-950/40 dark:via-gray-900 dark:to-teal-950/30"
+              class="space-y-4 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900"
             >
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 class="text-sm font-semibold">📚 Event resources</h2>
+                  <h2 class="text-sm font-semibold text-afc-950 dark:text-afc-100">
+                    Event resources
+                  </h2>
                   <p class="text-xs text-gray-500">
                     Public materials shared by your event team.
                   </p>
@@ -7602,10 +7557,12 @@ onMounted(async () => {
 
           <template v-else-if="activeTab === 'attendee_scan'">
             <div
-              class="space-y-4 rounded-2xl border border-violet-200 bg-gradient-to-br from-violet-50 via-white to-fuchsia-50 p-4 shadow-sm dark:border-violet-900/60 dark:from-violet-950/40 dark:via-gray-900 dark:to-fuchsia-950/30"
+              class="space-y-4 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900"
             >
               <div>
-                <h2 class="text-sm font-semibold">📇 Scan participant badge</h2>
+                <h2 class="text-sm font-semibold text-afc-950 dark:text-afc-100">
+                  Scan participant badge
+                </h2>
                 <p class="text-xs text-gray-500">
                   Scan another participant's badge to view their contact details and save
                   them to your phone.
