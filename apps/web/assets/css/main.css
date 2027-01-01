@@ -327,3 +327,32 @@
     break-after: page;
   }
 }
+
+/* Mobile/PWA safe-area and shell helpers (batch 164). */
+.afc-app-header {
+  height: calc(4rem + env(safe-area-inset-top, 0px));
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.afc-update-banner {
+  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+}
+
+.afc-telegram-shell {
+  min-height: 100dvh;
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+}
+
+.afc-telegram-iframe {
+  min-height: 220px;
+}
+
+@media (min-width: 640px) {
+  .afc-telegram-iframe {
+    min-height: 420px;
+  }
+}
+
+.afc-safe-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+}

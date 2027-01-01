@@ -95,7 +95,7 @@ watch(
 
 <template>
   <a
-    href="#main-profile-content"
+    href="#main-content"
     class="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:rounded focus:bg-white focus:px-3 focus:py-2 focus:text-sm focus:underline"
   >
     Skip to content

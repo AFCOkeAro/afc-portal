@@ -67,7 +67,7 @@ describe('Telegram modules run inside the mini app', () => {
     assert.match(layout, /route\.query\.embed === 'telegram'/)
     assert.match(layout, /const embeddedTelegram = computed/)
     assert.match(layout, /<div\s+v-if="embeddedTelegram"/)
-    assert.match(layout, /<main class="min-w-0 p-3 sm:p-4">/)
+    assert.match(layout, /<main id="main-content" tabindex="-1" class="min-w-0 p-3 sm:p-4">/)
     assert.match(layout, /<div\s+v-else\s+class="min-h-screen lg:flex"/)
     const memberLayout = codeOf('apps/web/layouts/member.vue')
     assert.match(memberLayout, /route\.query\.embed === 'telegram'/)

@@ -1,9 +1,13 @@
 <script setup lang="ts">
 /** Page heading with an optional action slot. Shared by every staff page. */
-defineProps<{
+const props = defineProps<{
   title: string
   description?: string
 }>()
+
+useHead({
+  title: computed(() => props.title),
+})
 </script>
 
 <template>

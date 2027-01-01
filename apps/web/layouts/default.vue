@@ -26,11 +26,43 @@ const updateAvailable = useState<boolean>('afc:update-available', () => false)
  */
 let countdownTimer: ReturnType<typeof setInterval> | null = null
 const countdown = ref<number | null>(null)
+const reloadPaused = ref(false)
+const updateDismissed = ref(false)
+
+function hasUnsavedEdits(): boolean {
+  if (!import.meta.client) return false
+  const active = document.activeElement
+  if (active instanceof HTMLElement && active.closest('form')) return true
+  const forms = Array.from(document.querySelectorAll('form'))
+  return forms.some((form) =>
+    Array.from(
+      form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
+        'input, textarea, select',
+      ),
+    ).some((field) => {
+      if (field.disabled || field.type === 'hidden') return false
+      if (
+        field instanceof HTMLInputElement &&
+        (field.type === 'checkbox' || field.type === 'radio')
+      ) {
+        return field.checked
+      }
+      return field.value.trim() !== ''
+    }),
+  )
+}
+
 function startCountdown(): void {
-  if (countdown.value !== null) return
+  if (countdown.value !== null || updateDismissed.value) return
   countdown.value = 60
+  reloadPaused.value = hasUnsavedEdits()
   countdownTimer = setInterval(() => {
     if (countdown.value === null) return
+    if (hasUnsavedEdits()) {
+      reloadPaused.value = true
+      return
+    }
+    reloadPaused.value = false
     countdown.value -= 1
     if (countdown.value <= 0) {
       if (countdownTimer) clearInterval(countdownTimer)
@@ -41,9 +73,14 @@ function startCountdown(): void {
 function stayOnPage(): void {
   if (countdownTimer) clearInterval(countdownTimer)
   countdown.value = null
+  reloadPaused.value = false
+  updateDismissed.value = true
 }
 watch(updateAvailable, (available: boolean) => {
-  if (available) startCountdown()
+  if (available) {
+    updateDismissed.value = false
+    startCountdown()
+  }
 })
 
 function refreshPage(): void {
@@ -138,6 +175,9 @@ const sections = computed(() => {
  * page; it closes on every navigation. Desktop is unaffected.
  */
 const mobileOpen = ref(false)
+const menuToggle = ref<HTMLButtonElement | null>(null)
+const drawerClose = ref<HTMLButtonElement | null>(null)
+let restoreFocusOnClose = false
 
 /**
  * Icon-rail state. On large screens the sidebar collapses to a narrow rail
@@ -198,17 +238,48 @@ watch(
 /** The section the current route belongs to - drives the sidebar active state. */
 const activeSection = computed(() => sectionForPath(route.path))
 
-/** Escape closes the mobile drawer; the open drawer locks body scroll so
- *  the page underneath stays put. */
+/** Escape closes the mobile drawer; Tab is trapped inside while open. The
+ *  open drawer locks body scroll and restores focus on close. */
 function onEscape(event: KeyboardEvent): void {
-  if (event.key === 'Escape') mobileOpen.value = false
+  if (!mobileOpen.value) return
+  if (event.key === 'Escape') {
+    mobileOpen.value = false
+    return
+  }
+  if (event.key !== 'Tab') return
+  const drawer = document.getElementById('portal-mobile-drawer')
+  if (!drawer) return
+  const focusable = Array.from(
+    drawer.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ),
+  ).filter((element) => element.offsetParent !== null)
+  if (focusable.length === 0) return
+  const first = focusable[0]!
+  const last = focusable[focusable.length - 1]!
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault()
+    first.focus()
+  }
 }
 
-watch(mobileOpen, (open: boolean) => {
+watch(mobileOpen, async (open: boolean) => {
   try {
     document.body.style.overflow = open ? 'hidden' : ''
   } catch {
     // Non-DOM environment: nothing to lock.
+  }
+  if (!import.meta.client) return
+  if (open) {
+    restoreFocusOnClose = true
+    await nextTick()
+    drawerClose.value?.focus()
+  } else if (restoreFocusOnClose) {
+    restoreFocusOnClose = false
+    menuToggle.value?.focus()
   }
 })
 
@@ -328,7 +399,7 @@ const menuItems = computed(() => [
     v-if="embeddedTelegram"
     class="min-h-screen overflow-x-hidden bg-gray-50 dark:bg-gray-950"
   >
-    <main class="min-w-0 p-3 sm:p-4">
+    <main id="main-content" tabindex="-1" class="min-w-0 p-3 sm:p-4">
       <slot />
     </main>
   </div>
@@ -338,6 +409,12 @@ const menuItems = computed(() => [
     @touchstart.passive="onSwipeStart"
     @touchend.passive="onSwipeEnd"
   >
+    <a
+      href="#main-content"
+      class="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-[70] focus:rounded-lg focus:bg-white focus:px-3 focus:py-2 focus:text-sm focus:shadow-lg focus:underline dark:focus:bg-gray-900"
+    >
+      Skip to main content
+    </a>
     <!-- Mobile drawer backdrop. -->
     <div
       v-if="mobileOpen"
@@ -346,9 +423,15 @@ const menuItems = computed(() => [
       @click="mobileOpen = false"
     />
     <aside
+      id="portal-mobile-drawer"
+      :role="mobileOpen ? 'dialog' : undefined"
+      :aria-modal="mobileOpen ? 'true' : undefined"
+      :aria-label="mobileOpen ? 'Portal navigation' : undefined"
       class="fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col border-r border-gray-200 bg-white transition-transform duration-200 ease-out lg:inset-y-0 lg:z-auto dark:border-gray-800 dark:bg-gray-900"
       :class="[
-        mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0',
+        mobileOpen
+          ? 'visible translate-x-0'
+          : 'invisible -translate-x-full lg:visible lg:translate-x-0',
         railCollapsed ? 'lg:w-16' : 'lg:w-64',
       ]"
     >
@@ -364,6 +447,7 @@ const menuItems = computed(() => [
           >
         </NuxtLink>
         <button
+          ref="drawerClose"
           type="button"
           class="rounded-lg p-2 text-gray-500 hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 lg:hidden dark:text-gray-400 dark:hover:bg-gray-800"
           :aria-label="mobileOpen ? 'Close menu' : 'Open menu'"
@@ -453,13 +537,15 @@ const menuItems = computed(() => [
       :class="railCollapsed ? 'lg:pl-16' : 'lg:pl-64'"
     >
       <header
-        class="sticky top-0 z-10 flex h-16 items-center justify-between gap-2 border-b border-gray-200 bg-white/80 px-3 backdrop-blur sm:px-5 dark:border-gray-800 dark:bg-gray-950/80"
+        class="afc-app-header sticky top-0 z-10 flex h-16 items-center justify-between gap-2 border-b border-gray-200 bg-white/80 px-3 backdrop-blur sm:px-5 dark:border-gray-800 dark:bg-gray-950/80"
       >
         <div class="flex min-w-0 flex-1 items-center gap-1">
           <button
+            ref="menuToggle"
             type="button"
             class="shrink-0 rounded-lg p-2 text-gray-500 hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 lg:hidden dark:text-gray-400 dark:hover:bg-gray-800"
             aria-label="Open menu"
+            :aria-expanded="mobileOpen ? 'true' : 'false'"
             aria-controls="portal-sections-nav"
             @click="mobileOpen = true"
           >
@@ -524,7 +610,7 @@ const menuItems = computed(() => [
         with an empty outbox. -->
       <AfcOfflineBanner />
 
-      <main class="min-w-0 flex-1 p-3 sm:p-5 lg:p-8">
+      <main id="main-content" tabindex="-1" class="min-w-0 flex-1 p-3 sm:p-5 lg:p-8">
         <slot />
       </main>
 
@@ -532,17 +618,28 @@ const menuItems = computed(() => [
         staging serves. One click replaces the logout-and-hard-reset dance
         for code updates. -->
       <div
-        v-if="updateAvailable"
-        class="fixed bottom-4 left-4 right-4 z-[60] max-w-sm rounded-xl border border-primary-200 bg-white p-4 shadow-lg sm:left-auto dark:border-primary-900 dark:bg-gray-900"
-        role="status"
+        v-if="updateAvailable && !updateDismissed"
+        class="afc-update-banner fixed bottom-4 left-4 right-4 z-[60] max-w-sm rounded-xl border border-primary-200 bg-white p-4 shadow-lg sm:left-auto dark:border-primary-900 dark:bg-gray-900"
+        role="region"
+        aria-label="Update notice"
       >
+        <p class="sr-only" role="status">
+          A new version of the portal is available. Save any edits, then refresh.
+        </p>
         <p class="text-sm font-semibold">A new version is available</p>
         <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-          The portal was updated since this page loaded
-          <template v-if="countdown !== null">
-            — reloading in {{ countdown }}s. Finish and save any edits, or stay here.
+          <template v-if="reloadPaused">
+            Auto-refresh is paused while you have unsaved changes. Save or close the form,
+            then refresh.
           </template>
-          <template v-else>— refresh to load it. No sign-out needed.</template>
+          <template v-else-if="countdown !== null">
+            The portal was updated since this page loaded — reloading in {{ countdown }}s.
+            Finish and save any edits, or stay here.
+          </template>
+          <template v-else>
+            The portal was updated since this page loaded — refresh to load it. No
+            sign-out needed.
+          </template>
         </p>
         <div class="mt-3 flex items-center gap-2">
           <UButton
@@ -552,7 +649,7 @@ const menuItems = computed(() => [
             @click="refreshPage"
           />
           <UButton
-            v-if="countdown !== null"
+            v-if="countdown !== null || reloadPaused"
             size="sm"
             color="neutral"
             variant="ghost"
