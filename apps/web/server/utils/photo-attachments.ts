@@ -450,6 +450,21 @@ export async function uploadPhotoFiles(
   return created
 }
 
+export async function removePhotoAttachment(
+  event: H3Event,
+  photo: PhotoAttachmentRow,
+): Promise<void> {
+  const token = await photoToken(event)
+  await directusFetch(event, `/items/photo_attachments/${photo.id}`, {
+    method: 'DELETE',
+    accessToken: token,
+  })
+  await fetch(`${directusBaseUrl(event)}/files/${photo.file_id}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  }).catch(() => null)
+}
+
 export async function deletePhotoAttachment(
   event: H3Event,
   scope: PortalScope,
@@ -471,15 +486,7 @@ export async function deletePhotoAttachment(
       data: { code: 'forbidden' },
     })
   }
-  const token = await photoToken(event)
-  await directusFetch(event, `/items/photo_attachments/${id}`, {
-    method: 'DELETE',
-    accessToken: token,
-  })
-  await fetch(`${directusBaseUrl(event)}/files/${photo.file_id}`, {
-    method: 'DELETE',
-    headers: { Authorization: `Bearer ${token}` },
-  }).catch(() => null)
+  await removePhotoAttachment(event, photo)
   return { id }
 }
 

@@ -352,14 +352,30 @@ function youthPortalTiles(access: TelegramMiniAccess): MiniTileDef[] {
   return tiles
 }
 
+/**
+ * Hidden web sidebar entries that still deserve a direct Telegram tile.
+ * Board decision Jan 2027: Office registers and Communications workflows are
+ * reachable from their hub on the web, but field/staff users asked for direct
+ * Telegram tiles for them. Every other `inSidebar: false` entry stays hidden
+ * to avoid duplicate navigation (legacy finance redirects, Leave, etc.).
+ */
+const TELEGRAM_HIDDEN_PORTAL_PATHS: Partial<
+  Record<NavigationGroup, ReadonlySet<string>>
+> = {
+  office: new Set(['/minutes', '/marriage', '/funerals', '/transfers', '/tasks']),
+  admin: new Set(['/communications/new', '/communications/chains', '/campaigns']),
+}
+
 function webPortalSectionTiles(
   access: TelegramMiniAccess,
   group: NavigationGroup,
 ): MiniTileDef[] {
   if (group === 'youth') return youthPortalTiles(access)
+  const hiddenAllowed = TELEGRAM_HIDDEN_PORTAL_PATHS[group] ?? new Set<string>()
   const tiles: MiniTileDef[] = []
   for (const item of NAVIGATION) {
-    if (item.group !== group || item.inSidebar === false) continue
+    if (item.group !== group) continue
+    if (item.inSidebar === false && !hiddenAllowed.has(item.to)) continue
     const tile = portalTile(access, {
       key: `portal:${item.to}`,
       label: item.label,

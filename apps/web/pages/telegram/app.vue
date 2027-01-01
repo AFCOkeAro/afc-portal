@@ -1858,8 +1858,15 @@ function onQuarterlyPhotoPick(event: Event): void {
   const picked = Array.from(input.files ?? [])
   quarterlyPhotoError.value = ''
   if (picked.length === 0) return
-  if (quarterlyPhotos.value.length + picked.length > MAX_QUARTERLY_PHOTOS) {
-    quarterlyPhotoError.value = 'Attach at most 6 photos.'
+  const remaining = Math.max(
+    0,
+    MAX_QUARTERLY_PHOTOS - quarterlyExistingPhotos.value.length,
+  )
+  if (quarterlyPhotos.value.length + picked.length > remaining) {
+    quarterlyPhotoError.value =
+      remaining > 0
+        ? `Attach at most ${remaining} more photo${remaining === 1 ? '' : 's'}.`
+        : 'This report already has 6 photos. Remove one first.'
     input.value = ''
     return
   }
@@ -1880,6 +1887,235 @@ function onQuarterlyPhotoPick(event: Event): void {
 }
 function removeQuarterlyPhoto(index: number): void {
   quarterlyPhotos.value = quarterlyPhotos.value.filter(
+    (_file: File, position: number) => position !== index,
+  )
+}
+interface MiniReportPhoto {
+  id: string
+  filename: string | null
+  mime_type: string | null
+  size_bytes: number | null
+  created_at: string | null
+  url: string
+  previewUrl?: string
+}
+const MAX_YOUTH_PHOTOS = 6
+const youthPhotos = ref<File[]>([])
+const youthPhotoInput = ref<HTMLInputElement | null>(null)
+const youthPhotoError = ref('')
+const youthExistingPhotos = ref<MiniReportPhoto[]>([])
+const youthLoading = ref(false)
+const youthLoadError = ref('')
+const youthEditingId = ref('')
+const quarterlyExistingPhotos = ref<MiniReportPhoto[]>([])
+const quarterlyLoading = ref(false)
+const quarterlyLoadError = ref('')
+const quarterlyEditingId = ref('')
+const quarterlyPhotoBusy = ref(false)
+let quarterlyLoadSeq = 0
+let youthLoadSeq = 0
+
+const YOUTH_COUNT_FIELDS = [
+  'youth_services_count',
+  'youth_attendance_total',
+  'prayer_meetings_count',
+  'prayer_attendance_total',
+  'outreach_count',
+  'souls_won',
+  'follow_ups',
+  'campus_fellowships_count',
+  'campus_student_attendance',
+  'revivals_count',
+] as const
+const YOUTH_TEXT_FIELDS = [
+  'outreach_types',
+  'campuses_covered',
+  'major_activities',
+  'special_programs',
+  'youth_initiatives',
+  'challenges',
+  'achievements',
+  'next_month_plans',
+] as const
+
+function releaseMiniPhotoPreviews(rows: MiniReportPhoto[]): void {
+  for (const row of rows) {
+    if (row.previewUrl) URL.revokeObjectURL(row.previewUrl)
+  }
+}
+async function loadMiniPhotoPreviews(
+  rows: MiniReportPhoto[],
+): Promise<MiniReportPhoto[]> {
+  return Promise.all(
+    rows.map(async (row) => {
+      try {
+        const res = await fetch(row.url, { headers: miniHeaders.value })
+        if (!res.ok) return row
+        return { ...row, previewUrl: URL.createObjectURL(await res.blob()) }
+      } catch {
+        return row
+      }
+    }),
+  )
+}
+async function deleteMiniReportPhoto(photo: MiniReportPhoto): Promise<void> {
+  const fetcher = $fetch as unknown as (
+    url: string,
+    options: { method: 'DELETE'; headers: Record<string, string> },
+  ) => Promise<unknown>
+  await fetcher(photo.url, { method: 'DELETE', headers: miniHeaders.value })
+}
+async function loadQuarterlyReport(): Promise<void> {
+  if (!miniHeaders.value['x-telegram-init-data']) return
+  if (!quarterlyForm.branch || !quarterlyForm.quarter) return
+  const seq = ++quarterlyLoadSeq
+  quarterlyLoading.value = true
+  quarterlyLoadError.value = ''
+  try {
+    const payload = await fetchMini<{
+      report: Record<string, unknown> | null
+      photos: MiniReportPhoto[]
+    }>('/api/telegram/mini/quarterly-report', {
+      branch: quarterlyForm.branch,
+      quarter: quarterlyForm.quarter,
+    })
+    if (seq !== quarterlyLoadSeq) return
+    const report = payload.report
+    quarterlyEditingId.value = report?.id ? String(report.id) : ''
+    Object.assign(quarterlyForm, {
+      worship_activities: String(report?.worship_activities ?? ''),
+      special_programs: String(report?.special_programs ?? ''),
+      outreach_evangelism: String(report?.outreach_evangelism ?? ''),
+      welfare_followup: String(report?.welfare_followup ?? ''),
+      member_care: String(report?.member_care ?? ''),
+      infrastructure_status: String(report?.infrastructure_status ?? ''),
+      ongoing_projects: String(report?.ongoing_projects ?? ''),
+      recent_projects: String(report?.recent_projects ?? ''),
+      challenges: String(report?.challenges ?? ''),
+      next_quarter_plan: String(report?.next_quarter_plan ?? ''),
+      testimony: String(report?.testimony ?? ''),
+      other_notes: String(report?.other_notes ?? ''),
+    })
+    releaseMiniPhotoPreviews(quarterlyExistingPhotos.value)
+    const loaded = await loadMiniPhotoPreviews(payload.photos ?? [])
+    if (seq !== quarterlyLoadSeq) {
+      releaseMiniPhotoPreviews(loaded)
+      return
+    }
+    quarterlyExistingPhotos.value = loaded
+  } catch (cause) {
+    if (seq === quarterlyLoadSeq) quarterlyLoadError.value = submitErrorText(cause)
+  } finally {
+    if (seq === quarterlyLoadSeq) quarterlyLoading.value = false
+  }
+}
+async function deleteQuarterlyExistingPhoto(photo: MiniReportPhoto): Promise<void> {
+  if (
+    typeof window !== 'undefined' &&
+    !window.confirm(`Remove ${photo.filename ?? 'this photo'}?`)
+  ) {
+    return
+  }
+  quarterlyPhotoBusy.value = true
+  quarterlyLoadError.value = ''
+  try {
+    await deleteMiniReportPhoto(photo)
+    await loadQuarterlyReport()
+  } catch (cause) {
+    quarterlyLoadError.value = submitErrorText(cause)
+  } finally {
+    quarterlyPhotoBusy.value = false
+  }
+}
+async function loadYouthReport(): Promise<void> {
+  if (!miniHeaders.value['x-telegram-init-data']) return
+  if (!youthForm.branch || !youthForm.report_month) return
+  const seq = ++youthLoadSeq
+  youthLoading.value = true
+  youthLoadError.value = ''
+  try {
+    const payload = await fetchMini<{
+      report: Record<string, unknown> | null
+      photos: MiniReportPhoto[]
+    }>('/api/telegram/mini/youth-report', {
+      branch: youthForm.branch,
+      month: youthForm.report_month,
+    })
+    if (seq !== youthLoadSeq) return
+    const report = payload.report
+    youthEditingId.value = report?.id ? String(report.id) : ''
+    youthForm.youth_service_held = report ? Boolean(report.youth_service_held) : true
+    youthForm.prayer_meeting_held = report ? Boolean(report.prayer_meeting_held) : true
+    youthForm.outreach_held = report ? Boolean(report.outreach_held) : false
+    const record = youthForm as unknown as Record<string, unknown>
+    for (const key of YOUTH_COUNT_FIELDS) {
+      record[key] = report ? Number(report[key] ?? 0) : 0
+    }
+    for (const key of YOUTH_TEXT_FIELDS) {
+      record[key] = report ? String(report[key] ?? '') : ''
+    }
+    releaseMiniPhotoPreviews(youthExistingPhotos.value)
+    const loaded = await loadMiniPhotoPreviews(payload.photos ?? [])
+    if (seq !== youthLoadSeq) {
+      releaseMiniPhotoPreviews(loaded)
+      return
+    }
+    youthExistingPhotos.value = loaded
+  } catch (cause) {
+    if (seq === youthLoadSeq) youthLoadError.value = submitErrorText(cause)
+  } finally {
+    if (seq === youthLoadSeq) youthLoading.value = false
+  }
+}
+async function deleteYouthExistingPhoto(photo: MiniReportPhoto): Promise<void> {
+  if (
+    typeof window !== 'undefined' &&
+    !window.confirm(`Remove ${photo.filename ?? 'this photo'}?`)
+  ) {
+    return
+  }
+  youthLoadError.value = ''
+  try {
+    await deleteMiniReportPhoto(photo)
+    await loadYouthReport()
+  } catch (cause) {
+    youthLoadError.value = submitErrorText(cause)
+  }
+}
+function chooseYouthPhotos(): void {
+  youthPhotoInput.value?.click()
+}
+function onYouthPhotoPick(event: Event): void {
+  const input = event.target as HTMLInputElement
+  const picked = Array.from(input.files ?? [])
+  youthPhotoError.value = ''
+  if (picked.length === 0) return
+  const remaining = Math.max(0, MAX_YOUTH_PHOTOS - youthExistingPhotos.value.length)
+  if (youthPhotos.value.length + picked.length > remaining) {
+    youthPhotoError.value =
+      remaining > 0
+        ? `Attach at most ${remaining} more photo${remaining === 1 ? '' : 's'}.`
+        : 'This report already has 6 photos. Remove one first.'
+    input.value = ''
+    return
+  }
+  for (const file of picked) {
+    if (!file.type.startsWith('image/')) {
+      youthPhotoError.value = 'Photos must be image files.'
+      input.value = ''
+      return
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      youthPhotoError.value = 'Each photo must be 15 MB or smaller.'
+      input.value = ''
+      return
+    }
+  }
+  youthPhotos.value = [...youthPhotos.value, ...picked]
+  input.value = ''
+}
+function removeYouthPhoto(index: number): void {
+  youthPhotos.value = youthPhotos.value.filter(
     (_file: File, position: number) => position !== index,
   )
 }
@@ -2234,9 +2470,37 @@ async function submitYouthReport(): Promise<void> {
   submitMessage.value = ''
   submitError.value = ''
   try {
-    await postMini('/api/telegram/mini/youth-report', { ...youthForm })
-    submitMessage.value = 'Youth monthly report submitted ✓'
+    const payload = { ...youthForm }
+    const photoCount = youthPhotos.value.length
+    const wasUpdate = Boolean(youthEditingId.value)
+    if (photoCount > 0) {
+      const form = new FormData()
+      form.append('payload', JSON.stringify(payload))
+      for (const file of youthPhotos.value) form.append('photos', file)
+      const fetcher = $fetch as unknown as (
+        url: string,
+        options: {
+          method: 'POST'
+          headers: Record<string, string>
+          body: FormData
+        },
+      ) => Promise<unknown>
+      await fetcher('/api/telegram/mini/youth-report', {
+        method: 'POST',
+        headers: miniHeaders.value,
+        body: form,
+      })
+    } else {
+      await postMini('/api/telegram/mini/youth-report', payload)
+    }
+    youthPhotos.value = []
+    youthPhotoError.value = ''
+    submitMessage.value =
+      photoCount > 0
+        ? `Youth monthly report ${wasUpdate ? 'updated' : 'submitted'} with ${photoCount} photo${photoCount === 1 ? '' : 's'} ✓`
+        : `Youth monthly report ${wasUpdate ? 'updated' : 'submitted'} ✓`
     await refreshMini()
+    await loadYouthReport()
   } catch (cause) {
     submitError.value = submitErrorText(cause)
   } finally {
@@ -2251,6 +2515,7 @@ async function submitQuarterlyReport(): Promise<void> {
   try {
     const payload = { ...quarterlyForm }
     const photoCount = quarterlyPhotos.value.length
+    const wasUpdate = Boolean(quarterlyEditingId.value)
     if (photoCount > 0) {
       const form = new FormData()
       form.append('payload', JSON.stringify(payload))
@@ -2275,9 +2540,10 @@ async function submitQuarterlyReport(): Promise<void> {
     quarterlyPhotoError.value = ''
     submitMessage.value =
       photoCount > 0
-        ? `Church quarterly report submitted with ${photoCount} photo${photoCount === 1 ? '' : 's'} ✓`
-        : 'Church quarterly report submitted ✓'
+        ? `Church quarterly report ${wasUpdate ? 'updated' : 'submitted'} with ${photoCount} photo${photoCount === 1 ? '' : 's'} ✓`
+        : `Church quarterly report ${wasUpdate ? 'updated' : 'submitted'} ✓`
     await refreshMini()
+    await loadQuarterlyReport()
   } catch (cause) {
     submitError.value = submitErrorText(cause)
   } finally {
@@ -4427,6 +4693,8 @@ watch(activeTab, (tab: MiniTab) => {
     void loadProfile()
     void loadManagementTeam()
   }
+  if (tab === 'youth') void loadYouthReport()
+  if (tab === 'quarterly') void loadQuarterlyReport()
   if (tab === 'leave') void loadLeave()
   if (tab === 'attendance') scheduleAttendanceExistingLoad()
   if (tab === 'sunday_school') void loadSundaySchool()
@@ -4436,6 +4704,23 @@ watch(activeTab, (tab: MiniTab) => {
   if (tab === 'scanner') void loadBadgeScanner()
   if (tab === 'attendee_updates') startAttendeeUpdatesPolling()
   if (tab === 'attendee_resources') void loadAttendeeResources()
+})
+
+watch(
+  () => [quarterlyForm.branch, quarterlyForm.quarter],
+  () => {
+    if (activeTab.value === 'quarterly') void loadQuarterlyReport()
+  },
+)
+watch(
+  () => [youthForm.branch, youthForm.report_month],
+  () => {
+    if (activeTab.value === 'youth') void loadYouthReport()
+  },
+)
+onBeforeUnmount(() => {
+  releaseMiniPhotoPreviews(quarterlyExistingPhotos.value)
+  releaseMiniPhotoPreviews(youthExistingPhotos.value)
 })
 
 onMounted(async () => {
@@ -6076,7 +6361,13 @@ onMounted(async () => {
               class="space-y-4 rounded-xl bg-white p-4 dark:bg-gray-900"
               @submit.prevent="submitYouthReport"
             >
-              <h2 class="text-sm font-semibold">Submit youth monthly report</h2>
+              <h2 class="text-sm font-semibold">
+                {{
+                  youthEditingId
+                    ? 'Edit youth monthly report'
+                    : 'Submit youth monthly report'
+                }}
+              </h2>
               <div class="grid gap-3 sm:grid-cols-2">
                 <label class="text-xs text-gray-500">
                   Branch
@@ -6201,6 +6492,19 @@ onMounted(async () => {
                   />
                 </label>
               </div>
+              <p v-if="youthLoading" class="text-xs text-gray-500">
+                Loading saved report…
+              </p>
+              <p v-if="youthLoadError" class="text-xs text-red-600">
+                {{ youthLoadError }}
+              </p>
+              <p
+                v-if="youthEditingId"
+                class="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200"
+              >
+                Editing the saved report for {{ youthForm.report_month }}. Saving updates
+                it.
+              </p>
               <label class="block text-xs text-gray-500">
                 Major activities
                 <textarea
@@ -6237,12 +6541,93 @@ onMounted(async () => {
                   class="mt-1"
                 />
               </label>
+              <div
+                v-if="youthExistingPhotos.length > 0"
+                class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+              >
+                <p class="text-xs font-semibold text-gray-600 dark:text-gray-300">
+                  Photos already on this report
+                </p>
+                <div class="mt-2 grid grid-cols-3 gap-2">
+                  <div
+                    v-for="photo in youthExistingPhotos"
+                    :key="photo.id"
+                    class="overflow-hidden rounded-lg border border-gray-200 dark:border-gray-800"
+                  >
+                    <img
+                      v-if="photo.previewUrl"
+                      :src="photo.previewUrl"
+                      :alt="photo.filename ?? 'Youth report photo'"
+                      class="h-24 w-full object-cover"
+                    />
+                    <p class="truncate px-2 py-1 text-[11px] text-gray-500">
+                      {{ photo.filename ?? 'photo' }}
+                    </p>
+                    <button
+                      type="button"
+                      class="min-h-9 w-full bg-red-50 px-2 text-xs font-semibold text-red-700 dark:bg-red-950/40 dark:text-red-300"
+                      @click="deleteYouthExistingPhoto(photo)"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div class="rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+                <p class="text-xs text-gray-500">
+                  Attach up to 6 photos of the month's activities.
+                </p>
+                <input
+                  ref="youthPhotoInput"
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  class="hidden"
+                  @change="onYouthPhotoPick"
+                />
+                <button
+                  type="button"
+                  class="mt-2 min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-semibold dark:border-gray-700"
+                  @click="chooseYouthPhotos"
+                >
+                  Add photos
+                </button>
+                <p v-if="youthPhotoError" class="mt-2 text-xs text-red-600">
+                  {{ youthPhotoError }}
+                </p>
+                <ul v-if="youthPhotos.length > 0" class="mt-2 space-y-1">
+                  <li
+                    v-for="(file, index) in youthPhotos"
+                    :key="`${file.name}-${index}`"
+                    class="flex items-center gap-2 rounded-lg bg-gray-50 px-2 py-1.5 text-xs dark:bg-gray-950"
+                  >
+                    <span class="min-w-0 flex-1 truncate">{{ file.name }}</span>
+                    <span class="text-gray-500">
+                      {{ Math.max(1, Math.round(file.size / 1024)) }} KB
+                    </span>
+                    <button
+                      type="button"
+                      class="px-2 py-1 text-red-600"
+                      :aria-label="`Remove ${file.name}`"
+                      @click="removeYouthPhoto(index)"
+                    >
+                      Remove
+                    </button>
+                  </li>
+                </ul>
+              </div>
               <button
                 type="submit"
                 :disabled="submitting || !youthForm.branch"
                 class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
               >
-                {{ submitting ? 'Submitting…' : 'Submit youth report' }}
+                {{
+                  submitting
+                    ? 'Saving…'
+                    : youthEditingId
+                      ? 'Update youth report'
+                      : 'Submit youth report'
+                }}
               </button>
             </form>
           </template>
@@ -6252,7 +6637,13 @@ onMounted(async () => {
               class="space-y-4 rounded-xl bg-white p-4 dark:bg-gray-900"
               @submit.prevent="submitQuarterlyReport"
             >
-              <h2 class="text-sm font-semibold">Submit church quarterly report</h2>
+              <h2 class="text-sm font-semibold">
+                {{
+                  quarterlyEditingId
+                    ? 'Edit church quarterly report'
+                    : 'Submit church quarterly report'
+                }}
+              </h2>
               <div class="grid gap-3 sm:grid-cols-2">
                 <label class="text-xs text-gray-500">
                   Branch
@@ -6279,6 +6670,19 @@ onMounted(async () => {
                   </select>
                 </label>
               </div>
+              <p v-if="quarterlyLoading" class="text-xs text-gray-500">
+                Loading saved report…
+              </p>
+              <p v-if="quarterlyLoadError" class="text-xs text-red-600">
+                {{ quarterlyLoadError }}
+              </p>
+              <p
+                v-if="quarterlyEditingId"
+                class="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200"
+              >
+                Editing the saved report for {{ quarterlyForm.quarter }}. Saving updates
+                it.
+              </p>
               <label class="block text-xs text-gray-500">
                 Worship activities
                 <textarea
@@ -6387,6 +6791,39 @@ onMounted(async () => {
                   class="mt-1"
                 />
               </label>
+              <div
+                v-if="quarterlyExistingPhotos.length > 0"
+                class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+              >
+                <p class="text-xs font-semibold text-gray-600 dark:text-gray-300">
+                  Photos already on this report
+                </p>
+                <div class="mt-2 grid grid-cols-3 gap-2">
+                  <div
+                    v-for="photo in quarterlyExistingPhotos"
+                    :key="photo.id"
+                    class="overflow-hidden rounded-lg border border-gray-200 dark:border-gray-800"
+                  >
+                    <img
+                      v-if="photo.previewUrl"
+                      :src="photo.previewUrl"
+                      :alt="photo.filename ?? 'Quarterly report photo'"
+                      class="h-24 w-full object-cover"
+                    />
+                    <p class="truncate px-2 py-1 text-[11px] text-gray-500">
+                      {{ photo.filename ?? 'photo' }}
+                    </p>
+                    <button
+                      type="button"
+                      :disabled="quarterlyPhotoBusy"
+                      class="min-h-9 w-full bg-red-50 px-2 text-xs font-semibold text-red-700 disabled:opacity-60 dark:bg-red-950/40 dark:text-red-300"
+                      @click="deleteQuarterlyExistingPhoto(photo)"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              </div>
               <div class="rounded-lg border border-gray-200 p-3 dark:border-gray-800">
                 <p class="text-xs text-gray-500">
                   Attach up to 6 photos of the quarter's activities.
@@ -6435,7 +6872,13 @@ onMounted(async () => {
                 :disabled="submitting || !quarterlyForm.branch"
                 class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
               >
-                {{ submitting ? 'Submitting…' : 'Submit quarterly report' }}
+                {{
+                  submitting
+                    ? 'Saving…'
+                    : quarterlyEditingId
+                      ? 'Update quarterly report'
+                      : 'Submit quarterly report'
+                }}
               </button>
             </form>
           </template>

@@ -21,20 +21,20 @@ department/group modules, organiser/attendee sections and event badge scanner.
 
 ## Group-by-group comparison
 
-| Web group | Mirrored to Telegram | Differences / notes |
-| --- | --- | --- |
-| Dashboard | Query builder, Custom dashboards, Search, Notifications | Mirrored as `dashboard modules` when `people:read` is present. |
-| Church Office | Map, Calendar, Management, Workflows, Forms, Documents, Churches, Quarterly reports, Services, Worship templates, Workers | Mirrored in the Office section. Native Leave/Quarterly tiles exist. **Minutes, Marriage, Funerals, Transfers and Tasks** are hidden sidebar entries and are reachable through Management/related hubs rather than standalone Telegram tiles. |
-| Events | Programmes, Schedule, Event Drive | Mirrored in Events. Native Feedback tile and per-event organiser workspace cover registration, schedule, speakers, resources, budget, announcements and badge scanner. |
-| Reports | Attendance report, Programme reports, Annual reports, 2023–2026 comparison, new Church growth 2023–2026, Outreach & AVS reports, Attendance register, Weekly attendance, Blessings | Mirrored in the Reports portal section. Native Attendance/AVS capture screens are streamlined entry forms; full analytics/downloads use the mirrored report pages. |
-| Sunday School / Worship | Sunday School, Weekly Teaching Roster, Teachers Conference, Kiosk | Mirrored; native Sunday School register/enrolment tile also exists. |
-| Finance | Finance, Weekly remittances, Submission chart, Expenses & cash controls, Monthly financial summary, Budgets, Chart of accounts, Allowances, Current formula, Event Finance | Mirrored in the Finance portal section. Hidden legacy routes (`/finance/records`, `/finance/returns`, `/finance/summary`) and duplicate `/finance/account-codes` are intentionally not mirrored. |
-| People | People dashboard | Mirrored. People/household detail screens are reached from the People hub inside the embedded page. |
-| Welfare | Visitors, Celebrations, Welfare | Mirrored when the matching grants exist. |
-| Outreach & AVS | AVS & Outreach | Mirrored into the native AVS section. Native AVS Weekly Report and Set coordinates tiles sit beside it. |
-| Departments & Groups | Departments & Groups | Staff see the mirrored hub. Members with department/group roles get one section per assigned department/group and module buttons. |
-| Youth | All Youth sidebar modules + Campus modules | Mirrored/native Youth Report and Coverage plus configured youth module links. Area/zone pastors do not receive Youth modules. |
-| Admin | Automations, Approval Flow, Announcements, Templates, Communications, Hardening status, Tags, Data import, Roles and Permission, Role modules, Preview scope | Mirrored in the Admin portal section. Hidden routes `/communications/new`, `/communications/chains` and `/campaigns` are not standalone Telegram tiles; use the mirrored Communications/Workflows pages. |
+| Web group               | Mirrored to Telegram                                                                                                                                                               | Differences / notes                                                                                                                                                                                                                                |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dashboard               | Query builder, Custom dashboards, Search, Notifications                                                                                                                            | Mirrored as `dashboard modules` when `people:read` is present.                                                                                                                                                                                     |
+| Church Office           | Map, Calendar, Management, Workflows, Forms, Documents, Churches, Quarterly reports, Services, Worship templates, Workers                                                          | Mirrored in the Office section. Native Leave/Quarterly tiles exist. **Minutes, Marriage, Funerals, Transfers and Tasks** now also have direct mirrored Telegram tiles (Jan 2027 board decision) even though they stay hidden from the web sidebar. |
+| Events                  | Programmes, Schedule, Event Drive                                                                                                                                                  | Mirrored in Events. Native Feedback tile and per-event organiser workspace cover registration, schedule, speakers, resources, budget, announcements and badge scanner.                                                                             |
+| Reports                 | Attendance report, Programme reports, Annual reports, 2023–2026 comparison, new Church growth 2023–2026, Outreach & AVS reports, Attendance register, Weekly attendance, Blessings | Mirrored in the Reports portal section. Native Attendance/AVS capture screens are streamlined entry forms; full analytics/downloads use the mirrored report pages.                                                                                 |
+| Sunday School / Worship | Sunday School, Weekly Teaching Roster, Teachers Conference, Kiosk                                                                                                                  | Mirrored; native Sunday School register/enrolment tile also exists.                                                                                                                                                                                |
+| Finance                 | Finance, Weekly remittances, Submission chart, Expenses & cash controls, Monthly financial summary, Budgets, Chart of accounts, Allowances, Current formula, Event Finance         | Mirrored in the Finance portal section. Hidden legacy routes (`/finance/records`, `/finance/returns`, `/finance/summary`) and duplicate `/finance/account-codes` are intentionally not mirrored.                                                   |
+| People                  | People dashboard                                                                                                                                                                   | Mirrored. People/household detail screens are reached from the People hub inside the embedded page.                                                                                                                                                |
+| Welfare                 | Visitors, Celebrations, Welfare                                                                                                                                                    | Mirrored when the matching grants exist.                                                                                                                                                                                                           |
+| Outreach & AVS          | AVS & Outreach                                                                                                                                                                     | Mirrored into the native AVS section. Native AVS Weekly Report and Set coordinates tiles sit beside it.                                                                                                                                            |
+| Departments & Groups    | Departments & Groups                                                                                                                                                               | Staff see the mirrored hub. Members with department/group roles get one section per assigned department/group and module buttons.                                                                                                                  |
+| Youth                   | All Youth sidebar modules + Campus modules                                                                                                                                         | Mirrored/native Youth Report and Coverage plus configured youth module links. Area/zone pastors do not receive Youth modules.                                                                                                                      |
+| Admin                   | Automations, Approval Flow, Announcements, Templates, Communications, Hardening status, Tags, Data import, Roles and Permission, Role modules, Preview scope                       | Mirrored in the Admin portal section. Hidden routes `/communications/new`, `/communications/chains` and `/campaigns` now also appear as direct Telegram tiles (Jan 2027 board decision).                                                           |
 
 ## Known intentional differences
 
@@ -44,8 +44,15 @@ department/group modules, organiser/attendee sections and event badge scanner.
   supports up to **6 photo uploads** (JPEG/PNG/WebP/GIF/HEIC/AVIF, max 15 MB each),
   stored in the same S3-backed `church_quarterly_report` photo attachments as the
   web/public form.
-- Hidden web sidebar routes are not mirrored to Telegram to avoid duplicate
-  navigation. Most are reached through their hub tab or a native tile.
+- Hidden web sidebar routes are mirrored to Telegram only when intentionally
+  listed in the Telegram allowlist: Minutes, Marriage, Funerals, Transfers and
+  Tasks (Office) plus New communication, Communications workflows and Campaigns
+  (Admin). Other hidden routes (Leave, legacy Finance redirects, duplicate
+  Chart of accounts) stay out to avoid duplicate navigation and are reachable
+  through their hub or native tile.
+- Telegram quarterly and youth monthly report forms preload any existing
+  report for the selected branch and period, show previously uploaded photos
+  and allow editing, uploading and deleting photos up to 6 per report.
 - There is no separate Telegram tile for `/finance/account-codes` because it is
   a legacy alias of Chart of accounts; both legacy Finance routes remain
   web-only redirects/bookmarks.
@@ -53,6 +60,7 @@ department/group modules, organiser/attendee sections and event badge scanner.
 ## Member login (web)
 
 Before this audit, the member home page only showed:
+
 - department/group workspaces from the member's department/group module grants;
 - youth profile details;
 - event registrations/open events and organiser workspace link.
@@ -60,6 +68,7 @@ Before this audit, the member home page only showed:
 The auth guard/API already allowed positional members to open granted staff
 routes, but the member home page did not list them. It now calls
 `/api/member/modules` and shows a **Your role modules** card with links for:
+
 - Youth modules (dashboard, profiles, officers, purse, reports, candidate
   pipeline, exams, school leavers, POCs, admissions, checklists, higher
   education, corps, graduates, academic reports, digital skills, MINDShift,
