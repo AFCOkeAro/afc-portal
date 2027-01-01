@@ -10,6 +10,16 @@ const permissions = usePermissions()
 const memberModuleRows = ref<
   Array<{ id: string; name: string; kind: 'group' | 'department'; modules: string[] }>
 >([])
+interface MemberModuleLink {
+  key: string
+  label: string
+  description: string
+  icon: string
+  group: string
+  to: string
+}
+const memberPortalLinks = ref<MemberModuleLink[]>([])
+const memberRoles = ref<string[]>([])
 const MODULE_META: Record<string, { label: string; icon: string }> = {
   overview: { label: 'Overview', icon: 'i-lucide-layout-dashboard' },
   members: { label: 'Members', icon: 'i-lucide-users' },
@@ -40,6 +50,16 @@ async function loadOrganiserFlag(): Promise<void> {
 async function loadPortalModules(): Promise<void> {
   try {
     const capabilities = await permissions.load()
+    try {
+      const modules = await api.get<{
+        data: { links: MemberModuleLink[]; roles: string[] }
+      }>('/api/member/modules')
+      memberPortalLinks.value = modules.data?.links ?? []
+      memberRoles.value = modules.data?.roles ?? []
+    } catch {
+      memberPortalLinks.value = []
+      memberRoles.value = []
+    }
     if (!capabilities.positionalAccess) {
       memberModuleRows.value = []
       return
@@ -217,6 +237,49 @@ function youthName(milestone: { milestone_type: string | null }): string {
             <dd class="mt-1 truncate text-sm font-mono">{{ data.profile.id }}</dd>
           </div>
         </dl>
+      </UCard>
+
+      <UCard v-if="memberPortalLinks.length > 0">
+        <template #header>
+          <div>
+            <h2 class="text-base font-semibold">Your role modules</h2>
+            <p class="mt-1 text-sm text-gray-500">
+              Open the portal modules assigned to your leadership or ministry role.
+            </p>
+            <div v-if="memberRoles.length > 0" class="mt-2 flex flex-wrap gap-1.5">
+              <UBadge
+                v-for="role in memberRoles"
+                :key="role"
+                color="primary"
+                variant="subtle"
+              >
+                {{ role }}
+              </UBadge>
+            </div>
+          </div>
+        </template>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <div
+            v-for="link in memberPortalLinks"
+            :key="`${link.group}:${link.key}`"
+            class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+          >
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <p class="font-semibold">{{ link.label }}</p>
+                <p class="text-xs capitalize text-gray-500">{{ link.group }}</p>
+              </div>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                :to="link.to"
+                label="Open"
+              />
+            </div>
+            <p class="mt-1 text-xs text-gray-500">{{ link.description }}</p>
+          </div>
+        </div>
       </UCard>
 
       <UCard v-if="memberModuleRows.length > 0">
