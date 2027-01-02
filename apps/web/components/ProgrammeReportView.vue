@@ -311,6 +311,14 @@ const editIsRetreatRally = computed(() =>
 const editDateError = computed(() =>
   specialProgrammeDateError(editForm.value.special_program, editForm.value.service_date),
 )
+const editProgrammeOptions = computed(() =>
+  ATTENDANCE_SPECIAL_PROGRAMS.map((value: string) => ({
+    label: ATTENDANCE_SPECIAL_PROGRAM_LABELS[value] ?? value,
+    value,
+  })).sort((a: { label: string; value: string }, b: { label: string; value: string }) =>
+    a.label.localeCompare(b.label),
+  ),
+)
 const feedbackTemplates = ref<Array<{ id: string; name: string }>>([])
 const editFeedbackOptions = computed(() => {
   const items = feedbackTemplates.value.map((template: { id: string; name: string }) => ({
@@ -1011,17 +1019,7 @@ async function saveEdit(): Promise<void> {
             <UFormField label="Programme type" required>
               <USelect
                 v-model="editForm.special_program"
-                :items="
-                  ATTENDANCE_SPECIAL_PROGRAMS.map((value: string) => ({
-                    label: ATTENDANCE_SPECIAL_PROGRAM_LABELS[value] ?? value,
-                    value,
-                  })).sort(
-                    (
-                      a: { label: string; value: string },
-                      b: { label: string; value: string },
-                    ) => a.label.localeCompare(b.label),
-                  )
-                "
+                :items="editProgrammeOptions"
                 class="w-full"
               />
             </UFormField>
