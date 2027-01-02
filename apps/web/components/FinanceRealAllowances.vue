@@ -388,7 +388,13 @@ async function removeRow(row: AllowanceRow): Promise<void> {
           <span class="text-xs text-gray-500">{{ rows.length }} row(s)</span>
         </div>
       </template>
-      <div v-if="pending" class="flex justify-center py-8">
+      <div
+        v-if="pending"
+        role="status"
+        aria-live="polite"
+        aria-label="Loading"
+        class="flex justify-center py-8"
+      >
         <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
       </div>
       <EmptyState

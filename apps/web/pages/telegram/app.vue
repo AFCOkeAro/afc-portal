@@ -45,6 +45,10 @@ interface TelegramWebApp {
   BackButton?: TelegramBackButton
   initData?: string
   initDataUnsafe?: Record<string, unknown>
+  themeParams?: Record<string, string>
+  colorScheme?: 'light' | 'dark'
+  onEvent?: (event: string, handler: () => void) => void
+  offEvent?: (event: string, handler: () => void) => void
   openLink?: (url: string, options?: { try_instant_view?: boolean }) => void
   downloadFile?: (
     params: { url: string; file_name: string },
@@ -1807,49 +1811,148 @@ const quarterlyForm = reactive({
   testimony: '',
   other_notes: '',
 })
-const quarterlyPhotos = ref<File[]>([])
+interface MiniPickedPhoto {
+  file: File
+  previewUrl: string
+}
+const MINI_PHOTO_MAX_EDGE = 2000
+const MINI_PHOTO_MAX_BYTES = 15 * 1024 * 1024
+const quarterlyPhotos = ref<MiniPickedPhoto[]>([])
 const quarterlyPhotoInput = ref<HTMLInputElement | null>(null)
 const quarterlyPhotoError = ref('')
+const quarterlyPickBusy = ref(false)
 const MAX_QUARTERLY_PHOTOS = 6
+
+function releasePickedPhotos(rows: MiniPickedPhoto[]): void {
+  for (const row of rows) URL.revokeObjectURL(row.previewUrl)
+}
+
+function miniPhotoPickError(
+  picked: File[],
+  currentCount: number,
+  existingCount: number,
+  maxPhotos: number,
+): string {
+  const remaining = Math.max(0, maxPhotos - existingCount)
+  if (currentCount + picked.length > remaining) {
+    return remaining > 0
+      ? `Attach at most ${remaining} more photo${remaining === 1 ? '' : 's'}.`
+      : 'This report already has 6 photos. Remove one first.'
+  }
+  if (picked.some((file) => !file.type.startsWith('image/'))) {
+    return 'Photos must be image files.'
+  }
+  if (picked.some((file) => file.size > MINI_PHOTO_MAX_BYTES)) {
+    return 'Each photo must be 15 MB or smaller.'
+  }
+  return ''
+}
+
+async function compressMiniPhoto(file: File): Promise<File> {
+  if (
+    typeof document === 'undefined' ||
+    typeof createImageBitmap !== 'function' ||
+    file.type === 'image/gif' ||
+    file.size <= 350 * 1024
+  ) {
+    return file
+  }
+  let bitmap: ImageBitmap | null = null
+  try {
+    bitmap = await createImageBitmap(file)
+    const scale = Math.min(1, MINI_PHOTO_MAX_EDGE / Math.max(bitmap.width, bitmap.height))
+    if (scale === 1 && file.size <= 1.5 * 1024 * 1024) return file
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return file
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, 'image/jpeg', 0.82),
+    )
+    if (!blob || blob.size >= file.size) return file
+    const name = file.name.replace(/\.[^.]+$/, '') || 'photo'
+    return new File([blob], `${name}.jpg`, {
+      type: 'image/jpeg',
+      lastModified: Date.now(),
+    })
+  } catch {
+    return file
+  } finally {
+    bitmap?.close()
+  }
+}
+
+async function prepareMiniPhotos(picked: File[]): Promise<MiniPickedPhoto[]> {
+  const prepared: MiniPickedPhoto[] = []
+  for (const file of picked) {
+    const compressed = await compressMiniPhoto(file)
+    prepared.push({
+      file: compressed,
+      previewUrl: URL.createObjectURL(compressed),
+    })
+  }
+  return prepared
+}
+
+async function acceptMiniPhotoPick(
+  input: HTMLInputElement,
+  picked: File[],
+  existingCount: number,
+  current: MiniPickedPhoto[],
+  maxPhotos: number,
+  setError: (message: string) => void,
+  setBusy: (busy: boolean) => void,
+): Promise<MiniPickedPhoto[]> {
+  const error = miniPhotoPickError(picked, current.length, existingCount, maxPhotos)
+  setError(error)
+  if (error || picked.length === 0) {
+    input.value = ''
+    return current
+  }
+  setBusy(true)
+  try {
+    const prepared = await prepareMiniPhotos(picked)
+    input.value = ''
+    return [...current, ...prepared]
+  } catch {
+    input.value = ''
+    setError('Could not prepare one of the photos. Try another image.')
+    return current
+  } finally {
+    setBusy(false)
+  }
+}
 
 function chooseQuarterlyPhotos(): void {
   quarterlyPhotoInput.value?.click()
 }
-function onQuarterlyPhotoPick(event: Event): void {
+async function onQuarterlyPhotoPick(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement
   const picked = Array.from(input.files ?? [])
   quarterlyPhotoError.value = ''
-  if (picked.length === 0) return
-  const remaining = Math.max(
-    0,
-    MAX_QUARTERLY_PHOTOS - quarterlyExistingPhotos.value.length,
+  quarterlyPhotos.value = await acceptMiniPhotoPick(
+    input,
+    picked,
+    quarterlyExistingPhotos.value.length,
+    quarterlyPhotos.value,
+    MAX_QUARTERLY_PHOTOS,
+    (message) => {
+      quarterlyPhotoError.value = message
+    },
+    (busy) => {
+      quarterlyPickBusy.value = busy
+    },
   )
-  if (quarterlyPhotos.value.length + picked.length > remaining) {
-    quarterlyPhotoError.value =
-      remaining > 0
-        ? `Attach at most ${remaining} more photo${remaining === 1 ? '' : 's'}.`
-        : 'This report already has 6 photos. Remove one first.'
-    input.value = ''
-    return
-  }
-  for (const file of picked) {
-    if (!file.type.startsWith('image/')) {
-      quarterlyPhotoError.value = 'Photos must be image files.'
-      input.value = ''
-      return
-    }
-    if (file.size > 15 * 1024 * 1024) {
-      quarterlyPhotoError.value = 'Each photo must be 15 MB or smaller.'
-      input.value = ''
-      return
-    }
-  }
-  quarterlyPhotos.value = [...quarterlyPhotos.value, ...picked]
-  input.value = ''
 }
 function removeQuarterlyPhoto(index: number): void {
+  const removed = quarterlyPhotos.value[index]
+  if (removed) URL.revokeObjectURL(removed.previewUrl)
   quarterlyPhotos.value = quarterlyPhotos.value.filter(
-    (_file: File, position: number) => position !== index,
+    (_item: MiniPickedPhoto, position: number) => position !== index,
   )
 }
 interface MiniReportPhoto {
@@ -1862,9 +1965,10 @@ interface MiniReportPhoto {
   previewUrl?: string
 }
 const MAX_YOUTH_PHOTOS = 6
-const youthPhotos = ref<File[]>([])
+const youthPhotos = ref<MiniPickedPhoto[]>([])
 const youthPhotoInput = ref<HTMLInputElement | null>(null)
 const youthPhotoError = ref('')
+const youthPickBusy = ref(false)
 const youthExistingPhotos = ref<MiniReportPhoto[]>([])
 const youthLoading = ref(false)
 const youthLoadError = ref('')
@@ -2075,38 +2179,29 @@ async function deleteYouthExistingPhoto(photo: MiniReportPhoto): Promise<void> {
 function chooseYouthPhotos(): void {
   youthPhotoInput.value?.click()
 }
-function onYouthPhotoPick(event: Event): void {
+async function onYouthPhotoPick(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement
   const picked = Array.from(input.files ?? [])
   youthPhotoError.value = ''
-  if (picked.length === 0) return
-  const remaining = Math.max(0, MAX_YOUTH_PHOTOS - youthExistingPhotos.value.length)
-  if (youthPhotos.value.length + picked.length > remaining) {
-    youthPhotoError.value =
-      remaining > 0
-        ? `Attach at most ${remaining} more photo${remaining === 1 ? '' : 's'}.`
-        : 'This report already has 6 photos. Remove one first.'
-    input.value = ''
-    return
-  }
-  for (const file of picked) {
-    if (!file.type.startsWith('image/')) {
-      youthPhotoError.value = 'Photos must be image files.'
-      input.value = ''
-      return
-    }
-    if (file.size > 15 * 1024 * 1024) {
-      youthPhotoError.value = 'Each photo must be 15 MB or smaller.'
-      input.value = ''
-      return
-    }
-  }
-  youthPhotos.value = [...youthPhotos.value, ...picked]
-  input.value = ''
+  youthPhotos.value = await acceptMiniPhotoPick(
+    input,
+    picked,
+    youthExistingPhotos.value.length,
+    youthPhotos.value,
+    MAX_YOUTH_PHOTOS,
+    (message) => {
+      youthPhotoError.value = message
+    },
+    (busy) => {
+      youthPickBusy.value = busy
+    },
+  )
 }
 function removeYouthPhoto(index: number): void {
+  const removed = youthPhotos.value[index]
+  if (removed) URL.revokeObjectURL(removed.previewUrl)
   youthPhotos.value = youthPhotos.value.filter(
-    (_file: File, position: number) => position !== index,
+    (_item: MiniPickedPhoto, position: number) => position !== index,
   )
 }
 const avsLocations = ref<
@@ -2466,7 +2561,7 @@ async function submitYouthReport(): Promise<void> {
     if (photoCount > 0) {
       const form = new FormData()
       form.append('payload', JSON.stringify(payload))
-      for (const file of youthPhotos.value) form.append('photos', file)
+      for (const item of youthPhotos.value) form.append('photos', item.file)
       const fetcher = $fetch as unknown as (
         url: string,
         options: {
@@ -2483,6 +2578,7 @@ async function submitYouthReport(): Promise<void> {
     } else {
       await postMini('/api/telegram/mini/youth-report', payload)
     }
+    releasePickedPhotos(youthPhotos.value)
     youthPhotos.value = []
     youthPhotoError.value = ''
     submitMessage.value =
@@ -2509,7 +2605,7 @@ async function submitQuarterlyReport(): Promise<void> {
     if (photoCount > 0) {
       const form = new FormData()
       form.append('payload', JSON.stringify(payload))
-      for (const file of quarterlyPhotos.value) form.append('photos', file)
+      for (const item of quarterlyPhotos.value) form.append('photos', item.file)
       const fetcher = $fetch as unknown as (
         url: string,
         options: {
@@ -2526,6 +2622,7 @@ async function submitQuarterlyReport(): Promise<void> {
     } else {
       await postMini('/api/telegram/mini/quarterly-report', payload)
     }
+    releasePickedPhotos(quarterlyPhotos.value)
     quarterlyPhotos.value = []
     quarterlyPhotoError.value = ''
     submitMessage.value =
@@ -3203,6 +3300,41 @@ async function advanceNewcomer(row: MiniNewcomer): Promise<void> {
   } finally {
     newcomerActionBusy.value = ''
   }
+}
+
+const TELEGRAM_THEME_VARS: Record<string, string> = {
+  bg_color: '--tg-bg',
+  secondary_bg_color: '--tg-secondary-bg',
+  text_color: '--tg-text',
+  hint_color: '--tg-hint',
+  link_color: '--tg-link',
+  button_color: '--tg-button',
+  button_text_color: '--tg-button-text',
+  accent_text_color: '--tg-accent',
+  destructive_text_color: '--tg-destructive',
+  header_bg_color: '--tg-header-bg',
+  section_bg_color: '--tg-section-bg',
+  section_header_text_color: '--tg-section-header',
+  section_separator_color: '--tg-separator',
+  subtitle_text_color: '--tg-subtitle',
+}
+const telegramTheme = ref<Record<string, string>>({})
+const telegramThemeStyle = computed<Record<string, string>>(() => {
+  const style: Record<string, string> = {}
+  for (const [key, cssVar] of Object.entries(TELEGRAM_THEME_VARS)) {
+    const value = telegramTheme.value[key]
+    if (value) style[cssVar] = value
+  }
+  return style
+})
+const telegramThemed = computed(() => Object.keys(telegramThemeStyle.value).length > 0)
+
+function syncTelegramTheme(tg: TelegramWebApp | null): void {
+  telegramTheme.value = { ...(tg?.themeParams ?? {}) }
+}
+
+function handleTelegramThemeChanged(): void {
+  syncTelegramTheme(telegramWindow().Telegram?.WebApp ?? null)
 }
 
 const initialLocation =
@@ -4727,14 +4859,19 @@ watch(
 onBeforeUnmount(() => {
   releaseMiniPhotoPreviews(quarterlyExistingPhotos.value)
   releaseMiniPhotoPreviews(youthExistingPhotos.value)
-  const back = telegramWindow().Telegram?.WebApp?.BackButton
-  back?.offClick?.(handleTelegramBack)
-  back?.hide?.()
+  releasePickedPhotos(quarterlyPhotos.value)
+  releasePickedPhotos(youthPhotos.value)
+  const webApp = telegramWindow().Telegram?.WebApp
+  webApp?.offEvent?.('themeChanged', handleTelegramThemeChanged)
+  webApp?.BackButton?.offClick?.(handleTelegramBack)
+  webApp?.BackButton?.hide?.()
 })
 
 onMounted(async () => {
   try {
     const tg = await loadTelegramSdk()
+    syncTelegramTheme(tg)
+    tg?.onEvent?.('themeChanged', handleTelegramThemeChanged)
     tg?.ready?.()
     tg?.expand?.()
     tg?.BackButton?.onClick?.(handleTelegramBack)
@@ -4782,6 +4919,8 @@ onMounted(async () => {
 <template>
   <div
     class="afc-telegram-shell min-h-screen overflow-x-hidden bg-slate-50 p-3 text-gray-900 sm:p-4 dark:bg-gray-950 dark:text-gray-100"
+    :class="{ 'afc-telegram-themed': telegramThemed }"
+    :style="telegramThemeStyle"
   >
     <div class="mx-auto max-w-xl space-y-4">
       <div
@@ -4808,6 +4947,8 @@ onMounted(async () => {
 
       <div
         v-if="loading"
+        role="status"
+        aria-live="polite"
         class="rounded-xl bg-white p-6 text-center text-sm text-gray-500 dark:bg-gray-900"
       >
         Loading your scope…
@@ -6193,7 +6334,14 @@ onMounted(async () => {
                   </span>
                 </label>
               </div>
-              <div v-if="ssLoading" class="text-sm text-gray-500">Loading classes…</div>
+              <div
+                v-if="ssLoading"
+                role="status"
+                aria-live="polite"
+                class="text-sm text-gray-500"
+              >
+                Loading classes…
+              </div>
               <div v-else-if="ssClasses.length === 0" class="text-sm text-gray-500">
                 No active Sunday School classes for this branch.
               </div>
@@ -6249,7 +6397,12 @@ onMounted(async () => {
                   >
                     {{ ssEnrolMessage }}
                   </p>
-                  <p v-if="ssEnrolLoading" class="text-xs text-gray-500">
+                  <p
+                    v-if="ssEnrolLoading"
+                    role="status"
+                    aria-live="polite"
+                    class="text-xs text-gray-500"
+                  >
                     Loading eligible students…
                   </p>
                   <p v-else-if="ssEnrolPool.length === 0" class="text-xs text-gray-500">
@@ -6637,28 +6790,34 @@ onMounted(async () => {
                 />
                 <button
                   type="button"
-                  class="mt-2 min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-semibold dark:border-gray-700"
+                  class="mt-2 min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-semibold disabled:opacity-60 dark:border-gray-700"
+                  :disabled="youthPickBusy"
                   @click="chooseYouthPhotos"
                 >
-                  Add photos
+                  {{ youthPickBusy ? 'Preparing photos…' : 'Add photos' }}
                 </button>
-                <p v-if="youthPhotoError" class="mt-2 text-xs text-red-600">
+                <p v-if="youthPhotoError" class="mt-2 text-xs text-red-600" role="alert">
                   {{ youthPhotoError }}
                 </p>
                 <ul v-if="youthPhotos.length > 0" class="mt-2 space-y-1">
                   <li
-                    v-for="(file, index) in youthPhotos"
-                    :key="`${file.name}-${index}`"
+                    v-for="(item, index) in youthPhotos"
+                    :key="`${item.file.name}-${index}`"
                     class="flex items-center gap-2 rounded-lg bg-gray-50 px-2 py-1.5 text-xs dark:bg-gray-950"
                   >
-                    <span class="min-w-0 flex-1 truncate">{{ file.name }}</span>
+                    <img
+                      :src="item.previewUrl"
+                      :alt="item.file.name"
+                      class="size-10 shrink-0 rounded object-cover"
+                    />
+                    <span class="min-w-0 flex-1 truncate">{{ item.file.name }}</span>
                     <span class="text-gray-500">
-                      {{ Math.max(1, Math.round(file.size / 1024)) }} KB
+                      {{ Math.max(1, Math.round(item.file.size / 1024)) }} KB
                     </span>
                     <button
                       type="button"
                       class="px-2 py-1 text-red-600"
-                      :aria-label="`Remove ${file.name}`"
+                      :aria-label="`Remove ${item.file.name}`"
                       @click="removeYouthPhoto(index)"
                     >
                       Remove
@@ -6914,28 +7073,38 @@ onMounted(async () => {
                 />
                 <button
                   type="button"
-                  class="mt-2 min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-semibold dark:border-gray-700"
+                  class="mt-2 min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-semibold disabled:opacity-60 dark:border-gray-700"
+                  :disabled="quarterlyPickBusy"
                   @click="chooseQuarterlyPhotos"
                 >
-                  Add photos
+                  {{ quarterlyPickBusy ? 'Preparing photos…' : 'Add photos' }}
                 </button>
-                <p v-if="quarterlyPhotoError" class="mt-2 text-xs text-red-600">
+                <p
+                  v-if="quarterlyPhotoError"
+                  class="mt-2 text-xs text-red-600"
+                  role="alert"
+                >
                   {{ quarterlyPhotoError }}
                 </p>
                 <ul v-if="quarterlyPhotos.length > 0" class="mt-2 space-y-1">
                   <li
-                    v-for="(file, index) in quarterlyPhotos"
-                    :key="`${file.name}-${index}`"
+                    v-for="(item, index) in quarterlyPhotos"
+                    :key="`${item.file.name}-${index}`"
                     class="flex items-center gap-2 rounded-lg bg-gray-50 px-2 py-1.5 text-xs dark:bg-gray-950"
                   >
-                    <span class="min-w-0 flex-1 truncate">{{ file.name }}</span>
+                    <img
+                      :src="item.previewUrl"
+                      :alt="item.file.name"
+                      class="size-10 shrink-0 rounded object-cover"
+                    />
+                    <span class="min-w-0 flex-1 truncate">{{ item.file.name }}</span>
                     <span class="text-gray-500">
-                      {{ Math.max(1, Math.round(file.size / 1024)) }} KB
+                      {{ Math.max(1, Math.round(item.file.size / 1024)) }} KB
                     </span>
                     <button
                       type="button"
                       class="px-2 py-1 text-red-600"
-                      :aria-label="`Remove ${file.name}`"
+                      :aria-label="`Remove ${item.file.name}`"
                       @click="removeQuarterlyPhoto(index)"
                     >
                       Remove
@@ -7394,7 +7563,12 @@ onMounted(async () => {
                     </option>
                   </select>
                 </label>
-                <p v-if="attendeeUpdatesLoading" class="mt-3 text-sm text-gray-500">
+                <p
+                  v-if="attendeeUpdatesLoading"
+                  role="status"
+                  aria-live="polite"
+                  class="mt-3 text-sm text-gray-500"
+                >
                   Loading updates…
                 </p>
                 <p v-else-if="attendeeUpdatesError" class="mt-3 text-sm text-red-700">
@@ -7510,7 +7684,12 @@ onMounted(async () => {
                   </option>
                 </select>
               </label>
-              <p v-if="attendeeResourcesLoading" class="text-sm text-gray-500">
+              <p
+                v-if="attendeeResourcesLoading"
+                role="status"
+                aria-live="polite"
+                class="text-sm text-gray-500"
+              >
                 Loading resources…
               </p>
               <p v-else-if="attendeeResourcesError" class="text-sm text-red-700">
@@ -7717,7 +7896,12 @@ onMounted(async () => {
                   Refresh
                 </button>
               </div>
-              <p v-if="coverageLoading" class="text-sm text-gray-500">
+              <p
+                v-if="coverageLoading"
+                role="status"
+                aria-live="polite"
+                class="text-sm text-gray-500"
+              >
                 Loading coverage…
               </p>
               <p v-else-if="coverageError" class="text-sm text-red-700 dark:text-red-300">
@@ -7894,7 +8078,12 @@ onMounted(async () => {
                     </select>
                   </label>
                 </div>
-                <p v-if="profileLoading" class="mt-3 text-sm text-gray-500">
+                <p
+                  v-if="profileLoading"
+                  role="status"
+                  aria-live="polite"
+                  class="mt-3 text-sm text-gray-500"
+                >
                   Loading profile…
                 </p>
                 <p
@@ -7937,7 +8126,12 @@ onMounted(async () => {
                     Refresh
                   </button>
                 </div>
-                <p v-if="managementTeamLoading" class="mt-3 text-sm text-gray-500">
+                <p
+                  v-if="managementTeamLoading"
+                  role="status"
+                  aria-live="polite"
+                  class="mt-3 text-sm text-gray-500"
+                >
                   Loading management team…
                 </p>
                 <p
@@ -9142,7 +9336,12 @@ onMounted(async () => {
                     File leave
                   </button>
                 </div>
-                <p v-if="leaveLoading" class="mt-3 text-sm text-gray-500">
+                <p
+                  v-if="leaveLoading"
+                  role="status"
+                  aria-live="polite"
+                  class="mt-3 text-sm text-gray-500"
+                >
                   Loading leave requests…
                 </p>
                 <p
@@ -9384,7 +9583,12 @@ onMounted(async () => {
                     </option>
                   </select>
                 </label>
-                <p v-if="newcomersLoading" class="mt-3 text-sm text-gray-500">
+                <p
+                  v-if="newcomersLoading"
+                  role="status"
+                  aria-live="polite"
+                  class="mt-3 text-sm text-gray-500"
+                >
                   Loading newcomers…
                 </p>
                 <p
@@ -9830,7 +10034,12 @@ onMounted(async () => {
                   No sessions scheduled for this event — scans check in at event level
                   only. Repeated scans are idempotent.
                 </p>
-                <p v-if="scannerLoading" class="mt-3 text-sm text-gray-500">
+                <p
+                  v-if="scannerLoading"
+                  role="status"
+                  aria-live="polite"
+                  class="mt-3 text-sm text-gray-500"
+                >
                   Loading scanner…
                 </p>
                 <p

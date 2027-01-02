@@ -291,7 +291,9 @@ function formatDate(value: string | null): string {
 
 <template>
   <div class="mx-auto max-w-2xl px-4 py-10">
-    <p v-if="pending" class="text-sm text-gray-500">Loading event…</p>
+    <p v-if="pending" role="status" aria-live="polite" class="text-sm text-gray-500">
+      Loading event…
+    </p>
     <p v-else-if="error || !event" class="text-sm text-gray-500">
       That event was not found, or registration is not open for it.
     </p>

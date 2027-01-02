@@ -261,7 +261,13 @@ function openEditResult(result: ExamResultRow): void {
           :columns="candidateColumns"
         />
       </div>
-      <div v-if="pending" class="flex justify-center py-6">
+      <div
+        v-if="pending"
+        role="status"
+        aria-live="polite"
+        aria-label="Loading"
+        class="flex justify-center py-6"
+      >
         <UIcon name="i-lucide-loader-circle" class="size-5 animate-spin text-gray-400" />
       </div>
       <p v-else-if="filteredStudents.length === 0" class="py-3 text-sm text-gray-500">

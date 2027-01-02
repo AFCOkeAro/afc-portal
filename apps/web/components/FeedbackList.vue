@@ -242,7 +242,9 @@ onMounted(() => {
       <FeedbackAnalysis :rows="rows" :questions="questions" />
     </UCard>
 
-    <p v-if="pending" class="text-sm text-gray-500">Loading feedback…</p>
+    <p v-if="pending" role="status" aria-live="polite" class="text-sm text-gray-500">
+      Loading feedback…
+    </p>
     <p v-else-if="error !== ''" class="text-sm text-red-600">{{ error }}</p>
     <div v-else-if="rows.length === 0">
       <EmptyState

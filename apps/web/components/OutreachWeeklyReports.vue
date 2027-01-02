@@ -307,7 +307,9 @@ watch([filterLocation, filterWeek], () => {
         variant="subtle"
         :description="error"
       />
-      <p v-if="loading" class="text-sm text-gray-500">Loading weekly reports…</p>
+      <p v-if="loading" role="status" aria-live="polite" class="text-sm text-gray-500">
+        Loading weekly reports…
+      </p>
       <EmptyState
         v-else-if="reports.length === 0"
         title="No weekly outreach reports yet"

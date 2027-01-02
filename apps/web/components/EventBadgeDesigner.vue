@@ -200,7 +200,13 @@ function testPrint(): void {
             </UBadge>
           </div>
         </template>
-        <div v-if="loading" class="flex justify-center py-8">
+        <div
+          v-if="loading"
+          role="status"
+          aria-live="polite"
+          aria-label="Loading"
+          class="flex justify-center py-8"
+        >
           <UIcon
             name="i-lucide-loader-circle"
             class="size-6 animate-spin text-gray-400"

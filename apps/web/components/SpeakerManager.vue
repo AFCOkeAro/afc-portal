@@ -205,7 +205,14 @@ onMounted(() => {
         @click="showBookingForm = true"
       />
     </div>
-    <p v-if="bookingsPending" class="text-sm text-gray-500">Loading speakers…</p>
+    <p
+      v-if="bookingsPending"
+      role="status"
+      aria-live="polite"
+      class="text-sm text-gray-500"
+    >
+      Loading speakers…
+    </p>
     <p v-else-if="bookingsError !== ''" class="text-sm text-red-600">
       {{ bookingsError }}
     </p>

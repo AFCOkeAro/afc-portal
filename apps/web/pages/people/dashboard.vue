@@ -503,7 +503,13 @@ const pins = computed<MapPin[]>(() =>
         </p>
       </div>
 
-      <div v-if="summaryPending" class="mt-4 flex justify-center py-6">
+      <div
+        v-if="summaryPending"
+        role="status"
+        aria-live="polite"
+        aria-label="Loading"
+        class="mt-4 flex justify-center py-6"
+      >
         <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
       </div>
 
@@ -716,7 +722,13 @@ const pins = computed<MapPin[]>(() =>
             />
           </div>
         </template>
-        <div v-if="recentPeoplePending" class="flex justify-center py-6">
+        <div
+          v-if="recentPeoplePending"
+          role="status"
+          aria-live="polite"
+          aria-label="Loading"
+          class="flex justify-center py-6"
+        >
           <UIcon
             name="i-lucide-loader-circle"
             class="size-5 animate-spin text-gray-400"
@@ -770,7 +782,13 @@ const pins = computed<MapPin[]>(() =>
             />
           </div>
         </template>
-        <div v-if="recentHouseholdsPending" class="flex justify-center py-6">
+        <div
+          v-if="recentHouseholdsPending"
+          role="status"
+          aria-live="polite"
+          aria-label="Loading"
+          class="flex justify-center py-6"
+        >
           <UIcon
             name="i-lucide-loader-circle"
             class="size-5 animate-spin text-gray-400"
@@ -831,7 +849,13 @@ const pins = computed<MapPin[]>(() =>
           </div>
         </div>
       </template>
-      <div v-if="mapLoading" class="flex justify-center py-10">
+      <div
+        v-if="mapLoading"
+        role="status"
+        aria-live="polite"
+        aria-label="Loading"
+        class="flex justify-center py-10"
+      >
         <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
       </div>
       <UAlert

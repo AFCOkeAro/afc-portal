@@ -371,7 +371,14 @@ onMounted(() => {
           <template #header>
             <h2 class="text-sm font-semibold">Recent conferences</h2>
           </template>
-          <p v-if="conferencesPending" class="text-sm text-gray-500">Loading…</p>
+          <p
+            v-if="conferencesPending"
+            role="status"
+            aria-live="polite"
+            class="text-sm text-gray-500"
+          >
+            Loading…
+          </p>
           <p v-else-if="conferences.length === 0" class="text-sm text-gray-500">
             No conferences recorded yet.
           </p>

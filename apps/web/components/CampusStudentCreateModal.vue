@@ -233,65 +233,67 @@ async function save(): Promise<void> {
     :dismissible="false"
   >
     <template #body>
-      <div class="grid gap-3 sm:grid-cols-2">
-        <UFormField label="Person" class="sm:col-span-2" required>
-          <UInput
-            v-if="personLocked"
-            :model-value="personLabel || form.person"
-            disabled
-            class="w-full"
-          />
-          <EntitySelect
-            v-else
-            v-model="form.person"
-            :items="personOptions"
-            placeholder="Type a name to search…"
-            :loading="personPending || personLoading"
-            server-search
-            class="w-full"
-            @update:search-term="onPersonSearch"
-            @update:model-value="onPersonPicked"
-          />
-        </UFormField>
-        <UFormField label="Branch" required>
-          <EntitySelect
-            v-model="form.branch"
-            :items="branchOptions"
-            placeholder="Select branch…"
-            :loading="branchesPending"
-            class="w-full"
-          />
-        </UFormField>
-        <UFormField label="Level">
-          <USelect v-model="form.level" :items="levelOptions" class="w-full" />
-        </UFormField>
-        <UFormField label="Course">
-          <UInput v-model="form.course" class="w-full" />
-        </UFormField>
-        <UFormField label="Status">
-          <USelect v-model="form.status" :items="statusOptions" class="w-full" />
-        </UFormField>
-        <UFormField label="Admission year">
-          <UInput v-model="form.admission_year" type="number" class="w-full" />
-        </UFormField>
-        <UFormField label="Graduation year">
-          <UInput v-model="form.graduation_year" type="number" class="w-full" />
-        </UFormField>
-        <UFormField label="NYSC stage">
-          <USelect v-model="form.nysc_status" :items="nyscOptions" class="w-full" />
-        </UFormField>
-        <UFormField label="Notes" class="sm:col-span-2">
-          <UInput v-model="form.notes" class="w-full" />
-        </UFormField>
-      </div>
-      <UAlert
-        v-if="formError"
-        class="mt-3"
-        color="error"
-        variant="subtle"
-        title="Could not save"
-        :description="formError"
-      />
+      <form id="campus-student-form" class="space-y-4" @submit.prevent="save">
+        <div class="grid gap-3 sm:grid-cols-2">
+          <UFormField label="Person" class="sm:col-span-2" required>
+            <UInput
+              v-if="personLocked"
+              :model-value="personLabel || form.person"
+              disabled
+              class="w-full"
+            />
+            <EntitySelect
+              v-else
+              v-model="form.person"
+              :items="personOptions"
+              placeholder="Type a name to search…"
+              :loading="personPending || personLoading"
+              server-search
+              class="w-full"
+              @update:search-term="onPersonSearch"
+              @update:model-value="onPersonPicked"
+            />
+          </UFormField>
+          <UFormField label="Branch" required>
+            <EntitySelect
+              v-model="form.branch"
+              :items="branchOptions"
+              placeholder="Select branch…"
+              :loading="branchesPending"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Level">
+            <USelect v-model="form.level" :items="levelOptions" class="w-full" />
+          </UFormField>
+          <UFormField label="Course">
+            <UInput v-model="form.course" class="w-full" />
+          </UFormField>
+          <UFormField label="Status">
+            <USelect v-model="form.status" :items="statusOptions" class="w-full" />
+          </UFormField>
+          <UFormField label="Admission year">
+            <UInput v-model="form.admission_year" type="number" class="w-full" />
+          </UFormField>
+          <UFormField label="Graduation year">
+            <UInput v-model="form.graduation_year" type="number" class="w-full" />
+          </UFormField>
+          <UFormField label="NYSC stage">
+            <USelect v-model="form.nysc_status" :items="nyscOptions" class="w-full" />
+          </UFormField>
+          <UFormField label="Notes" class="sm:col-span-2">
+            <UInput v-model="form.notes" class="w-full" />
+          </UFormField>
+        </div>
+        <UAlert
+          v-if="formError"
+          class="mt-3"
+          color="error"
+          variant="subtle"
+          title="Could not save"
+          :description="formError"
+        />
+      </form>
     </template>
     <template #footer>
       <div class="flex w-full justify-end gap-2">
@@ -302,11 +304,12 @@ async function save(): Promise<void> {
           @click="showForm = false"
         />
         <UButton
+          type="submit"
+          form="campus-student-form"
           icon="i-lucide-save"
           label="Create record"
           :loading="saving"
           :disabled="!form.person || personLoading"
-          @click="save"
         />
       </div>
     </template>

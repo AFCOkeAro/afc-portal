@@ -179,7 +179,9 @@ async function remove(row: AnnouncementRow): Promise<void> {
       <template #header>
         <h2 class="text-sm font-semibold">Published announcements</h2>
       </template>
-      <p v-if="loading" class="text-sm text-gray-500">Loading announcements…</p>
+      <p v-if="loading" role="status" aria-live="polite" class="text-sm text-gray-500">
+        Loading announcements…
+      </p>
       <p v-else-if="rows.length === 0" class="text-sm text-gray-500">
         No announcements published yet.
       </p>

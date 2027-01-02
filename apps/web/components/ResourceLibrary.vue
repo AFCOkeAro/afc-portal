@@ -481,7 +481,14 @@ onMounted(() => {
 
 <template>
   <div>
-    <p v-if="libraryPending" class="text-sm text-gray-500">Loading resources…</p>
+    <p
+      v-if="libraryPending"
+      role="status"
+      aria-live="polite"
+      class="text-sm text-gray-500"
+    >
+      Loading resources…
+    </p>
     <p v-else-if="libraryError !== ''" class="text-sm text-red-600">{{ libraryError }}</p>
     <div v-else>
       <div class="mb-2">

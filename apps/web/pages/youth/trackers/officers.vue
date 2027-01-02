@@ -869,7 +869,13 @@ async function removeOfficer(row: OfficerRow): Promise<void> {
         </div>
       </div>
 
-      <div v-if="pending" class="flex justify-center py-10">
+      <div
+        v-if="pending"
+        role="status"
+        aria-live="polite"
+        aria-label="Loading"
+        class="flex justify-center py-10"
+      >
         <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
       </div>
       <p v-else-if="sortedRows.length === 0" class="py-6 text-sm text-gray-500">
@@ -1059,7 +1065,12 @@ async function removeOfficer(row: OfficerRow): Promise<void> {
           <div
             class="rounded-lg border border-gray-200 p-3 text-sm sm:col-span-2 dark:border-gray-800"
           >
-            <div v-if="personLoading" class="flex items-center gap-2 text-gray-500">
+            <div
+              v-if="personLoading"
+              role="status"
+              aria-live="polite"
+              class="flex items-center gap-2 text-gray-500"
+            >
               <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />
               Loading person…
             </div>

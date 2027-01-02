@@ -234,7 +234,13 @@ onMounted(() => {
         </div>
       </template>
       <p v-if="bankError" class="text-sm text-red-600">{{ bankError }}</p>
-      <div v-if="bankLoading" class="flex justify-center py-6">
+      <div
+        v-if="bankLoading"
+        role="status"
+        aria-live="polite"
+        aria-label="Loading"
+        class="flex justify-center py-6"
+      >
         <UIcon name="i-lucide-loader-circle" class="size-5 animate-spin text-gray-400" />
       </div>
       <EmptyState

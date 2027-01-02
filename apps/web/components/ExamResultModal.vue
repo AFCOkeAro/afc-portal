@@ -334,133 +334,141 @@ async function saveResult(): Promise<void> {
     :dismissible="false"
   >
     <template #body>
-      <div class="grid gap-3 sm:grid-cols-2">
-        <UFormField v-if="!editingId && lockedPerson" label="Candidate (person)">
-          <UInput
-            :model-value="lockedPerson.name || lockedPerson.id"
-            disabled
-            class="w-full"
-          />
-        </UFormField>
-        <UFormField v-else-if="!editingId" label="Candidate (person)">
-          <EntitySelect
-            v-model="formPerson"
-            :items="personOptions"
-            placeholder="Type a name to search…"
-            :loading="personPending"
-            server-search
-            class="w-full"
-            @update:search-term="onPersonSearch"
-          />
-        </UFormField>
-        <UFormField v-else label="Candidate">
-          <UInput :model-value="editingName" disabled class="w-full" />
-        </UFormField>
-        <UFormField label="Exam">
-          <USelect
-            :model-value="formExam"
-            :items="[
-              { label: 'O\'Level (WAEC/NECO/GCE)', value: 'waec' },
-              { label: 'UTME', value: 'utme' },
-            ]"
-            :disabled="Boolean(editingId)"
-            class="w-full"
-            @update:model-value="(value: string) => onExamChange(String(value))"
-          />
-        </UFormField>
-        <UFormField label="Exam body">
-          <USelect v-model="formExamBody" :items="examBodyFormOptions" class="w-full" />
-        </UFormField>
-        <UFormField label="Exam year">
-          <UInput v-model="formYear" type="number" min="2000" max="2100" class="w-full" />
-        </UFormField>
-        <UFormField label="Status">
-          <USelect v-model="formStatus" :items="statusOptions" class="w-full" />
-        </UFormField>
-        <UFormField label="Candidate exam number">
-          <UInput v-model="formCandidateNumber" class="w-full" />
-        </UFormField>
-        <UFormField label="Institution chosen">
-          <UInput v-model="formInstitution" class="w-full" />
-        </UFormField>
-        <UFormField label="Course (optional)">
-          <UInput v-model="formCourse" class="w-full" />
-        </UFormField>
-      </div>
-
-      <div class="mt-4">
-        <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h3 class="text-xs font-semibold uppercase tracking-wide text-gray-500">
-            {{ formExam === 'waec' ? 'Subjects & grades' : 'Subjects & scores' }} —
-            {{ formSubjects.length }} / {{ maxSubjects }}
-          </h3>
-          <UButton
-            size="xs"
-            variant="ghost"
-            label="Add subject"
-            :disabled="formSubjects.length >= maxSubjects"
-            @click="addSubject"
-          />
+      <form id="exam-result-form" class="space-y-4" @submit.prevent="saveResult">
+        <div class="grid gap-3 sm:grid-cols-2">
+          <UFormField v-if="!editingId && lockedPerson" label="Candidate (person)">
+            <UInput
+              :model-value="lockedPerson.name || lockedPerson.id"
+              disabled
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField v-else-if="!editingId" label="Candidate (person)">
+            <EntitySelect
+              v-model="formPerson"
+              :items="personOptions"
+              placeholder="Type a name to search…"
+              :loading="personPending"
+              server-search
+              class="w-full"
+              @update:search-term="onPersonSearch"
+            />
+          </UFormField>
+          <UFormField v-else label="Candidate">
+            <UInput :model-value="editingName" disabled class="w-full" />
+          </UFormField>
+          <UFormField label="Exam">
+            <USelect
+              :model-value="formExam"
+              :items="[
+                { label: 'O\'Level (WAEC/NECO/GCE)', value: 'waec' },
+                { label: 'UTME', value: 'utme' },
+              ]"
+              :disabled="Boolean(editingId)"
+              class="w-full"
+              @update:model-value="(value: string) => onExamChange(String(value))"
+            />
+          </UFormField>
+          <UFormField label="Exam body">
+            <USelect v-model="formExamBody" :items="examBodyFormOptions" class="w-full" />
+          </UFormField>
+          <UFormField label="Exam year">
+            <UInput
+              v-model="formYear"
+              type="number"
+              min="2000"
+              max="2100"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Status">
+            <USelect v-model="formStatus" :items="statusOptions" class="w-full" />
+          </UFormField>
+          <UFormField label="Candidate exam number">
+            <UInput v-model="formCandidateNumber" class="w-full" />
+          </UFormField>
+          <UFormField label="Institution chosen">
+            <UInput v-model="formInstitution" class="w-full" />
+          </UFormField>
+          <UFormField label="Course (optional)">
+            <UInput v-model="formCourse" class="w-full" />
+          </UFormField>
         </div>
-        <div
-          v-for="(s, index) in formSubjects"
-          :key="index"
-          class="mb-2 flex flex-wrap items-center gap-2"
-        >
-          <USelect
-            :model-value="s.subject || '__none__'"
-            :items="subjectSelectItems(index)"
-            :disabled="isCompulsoryRow(index)"
-            class="min-w-52 flex-1"
-            aria-label="Subject"
-            @update:model-value="updateSubject(index, $event)"
-          />
-          <UBadge v-if="isCompulsoryRow(index)" color="info" variant="subtle">
-            Required
-          </UBadge>
-          <USelect
-            v-if="formExam === 'waec'"
-            v-model="s.grade"
-            :items="waecGradeOptions"
-            class="w-24"
-            aria-label="Grade"
-          />
-          <UInput
-            v-else
-            v-model="s.score"
-            type="number"
-            min="0"
-            max="100"
-            placeholder="Score"
-            class="w-24"
-          />
-          <UButton
-            v-if="!isCompulsoryRow(index)"
-            size="xs"
-            color="neutral"
-            variant="ghost"
-            icon="i-lucide-x"
-            aria-label="Remove subject"
-            @click="removeSubject(index)"
-          />
-        </div>
-        <p class="text-xs text-gray-500">
-          Compulsory: {{ compulsoryList }}. Maximum {{ maxSubjects }} subjects. Choose
-          every subject from the shared subject list; WAEC credits are A1–C6.
-        </p>
-      </div>
 
-      <UFormField label="Aggregate (auto-calculated — not editable)" class="mt-3">
-        <UInput :model-value="aggregatePreview || '—'" disabled class="w-full" />
-      </UFormField>
-      <UAlert
-        v-if="formError"
-        class="mt-3"
-        color="error"
-        variant="subtle"
-        title="Could not save"
-        :description="formError"
-      />
+        <div class="mt-4">
+          <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+              {{ formExam === 'waec' ? 'Subjects & grades' : 'Subjects & scores' }} —
+              {{ formSubjects.length }} / {{ maxSubjects }}
+            </h3>
+            <UButton
+              size="xs"
+              variant="ghost"
+              label="Add subject"
+              :disabled="formSubjects.length >= maxSubjects"
+              @click="addSubject"
+            />
+          </div>
+          <div
+            v-for="(s, index) in formSubjects"
+            :key="index"
+            class="mb-2 flex flex-wrap items-center gap-2"
+          >
+            <USelect
+              :model-value="s.subject || '__none__'"
+              :items="subjectSelectItems(index)"
+              :disabled="isCompulsoryRow(index)"
+              class="min-w-52 flex-1"
+              aria-label="Subject"
+              @update:model-value="updateSubject(index, $event)"
+            />
+            <UBadge v-if="isCompulsoryRow(index)" color="info" variant="subtle">
+              Required
+            </UBadge>
+            <USelect
+              v-if="formExam === 'waec'"
+              v-model="s.grade"
+              :items="waecGradeOptions"
+              class="w-24"
+              aria-label="Grade"
+            />
+            <UInput
+              v-else
+              v-model="s.score"
+              type="number"
+              min="0"
+              max="100"
+              placeholder="Score"
+              class="w-24"
+            />
+            <UButton
+              v-if="!isCompulsoryRow(index)"
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              icon="i-lucide-x"
+              aria-label="Remove subject"
+              @click="removeSubject(index)"
+            />
+          </div>
+          <p class="text-xs text-gray-500">
+            Compulsory: {{ compulsoryList }}. Maximum {{ maxSubjects }} subjects. Choose
+            every subject from the shared subject list; WAEC credits are A1–C6.
+          </p>
+        </div>
+
+        <UFormField label="Aggregate (auto-calculated — not editable)" class="mt-3">
+          <UInput :model-value="aggregatePreview || '—'" disabled class="w-full" />
+        </UFormField>
+        <UAlert
+          v-if="formError"
+          class="mt-3"
+          color="error"
+          variant="subtle"
+          title="Could not save"
+          :description="formError"
+        />
+      </form>
     </template>
     <template #footer>
       <div class="flex w-full justify-end gap-2">
@@ -471,10 +479,11 @@ async function saveResult(): Promise<void> {
           @click="showForm = false"
         />
         <UButton
+          type="submit"
+          form="exam-result-form"
           icon="i-lucide-save"
           label="Save result"
           :loading="saving"
-          @click="saveResult"
         />
       </div>
     </template>

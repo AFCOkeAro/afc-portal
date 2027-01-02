@@ -1447,7 +1447,13 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
             @click="loadCalculations(true)"
           />
         </div>
-        <p v-if="calcLoading" class="mt-3 flex items-center gap-2 text-sm text-gray-500">
+        <p
+          v-if="calcLoading"
+          role="status"
+          aria-live="polite"
+          aria-label="Loading"
+          class="mt-3 flex items-center gap-2 text-sm text-gray-500"
+        >
           <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />
           Counting the filtered set…
         </p>
@@ -1592,7 +1598,13 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
         />
       </div>
 
-      <div v-if="pending" class="mt-8 flex justify-center py-10">
+      <div
+        v-if="pending"
+        role="status"
+        aria-live="polite"
+        aria-label="Loading"
+        class="mt-8 flex justify-center py-10"
+      >
         <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
       </div>
 

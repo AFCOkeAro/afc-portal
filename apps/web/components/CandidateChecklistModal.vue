@@ -261,183 +261,197 @@ async function saveTemplate(): Promise<void> {
     @update:open="emit('update:open', $event)"
   >
     <template #body>
-      <div
-        class="mb-3 flex flex-wrap items-end gap-2 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
-      >
-        <UFormField label="Checklist year" class="w-32">
-          <USelect v-model="year" :items="yearOptions" class="w-full" />
-        </UFormField>
-        <UButton
-          v-if="year !== rowYear"
-          size="sm"
-          color="warning"
-          variant="soft"
-          icon="i-lucide-rotate-ccw"
-          :label="`Reset for ${year}`"
-          :loading="saving"
-          @click="resetForYear"
-        />
-        <UButton
-          v-if="!editingTemplate"
-          size="sm"
-          color="neutral"
-          variant="outline"
-          icon="i-lucide-pencil"
-          :label="`Edit template (${year})`"
-          :disabled="templateLoading"
-          @click="startTemplateEdit"
-        />
-        <span v-if="year === rowYear" class="pb-1 text-xs text-gray-500">
-          Current year · {{ templateCustom ? 'custom template' : 'default template' }}
-        </span>
-      </div>
-      <UAlert
-        v-if="notice"
-        class="mb-3"
-        color="success"
-        variant="subtle"
-        :title="notice"
-      />
-      <div v-if="templateLoading" class="flex justify-center py-6">
-        <UIcon name="i-lucide-loader-circle" class="size-5 animate-spin text-gray-400" />
-      </div>
-      <div
-        v-else-if="editingTemplate"
-        class="max-h-[60vh] space-y-3 overflow-y-auto pr-1"
+      <form
+        id="candidate-checklist-form"
+        @submit.prevent="editingTemplate && saveTemplate()"
       >
         <div
-          v-for="(group, gi) in draftGroups"
-          :key="`${group.key}-${gi}`"
-          class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+          class="mb-3 flex flex-wrap items-end gap-2 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
         >
-          <div class="mb-2 flex items-center gap-1.5">
-            <UInput v-model="group.title" class="flex-1" aria-label="Group title" />
-            <UButton
-              size="xs"
-              color="neutral"
-              variant="ghost"
-              icon="i-lucide-arrow-up"
-              aria-label="Move group up"
-              :disabled="gi === 0"
-              @click="moveGroup(gi, -1)"
-            />
-            <UButton
-              size="xs"
-              color="neutral"
-              variant="ghost"
-              icon="i-lucide-arrow-down"
-              aria-label="Move group down"
-              :disabled="gi === draftGroups.length - 1"
-              @click="moveGroup(gi, 1)"
-            />
-            <UButton
-              size="xs"
-              color="error"
-              variant="ghost"
-              icon="i-lucide-trash-2"
-              aria-label="Remove group"
-              @click="removeGroup(gi)"
-            />
-          </div>
-          <ul class="space-y-2">
-            <li
-              v-for="(item, ii) in group.items"
-              :key="`${item.key}-${ii}`"
-              class="flex items-center gap-2"
-            >
-              <UInput
-                v-model="item.label"
-                class="flex-1"
-                aria-label="Checklist item label"
-              />
+          <UFormField label="Checklist year" class="w-32">
+            <USelect v-model="year" :items="yearOptions" class="w-full" />
+          </UFormField>
+          <UButton
+            v-if="year !== rowYear"
+            size="sm"
+            color="warning"
+            variant="soft"
+            icon="i-lucide-rotate-ccw"
+            :label="`Reset for ${year}`"
+            :loading="saving"
+            @click="resetForYear"
+          />
+          <UButton
+            v-if="!editingTemplate"
+            size="sm"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-pencil"
+            :label="`Edit template (${year})`"
+            :disabled="templateLoading"
+            @click="startTemplateEdit"
+          />
+          <span v-if="year === rowYear" class="pb-1 text-xs text-gray-500">
+            Current year · {{ templateCustom ? 'custom template' : 'default template' }}
+          </span>
+        </div>
+        <UAlert
+          v-if="notice"
+          class="mb-3"
+          color="success"
+          variant="subtle"
+          :title="notice"
+        />
+        <div
+          v-if="templateLoading"
+          role="status"
+          aria-live="polite"
+          aria-label="Loading"
+          class="flex justify-center py-6"
+        >
+          <UIcon
+            name="i-lucide-loader-circle"
+            class="size-5 animate-spin text-gray-400"
+          />
+        </div>
+        <div
+          v-else-if="editingTemplate"
+          class="max-h-[60vh] space-y-3 overflow-y-auto pr-1"
+        >
+          <div
+            v-for="(group, gi) in draftGroups"
+            :key="`${group.key}-${gi}`"
+            class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+          >
+            <div class="mb-2 flex items-center gap-1.5">
+              <UInput v-model="group.title" class="flex-1" aria-label="Group title" />
               <UButton
                 size="xs"
                 color="neutral"
                 variant="ghost"
                 icon="i-lucide-arrow-up"
-                aria-label="Move item up"
-                :disabled="ii === 0"
-                @click="moveItem(gi, ii, -1)"
+                aria-label="Move group up"
+                :disabled="gi === 0"
+                @click="moveGroup(gi, -1)"
               />
               <UButton
                 size="xs"
                 color="neutral"
                 variant="ghost"
                 icon="i-lucide-arrow-down"
-                aria-label="Move item down"
-                :disabled="ii === group.items.length - 1"
-                @click="moveItem(gi, ii, 1)"
+                aria-label="Move group down"
+                :disabled="gi === draftGroups.length - 1"
+                @click="moveGroup(gi, 1)"
               />
               <UButton
                 size="xs"
                 color="error"
                 variant="ghost"
-                icon="i-lucide-x"
-                aria-label="Remove item"
-                :disabled="group.items.length <= 1"
-                @click="removeItem(gi, ii)"
+                icon="i-lucide-trash-2"
+                aria-label="Remove group"
+                @click="removeGroup(gi)"
               />
-            </li>
-          </ul>
+            </div>
+            <ul class="space-y-2">
+              <li
+                v-for="(item, ii) in group.items"
+                :key="`${item.key}-${ii}`"
+                class="flex items-center gap-2"
+              >
+                <UInput
+                  v-model="item.label"
+                  class="flex-1"
+                  aria-label="Checklist item label"
+                />
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  icon="i-lucide-arrow-up"
+                  aria-label="Move item up"
+                  :disabled="ii === 0"
+                  @click="moveItem(gi, ii, -1)"
+                />
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  icon="i-lucide-arrow-down"
+                  aria-label="Move item down"
+                  :disabled="ii === group.items.length - 1"
+                  @click="moveItem(gi, ii, 1)"
+                />
+                <UButton
+                  size="xs"
+                  color="error"
+                  variant="ghost"
+                  icon="i-lucide-x"
+                  aria-label="Remove item"
+                  :disabled="group.items.length <= 1"
+                  @click="removeItem(gi, ii)"
+                />
+              </li>
+            </ul>
+            <UButton
+              class="mt-2"
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              icon="i-lucide-plus"
+              label="Add item"
+              @click="addItem(gi)"
+            />
+          </div>
           <UButton
-            class="mt-2"
-            size="xs"
+            size="sm"
             color="neutral"
-            variant="ghost"
+            variant="outline"
             icon="i-lucide-plus"
-            label="Add item"
-            @click="addItem(gi)"
+            label="Add group"
+            @click="addGroup"
+          />
+          <UAlert
+            v-if="templateError"
+            color="error"
+            variant="subtle"
+            title="Could not save template"
+            :description="templateError"
           />
         </div>
-        <UButton
-          size="sm"
-          color="neutral"
-          variant="outline"
-          icon="i-lucide-plus"
-          label="Add group"
-          @click="addGroup"
-        />
+        <div v-else class="max-h-[65vh] space-y-4 overflow-y-auto pr-1">
+          <section
+            v-for="group in groups"
+            :key="group.key"
+            class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+          >
+            <h3 class="mb-2 text-sm font-semibold">{{ group.title }}</h3>
+            <ul class="space-y-1.5">
+              <li v-for="item in group.items" :key="item.key">
+                <label class="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    class="mt-0.5 size-4 accent-primary-600"
+                    :checked="checklist[item.key] === true"
+                    :disabled="saving || year !== rowYear"
+                    @change="toggleItem(item.key)"
+                  />
+                  <span :class="checklist[item.key] ? 'text-gray-500 line-through' : ''">
+                    {{ item.label }}
+                  </span>
+                </label>
+              </li>
+            </ul>
+          </section>
+        </div>
         <UAlert
-          v-if="templateError"
+          v-if="saveError"
+          class="mt-3"
           color="error"
           variant="subtle"
-          title="Could not save template"
-          :description="templateError"
+          title="Could not save"
+          :description="saveError"
         />
-      </div>
-      <div v-else class="max-h-[65vh] space-y-4 overflow-y-auto pr-1">
-        <section
-          v-for="group in groups"
-          :key="group.key"
-          class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
-        >
-          <h3 class="mb-2 text-sm font-semibold">{{ group.title }}</h3>
-          <ul class="space-y-1.5">
-            <li v-for="item in group.items" :key="item.key">
-              <label class="flex items-start gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  class="mt-0.5 size-4 accent-primary-600"
-                  :checked="checklist[item.key] === true"
-                  :disabled="saving || year !== rowYear"
-                  @change="toggleItem(item.key)"
-                />
-                <span :class="checklist[item.key] ? 'text-gray-500 line-through' : ''">
-                  {{ item.label }}
-                </span>
-              </label>
-            </li>
-          </ul>
-        </section>
-      </div>
-      <UAlert
-        v-if="saveError"
-        class="mt-3"
-        color="error"
-        variant="subtle"
-        title="Could not save"
-        :description="saveError"
-      />
+      </form>
     </template>
     <template #footer>
       <div class="flex w-full justify-end gap-2">
@@ -449,10 +463,11 @@ async function saveTemplate(): Promise<void> {
             @click="cancelTemplateEdit"
           />
           <UButton
+            type="submit"
+            form="candidate-checklist-form"
             icon="i-lucide-save"
             :label="`Save template (${year})`"
             :loading="templateSaving"
-            @click="saveTemplate"
           />
         </template>
         <UButton v-else color="neutral" variant="ghost" label="Close" @click="close" />

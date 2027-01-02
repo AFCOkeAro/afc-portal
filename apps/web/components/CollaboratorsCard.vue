@@ -172,7 +172,12 @@ onMounted(() => {
       </p>
     </template>
 
-    <p v-if="pending" class="py-4 text-center text-sm text-gray-500">
+    <p
+      v-if="pending"
+      role="status"
+      aria-live="polite"
+      class="py-4 text-center text-sm text-gray-500"
+    >
       Loading collaborators…
     </p>
     <p v-else-if="error !== ''" class="text-sm text-red-600">{{ error }}</p>
