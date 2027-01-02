@@ -2143,7 +2143,7 @@ const branchColSpan = computed(
           Branches details
         </h3>
         <div class="overflow-x-auto rounded-lg border">
-          <table class="min-w-full text-sm">
+          <table v-table-standard class="min-w-full text-sm">
             <thead class="bg-afc-800 dark:bg-afc-900">
               <tr class="text-left text-xs uppercase tracking-wide text-white">
                 <th class="px-3 py-2 font-semibold">Branch</th>
@@ -2366,7 +2366,7 @@ const branchColSpan = computed(
           </UFormField>
         </div>
         <div class="overflow-x-auto rounded-lg border">
-          <table class="min-w-full text-sm">
+          <table v-table-standard class="min-w-full text-sm">
             <thead class="bg-afc-800 dark:bg-afc-900">
               <tr class="text-left text-xs uppercase tracking-wide text-white">
                 <th class="px-3 py-2 font-semibold">Centre</th>
@@ -2488,7 +2488,7 @@ const branchColSpan = computed(
           Bible Study Centres
         </h3>
         <div class="overflow-x-auto rounded-lg border">
-          <table class="min-w-full text-sm">
+          <table v-table-standard class="min-w-full text-sm">
             <thead class="bg-afc-800 dark:bg-afc-900">
               <tr class="text-left text-xs uppercase tracking-wide text-white">
                 <th class="px-3 py-2 font-semibold">Branch</th>
@@ -2571,7 +2571,7 @@ const branchColSpan = computed(
           AVS details
         </h3>
         <div class="overflow-x-auto rounded-lg border">
-          <table class="min-w-full text-sm">
+          <table v-table-standard class="min-w-full text-sm">
             <thead class="bg-afc-800 dark:bg-afc-900">
               <tr class="text-left text-xs uppercase tracking-wide text-white">
                 <th class="px-3 py-2 font-semibold">Branch</th>
@@ -2674,7 +2674,7 @@ const branchColSpan = computed(
           Outreach by branch
         </h3>
         <div class="overflow-x-auto rounded-lg border">
-          <table class="min-w-full text-sm">
+          <table v-table-standard class="min-w-full text-sm">
             <thead class="bg-afc-800 dark:bg-afc-900">
               <tr class="text-left text-xs uppercase tracking-wide text-white">
                 <th class="px-3 py-2 font-semibold">Branch</th>
@@ -2769,7 +2769,7 @@ const branchColSpan = computed(
           Workers by branch
         </h3>
         <div class="overflow-x-auto rounded-lg border">
-          <table class="min-w-full text-sm">
+          <table v-table-standard class="min-w-full text-sm">
             <thead class="bg-afc-800 dark:bg-afc-900">
               <tr class="text-left text-xs uppercase tracking-wide text-white">
                 <th class="px-3 py-2 font-semibold">Branch</th>
@@ -2892,7 +2892,7 @@ const branchColSpan = computed(
           Blessings breakdown
         </h3>
         <div class="overflow-x-auto rounded-lg border">
-          <table class="min-w-full text-sm">
+          <table v-table-standard class="min-w-full text-sm">
             <thead class="bg-afc-800 dark:bg-afc-900">
               <tr class="text-left text-xs uppercase tracking-wide text-white">
                 <th class="px-3 py-2 font-semibold">Branch</th>
@@ -3045,7 +3045,7 @@ const branchColSpan = computed(
           Events by branch
         </h3>
         <div class="overflow-x-auto rounded-lg border">
-          <table class="min-w-full text-sm">
+          <table v-table-standard class="min-w-full text-sm">
             <thead class="bg-afc-800 dark:bg-afc-900">
               <tr class="text-left text-xs uppercase tracking-wide text-white">
                 <th class="px-3 py-2 font-semibold">Branch</th>
@@ -3191,7 +3191,7 @@ const branchColSpan = computed(
           Tithe &amp; offering by branch ({{ profile.year }})
         </h3>
         <div class="overflow-x-auto rounded-lg border">
-          <table class="min-w-full text-sm">
+          <table v-table-standard class="min-w-full text-sm">
             <thead class="bg-afc-800 dark:bg-afc-900">
               <tr class="text-left text-xs uppercase tracking-wide text-white">
                 <th class="px-3 py-2 font-semibold">Branch</th>
@@ -3339,7 +3339,7 @@ const branchColSpan = computed(
           }}
         </h3>
         <div class="overflow-x-auto rounded-lg border">
-          <table class="min-w-full text-sm">
+          <table v-table-standard class="min-w-full text-sm">
             <thead class="bg-afc-800 dark:bg-afc-900">
               <tr class="text-left text-xs uppercase tracking-wide text-white">
                 <th class="px-3 py-2 font-semibold">Person</th>

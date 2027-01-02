@@ -449,7 +449,7 @@ function openTile(tab: MiniTab, scannerEvent?: string): void {
   activeTab.value = tab
   if (tab === 'scanner' && !changed) void loadBadgeScanner()
   if (import.meta.client && typeof window !== 'undefined') {
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    window.scrollTo(0, 0)
   }
 }
 
@@ -984,8 +984,9 @@ async function startScannerCamera(): Promise<void> {
             const codes = await detector.detect(frame)
             raw = codes.map((entry) => entry.rawValue).find((value) => value !== '') ?? ''
           } else if (jsQr && context) {
-            canvas.width = frame.videoWidth
-            canvas.height = frame.videoHeight
+            const scale = Math.min(1, 640 / Math.max(frame.videoWidth, frame.videoHeight))
+            canvas.width = Math.max(1, Math.round(frame.videoWidth * scale))
+            canvas.height = Math.max(1, Math.round(frame.videoHeight * scale))
             context.drawImage(frame, 0, 0, canvas.width, canvas.height)
             const image = context.getImageData(0, 0, canvas.width, canvas.height)
             raw = jsQr(image.data, image.width, image.height)?.data ?? ''
@@ -4741,8 +4742,9 @@ async function startAttendeeCamera(): Promise<void> {
             const codes = await detector.detect(frame)
             raw = codes.map((entry) => entry.rawValue).find((value) => value !== '') ?? ''
           } else if (jsQr && context) {
-            canvas.width = frame.videoWidth
-            canvas.height = frame.videoHeight
+            const scale = Math.min(1, 640 / Math.max(frame.videoWidth, frame.videoHeight))
+            canvas.width = Math.max(1, Math.round(frame.videoWidth * scale))
+            canvas.height = Math.max(1, Math.round(frame.videoHeight * scale))
             context.drawImage(frame, 0, 0, canvas.width, canvas.height)
             const image = context.getImageData(0, 0, canvas.width, canvas.height)
             raw = jsQr(image.data, image.width, image.height)?.data ?? ''
@@ -4914,6 +4916,14 @@ watch(
   },
 )
 onBeforeUnmount(() => {
+  if (attendanceExistingTimer) {
+    clearTimeout(attendanceExistingTimer)
+    attendanceExistingTimer = null
+  }
+  if (ssEnrolTimer) {
+    clearTimeout(ssEnrolTimer)
+    ssEnrolTimer = undefined
+  }
   releaseMiniPhotoPreviews(quarterlyExistingPhotos.value)
   releaseMiniPhotoPreviews(youthExistingPhotos.value)
   releasePickedPhotos(quarterlyPhotos.value)
@@ -4984,7 +4994,7 @@ onMounted(async () => {
         class="flex items-center gap-3 rounded-2xl border border-afc-700 border-b-2 border-b-afc-gold-400 bg-gradient-to-r from-afc-950 via-afc-900 to-afc-800 p-3 text-white shadow-lg shadow-afc-900/15 sm:p-4"
       >
         <div
-          class="flex size-11 items-center justify-center rounded-2xl bg-white/10 text-afc-gold-300 ring-1 ring-white/15 backdrop-blur"
+          class="flex size-11 items-center justify-center rounded-2xl bg-white/10 text-afc-gold-300 ring-1 ring-white/15"
         >
           <UIcon name="i-lucide-church" class="size-6" />
         </div>
@@ -4995,7 +5005,7 @@ onMounted(async () => {
         <button
           v-if="data"
           type="button"
-          class="ms-auto min-h-9 shrink-0 rounded-lg border border-white/40 bg-white/15 px-3 text-xs font-semibold text-white backdrop-blur active:scale-[0.98]"
+          class="ms-auto min-h-9 shrink-0 rounded-lg border border-white/40 bg-white/15 px-3 text-xs font-semibold text-white active:scale-[0.98]"
           @click="refreshFromDashboard()"
         >
           ↻ Refresh
@@ -5636,7 +5646,7 @@ onMounted(async () => {
                 v-if="attendanceForm.service_key !== 'full_sunday'"
                 class="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800"
               >
-                <table class="min-w-full text-left text-xs">
+                <table v-table-standard class="min-w-full text-left text-xs">
                   <thead class="bg-gray-50 text-gray-500 dark:bg-gray-950">
                     <tr>
                       <th class="px-2 py-2 font-medium">
@@ -5845,7 +5855,7 @@ onMounted(async () => {
                     }}
                   </p>
                   <div v-if="svc.held" class="mt-2 overflow-x-auto">
-                    <table class="min-w-full text-left text-xs">
+                    <table v-table-standard class="min-w-full text-left text-xs">
                       <thead class="text-gray-500">
                         <tr>
                           <th class="px-1 py-1 font-medium">
@@ -8494,7 +8504,7 @@ onMounted(async () => {
                   class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900"
                 >
                   <h3 class="text-sm font-semibold">Branches details</h3>
-                  <table class="mt-2 min-w-full text-left text-xs">
+                  <table v-table-standard class="mt-2 min-w-full text-left text-xs">
                     <thead class="text-gray-500">
                       <tr>
                         <th class="py-1 pr-2">Branch</th>
@@ -8624,7 +8634,7 @@ onMounted(async () => {
                   class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900"
                 >
                   <h3 class="text-sm font-semibold">Conference centres</h3>
-                  <table class="mt-2 min-w-full text-left text-xs">
+                  <table v-table-standard class="mt-2 min-w-full text-left text-xs">
                     <thead class="text-gray-500">
                       <tr>
                         <th class="py-1 pr-2">Centre</th>
@@ -8741,7 +8751,7 @@ onMounted(async () => {
                   class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900"
                 >
                   <h3 class="text-sm font-semibold">Bible Study Centres</h3>
-                  <table class="mt-2 min-w-full text-left text-xs">
+                  <table v-table-standard class="mt-2 min-w-full text-left text-xs">
                     <thead class="text-gray-500">
                       <tr>
                         <th class="py-1 pr-2">Branch</th>
@@ -8814,7 +8824,7 @@ onMounted(async () => {
 
                 <div class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900">
                   <h3 class="text-sm font-semibold">Workers by branch</h3>
-                  <table class="mt-2 min-w-full text-left text-xs">
+                  <table v-table-standard class="mt-2 min-w-full text-left text-xs">
                     <thead class="text-gray-500">
                       <tr>
                         <th class="py-1 pr-2">Branch</th>
@@ -8949,7 +8959,7 @@ onMounted(async () => {
 
                 <div class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900">
                   <h3 class="text-sm font-semibold">Blessings breakdown</h3>
-                  <table class="mt-2 min-w-full text-left text-xs">
+                  <table v-table-standard class="mt-2 min-w-full text-left text-xs">
                     <thead class="text-gray-500">
                       <tr>
                         <th class="py-1 pr-2">Branch</th>
@@ -9084,7 +9094,7 @@ onMounted(async () => {
 
                 <div class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900">
                   <h3 class="text-sm font-semibold">Outreach by branch</h3>
-                  <table class="mt-2 min-w-full text-left text-xs">
+                  <table v-table-standard class="mt-2 min-w-full text-left text-xs">
                     <thead class="text-gray-500">
                       <tr>
                         <th class="py-1 pr-2">Branch</th>
@@ -9192,7 +9202,7 @@ onMounted(async () => {
                   class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900"
                 >
                   <h3 class="text-sm font-semibold">Events by branch</h3>
-                  <table class="mt-2 min-w-full text-left text-xs">
+                  <table v-table-standard class="mt-2 min-w-full text-left text-xs">
                     <thead class="text-gray-500">
                       <tr>
                         <th class="py-1 pr-2">Branch</th>
@@ -9305,7 +9315,7 @@ onMounted(async () => {
                   <h3 class="text-sm font-semibold">
                     Tithe &amp; offering by branch ({{ profileData.profile.year }})
                   </h3>
-                  <table class="mt-2 min-w-full text-left text-xs">
+                  <table v-table-standard class="mt-2 min-w-full text-left text-xs">
                     <thead class="text-gray-500">
                       <tr>
                         <th class="py-1 pr-2">Branch</th>
@@ -10387,7 +10397,7 @@ onMounted(async () => {
                   No scans for this event yet.
                 </p>
                 <div v-else class="mt-3 overflow-x-auto">
-                  <table class="min-w-full text-left text-xs">
+                  <table v-table-standard class="min-w-full text-left text-xs">
                     <thead class="text-[11px] uppercase tracking-wide text-gray-500">
                       <tr>
                         <th class="px-2 py-1.5">Time</th>

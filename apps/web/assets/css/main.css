@@ -341,6 +341,56 @@
 .afc-telegram-shell {
   min-height: 100dvh;
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Telegram WebView renders native checkboxes at inconsistent aspect ratios
+ * on some Android/iOS clients. Keep every mini-app checkbox a crisp square. */
+.afc-telegram-shell input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  box-sizing: border-box;
+  width: 1.125rem;
+  height: 1.125rem;
+  min-width: 1.125rem;
+  min-height: 1.125rem;
+  flex: 0 0 auto;
+  aspect-ratio: 1 / 1;
+  margin: 0;
+  border: 1.5px solid #8a94a6;
+  border-radius: 0;
+  background: #ffffff;
+  position: relative;
+  vertical-align: middle;
+  cursor: pointer;
+}
+.afc-telegram-shell input[type='checkbox']:checked {
+  border-color: var(--tg-button, var(--ui-primary, #24508a));
+  background-color: var(--tg-button, var(--ui-primary, #24508a));
+}
+.afc-telegram-shell input[type='checkbox']:checked::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 0.3rem;
+  height: 0.58rem;
+  border: solid var(--tg-button-text, #ffffff);
+  border-width: 0 2px 2px 0;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+.afc-telegram-shell input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--tg-button, var(--ui-primary, #24508a));
+  outline-offset: 2px;
+}
+.afc-telegram-shell input[type='checkbox']:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.dark .afc-telegram-shell input[type='checkbox'] {
+  border-color: #94a3b8;
+  background: #111827;
 }
 
 /* Telegram WebApp themeParams (batch 169): follow the client's light/dark
@@ -428,5 +478,103 @@ html:not(.dark) .text-gray-300 {
   .overflow-x-auto,
   .overflow-auto {
     -webkit-overflow-scrolling: touch;
+  }
+}
+
+/* Shared auto-toolbar for legacy tables using v-table-standard (batch 171). */
+.afc-auto-table-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-bottom: 0.65rem;
+}
+.afc-auto-table-search {
+  min-height: 2.25rem;
+  min-width: 12rem;
+  flex: 1 1 12rem;
+  max-width: 20rem;
+  border: 1px solid #d1d5db;
+  border-radius: 0.5rem;
+  background: #ffffff;
+  padding: 0.4rem 0.65rem;
+  font-size: 0.875rem;
+  color: #111827;
+}
+.afc-auto-table-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.25rem;
+  border: 1px solid #d1d5db;
+  border-radius: 0.5rem;
+  background: #ffffff;
+  padding: 0.4rem 0.75rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: #1f2937;
+  cursor: pointer;
+  list-style: none;
+}
+.afc-auto-table-btn::-webkit-details-marker {
+  display: none;
+}
+.afc-auto-table-columns {
+  position: relative;
+}
+.afc-auto-table-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.25rem);
+  z-index: 30;
+  min-width: 13rem;
+  max-height: 18rem;
+  overflow-y: auto;
+  border: 1px solid #d1d5db;
+  border-radius: 0.5rem;
+  background: #ffffff;
+  padding: 0.5rem;
+  box-shadow: 0 10px 25px rgb(15 23 42 / 0.12);
+}
+.afc-auto-table-col-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.35rem;
+  border-radius: 0.35rem;
+  font-size: 0.8125rem;
+  color: #1f2937;
+  cursor: pointer;
+}
+.afc-auto-table-col-item:hover {
+  background: #f3f4f6;
+}
+.afc-auto-table-reset {
+  display: block;
+  width: 100%;
+  margin-top: 0.35rem;
+  border-top: 1px solid #e5e7eb;
+  padding: 0.45rem 0.35rem 0.2rem;
+  text-align: left;
+  font-size: 0.75rem;
+  color: #4b5563;
+  cursor: pointer;
+}
+.dark .afc-auto-table-search,
+.dark .afc-auto-table-btn,
+.dark .afc-auto-table-menu {
+  border-color: #374151;
+  background: #111827;
+  color: #f3f4f6;
+}
+.dark .afc-auto-table-col-item {
+  color: #e5e7eb;
+}
+.dark .afc-auto-table-col-item:hover {
+  background: #1f2937;
+}
+@media print {
+  .afc-auto-table-tools {
+    display: none !important;
   }
 }

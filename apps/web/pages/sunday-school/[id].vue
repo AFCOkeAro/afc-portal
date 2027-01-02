@@ -901,7 +901,7 @@ function formatDate(value: string | null | undefined): string {
               No Sunday School registers in {{ classRow.current_year }} yet.
             </p>
             <div v-else class="overflow-x-auto">
-              <table class="min-w-full text-left text-sm">
+              <table v-table-standard class="min-w-full text-left text-sm">
                 <thead>
                   <tr class="text-xs uppercase tracking-wide text-gray-500">
                     <th class="px-2 py-1.5 font-medium">Date</th>

@@ -90,7 +90,7 @@ onMounted(() => {
 
       <section class="mt-5">
         <h2 class="text-base font-semibold">Growth scorecard</h2>
-        <table class="mt-2 w-full border-collapse text-left text-xs">
+        <table v-table-standard class="mt-2 w-full border-collapse text-left text-xs">
           <thead>
             <tr class="border-b border-gray-300">
               <th class="py-1.5 pr-2">Metric</th>
@@ -147,7 +147,7 @@ onMounted(() => {
 
       <section v-if="report.targetComparisons.length > 0" class="mt-5">
         <h2 class="text-base font-semibold">Branch yearly targets</h2>
-        <table class="mt-2 w-full border-collapse text-left text-xs">
+        <table v-table-standard class="mt-2 w-full border-collapse text-left text-xs">
           <thead>
             <tr class="border-b border-gray-300">
               <th class="py-1.5 pr-2">Branch</th>
@@ -208,7 +208,7 @@ onMounted(() => {
 
       <section class="mt-5">
         <h2 class="text-base font-semibold">Attendance by service</h2>
-        <table class="mt-2 w-full border-collapse text-left text-xs">
+        <table v-table-standard class="mt-2 w-full border-collapse text-left text-xs">
           <thead>
             <tr class="border-b border-gray-300">
               <th class="py-1.5 pr-2">Service</th>
@@ -246,7 +246,7 @@ onMounted(() => {
 
       <section class="mt-5">
         <h2 class="text-base font-semibold">Branch growth leaderboard</h2>
-        <table class="mt-2 w-full border-collapse text-left text-xs">
+        <table v-table-standard class="mt-2 w-full border-collapse text-left text-xs">
           <thead>
             <tr class="border-b border-gray-300">
               <th class="py-1.5 pr-2">#</th>
@@ -288,7 +288,7 @@ onMounted(() => {
 
       <section v-if="report.programmes.length > 0" class="mt-5">
         <h2 class="text-base font-semibold">Special programmes</h2>
-        <table class="mt-2 w-full border-collapse text-left text-xs">
+        <table v-table-standard class="mt-2 w-full border-collapse text-left text-xs">
           <thead>
             <tr class="border-b border-gray-300">
               <th class="py-1.5 pr-2">Programme</th>

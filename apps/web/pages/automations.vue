@@ -558,6 +558,7 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' | 'error
           </p>
           <div v-else class="overflow-x-auto">
             <table
+              v-table-standard
               class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
             >
               <thead>
@@ -855,6 +856,7 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' | 'error
           </div>
           <div v-if="detail" class="overflow-x-auto">
             <table
+              v-table-standard
               class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
             >
               <thead>

@@ -316,7 +316,7 @@ watch([filterLocation, filterWeek], () => {
         description="Secretaries can log a weekly report for each school above."
       />
       <div v-else class="overflow-x-auto">
-        <table class="min-w-full text-left text-sm">
+        <table v-table-standard class="min-w-full text-left text-sm">
           <thead>
             <tr class="text-xs uppercase tracking-wide text-gray-500">
               <th class="px-2 py-2 font-medium">Week</th>

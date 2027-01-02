@@ -455,7 +455,7 @@ const branchNewcomerChart = computed(() => {
             </div>
           </template>
           <div class="overflow-x-auto">
-            <table class="min-w-full text-left text-sm">
+            <table v-table-standard class="min-w-full text-left text-sm">
               <thead>
                 <tr
                   class="border-b text-xs uppercase tracking-wide text-gray-500 dark:border-gray-800"
@@ -533,7 +533,7 @@ const branchNewcomerChart = computed(() => {
               </h3></template
             >
             <div class="overflow-x-auto">
-              <table class="min-w-full text-left text-sm">
+              <table v-table-standard class="min-w-full text-left text-sm">
                 <thead>
                   <tr
                     class="border-b text-xs uppercase tracking-wide text-gray-500 dark:border-gray-800"
@@ -602,7 +602,7 @@ const branchNewcomerChart = computed(() => {
             </h3></template
           >
           <div class="overflow-x-auto">
-            <table class="min-w-full text-left text-sm">
+            <table v-table-standard class="min-w-full text-left text-sm">
               <thead>
                 <tr
                   class="border-b text-xs uppercase tracking-wide text-gray-500 dark:border-gray-800"
@@ -661,7 +661,7 @@ const branchNewcomerChart = computed(() => {
             ><h3 class="text-sm font-semibold">Branch comparison</h3></template
           >
           <div class="overflow-x-auto">
-            <table class="min-w-full text-left text-sm">
+            <table v-table-standard class="min-w-full text-left text-sm">
               <thead>
                 <tr
                   class="border-b text-xs uppercase tracking-wide text-gray-500 dark:border-gray-800"
@@ -858,7 +858,7 @@ const branchNewcomerChart = computed(() => {
             </h3></template
           >
           <div class="overflow-x-auto">
-            <table class="min-w-full text-left text-sm">
+            <table v-table-standard class="min-w-full text-left text-sm">
               <thead>
                 <tr
                   class="border-b text-xs uppercase tracking-wide text-gray-500 dark:border-gray-800"
@@ -941,7 +941,7 @@ const branchNewcomerChart = computed(() => {
             ><h3 class="text-sm font-semibold">Branch quarterly snapshot</h3></template
           >
           <div class="overflow-x-auto">
-            <table class="min-w-full text-left text-sm">
+            <table v-table-standard class="min-w-full text-left text-sm">
               <thead>
                 <tr
                   class="border-b text-xs uppercase tracking-wide text-gray-500 dark:border-gray-800"
@@ -998,7 +998,7 @@ const branchNewcomerChart = computed(() => {
             </h3></template
           >
           <div class="overflow-x-auto">
-            <table class="min-w-full text-left text-sm">
+            <table v-table-standard class="min-w-full text-left text-sm">
               <thead>
                 <tr
                   class="border-b text-xs uppercase tracking-wide text-gray-500 dark:border-gray-800"
@@ -1077,7 +1077,7 @@ const branchNewcomerChart = computed(() => {
             </div>
           </template>
           <div class="max-h-[34rem] overflow-auto">
-            <table class="min-w-full text-left text-sm">
+            <table v-table-standard class="min-w-full text-left text-sm">
               <thead class="sticky top-0 bg-white dark:bg-gray-900">
                 <tr
                   class="border-b text-xs uppercase tracking-wide text-gray-500 dark:border-gray-800"

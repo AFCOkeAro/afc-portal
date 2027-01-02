@@ -339,7 +339,7 @@ function childDedicationsCount(sheet: PrintSheet): number {
           ATTENDANCE SUMMARY
         </h2>
         <p class="text-center">Sunday {{ formatDate(summary.date) }}</p>
-        <table v-if="scopeType === 'zone'">
+        <table v-table-standard v-if="scopeType === 'zone'">
           <thead>
             <tr>
               <th>Branch</th>
@@ -397,7 +397,7 @@ function childDedicationsCount(sheet: PrintSheet): number {
             </tr>
           </tbody>
         </table>
-        <table v-else>
+        <table v-table-standard v-else>
           <thead>
             <tr>
               <th>Zone</th>
@@ -479,7 +479,7 @@ function childDedicationsCount(sheet: PrintSheet): number {
         <!-- Prayer Room (own section, board Dec 2026) -->
         <template v-if="serviceByKey(sheet, 'prayer_room')">
           <h3>PRAYER ROOM</h3>
-          <table>
+          <table v-table-standard>
             <thead>
               <tr>
                 <th>Time</th>
@@ -511,7 +511,7 @@ function childDedicationsCount(sheet: PrintSheet): number {
               — {{ serviceByKey(sheet, 'sunday_school')!.lesson_title }}</template
             >
           </p>
-          <table>
+          <table v-table-standard>
             <thead>
               <tr>
                 <th>Class</th>
@@ -621,7 +621,7 @@ function childDedicationsCount(sheet: PrintSheet): number {
             <p v-else-if="serviceByKey(sheet, key)!.held === false">
               Not held this Sunday.
             </p>
-            <table v-else>
+            <table v-table-standard v-else>
               <thead>
                 <tr>
                   <th>Class</th>
@@ -689,7 +689,7 @@ function childDedicationsCount(sheet: PrintSheet): number {
             {{ formatDate(sheet.previousBibleStudy!.service_date) }}
           </h3>
           <p v-if="bibleSvc.held === false">Not held.</p>
-          <table v-else>
+          <table v-table-standard v-else>
             <thead>
               <tr>
                 <th>Group</th>
@@ -710,7 +710,7 @@ function childDedicationsCount(sheet: PrintSheet): number {
         </template>
 
         <h3>RECORD OF BLESSINGS</h3>
-        <table>
+        <table v-table-standard>
           <thead>
             <tr>
               <th>Salvation</th>
@@ -736,7 +736,7 @@ function childDedicationsCount(sheet: PrintSheet): number {
             </tr>
           </tbody>
         </table>
-        <table class="ws-counts-row">
+        <table v-table-standard class="ws-counts-row">
           <thead>
             <tr>
               <th>Newcomers</th>

@@ -73,7 +73,7 @@ function formatDay(value: string | null | undefined): string {
     />
     <UCard v-else>
       <div class="overflow-x-auto">
-        <table class="min-w-full text-left text-sm">
+        <table v-table-standard class="min-w-full text-left text-sm">
           <thead>
             <tr class="text-xs uppercase tracking-wide text-gray-500">
               <th class="px-3 py-2 font-medium">Event</th>

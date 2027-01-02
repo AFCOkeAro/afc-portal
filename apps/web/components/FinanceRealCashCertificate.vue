@@ -612,7 +612,7 @@ async function save(): Promise<void> {
         {{ scheduleError }}
       </p>
       <div class="mt-3 overflow-x-auto">
-        <table class="min-w-full text-sm">
+        <table v-table-standard class="min-w-full text-sm">
           <thead class="text-left text-xs uppercase text-gray-500">
             <tr>
               <th class="px-2 py-1.5">Week</th>
@@ -859,7 +859,7 @@ async function save(): Promise<void> {
           <h4 class="mb-2 text-sm font-semibold">
             Daily Denomination Reconciliation — Tithe &amp; Offering
           </h4>
-          <table class="min-w-full text-sm">
+          <table v-table-standard class="min-w-full text-sm">
             <thead class="text-left text-xs uppercase text-gray-500">
               <tr>
                 <th class="px-2 py-1">Denom</th>
@@ -902,7 +902,7 @@ async function save(): Promise<void> {
             Posts to 802008-BR · Other Contributions. Add other chart-of-account inflows
             below.
           </p>
-          <table class="min-w-full text-sm">
+          <table v-table-standard class="min-w-full text-sm">
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
               <tr v-for="category in payload.other_categories" :key="category">
                 <td class="px-2 py-1">{{ categoryLabels[category] || category }}</td>

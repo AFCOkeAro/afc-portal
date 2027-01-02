@@ -1209,6 +1209,8 @@ export interface TreasurerScopeAssignment {
 }
 
 export interface PositionalAccess {
+  /** True when the linked person heads an active department or group. */
+  departmentHead: boolean
   youthRoles: string[]
   youthRoleLabels: string[]
   youthAreaLeader: boolean
@@ -1233,6 +1235,7 @@ export interface PositionalAccess {
 }
 
 const EMPTY_ACCESS: PositionalAccess = {
+  departmentHead: false,
   youthRoles: [],
   youthRoleLabels: [],
   youthAreaLeader: false,
@@ -1730,6 +1733,7 @@ export async function resolvePositionalAccess(
   }
   const departments: PositionalDepartmentAssignment[] = []
   const departmentRoleLabelSet = new Set<string>()
+  let departmentHead = false
   for (const [deptId, rawRole] of roleByDept) {
     const dept = deptRows.get(deptId)
     if (!dept) continue
@@ -1739,6 +1743,7 @@ export async function resolvePositionalAccess(
     const roleDefs = roleCatalog[kind]
     let roleKey = departmentRoleKey(rawRole, roleDefs)
     if (String(dept.leader_person ?? '') === person && !rawRole) roleKey = 'leader'
+    if (roleKey === 'leader') departmentHead = true
     const roleLabel =
       roleDefs.find((role) => role.key === roleKey)?.label ?? roleKey.replace(/_/g, ' ')
     departmentRoleLabelSet.add(roleLabel)
@@ -1784,6 +1789,7 @@ export async function resolvePositionalAccess(
   for (const grant of grants) deduped.set(`${grant.collection}:${grant.action}`, grant)
 
   const resolved: PositionalAccess = {
+    departmentHead,
     youthRoles,
     youthRoleLabels,
     youthAreaLeader,

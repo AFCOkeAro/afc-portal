@@ -19,6 +19,7 @@ const EVENT_FIELDS = [
   'event_mode',
   'meeting_link',
   'is_residential',
+  'single_location',
   'branch',
   'start_at',
   'end_at',

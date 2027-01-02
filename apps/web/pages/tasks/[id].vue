@@ -275,7 +275,7 @@ async function resolveReview(decision: 'approve' | 'decline') {
           clear the review flag or decline with a reason.
         </p>
         <div v-else class="overflow-x-auto">
-          <table class="w-full text-sm">
+          <table v-table-standard class="w-full text-sm">
             <thead>
               <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
                 <th class="py-1 pr-3">Field</th>

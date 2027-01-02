@@ -8,7 +8,7 @@ import {
   telegramBotServerToken,
   telegramSiteUrl,
 } from './telegram-bot'
-import { formatFriendlyDateTime } from '@afc/shared'
+import { formatFriendlyDate, formatFriendlyDateTime } from '@afc/shared'
 
 /**
  * Immediate Telegram notifications (Dec 2026): new task assignments and
@@ -177,6 +177,70 @@ export async function notifyTelegramPersonOrUser(
 
 /** Notify every Telegram-linked profile whose scope covers the branches,
  * plus any explicitly named people (assignee, officer, etc.). */
+/** Notify a newcomer's follow-up officer when assigned or when the date changes. */
+export async function notifyVisitorFollowUpOfficer(
+  event: H3Event,
+  input: {
+    officerPersonId?: string | null
+    visitorId?: string | null
+    visitorName: string
+    branchName?: string | null
+    nextFollowUpDate?: string | null
+    assigned?: boolean
+  },
+): Promise<number> {
+  const officer = String(input.officerPersonId ?? '').trim()
+  if (!officer) return 0
+  const lines = [
+    input.assigned
+      ? `You have been assigned to follow up ${input.visitorName}.`
+      : `Follow-up update: ${input.visitorName}.`,
+    ...(input.branchName ? [`Branch: ${input.branchName}`] : []),
+    input.nextFollowUpDate
+      ? `Next follow-up: ${formatFriendlyDate(input.nextFollowUpDate)}`
+      : 'No follow-up date set yet — please schedule the next contact.',
+    `Open: ${telegramPortalLink(event, input.visitorId ? `/visitors/${input.visitorId}` : '/visitors')}`,
+  ]
+  return notifyTelegramPeople(event, [officer], lines.join('\n')).catch(() => 0)
+}
+
+/** Queue a best-effort follow-up notice without delaying the write response. */
+export function notifyNewcomerFollowUpAssigned(
+  event: H3Event,
+  visitorId: string,
+  officerPersonId: string | null | undefined,
+  visitorName: string,
+  nextFollowUpDate: string | null | undefined,
+): void {
+  if (!officerPersonId) return
+  void notifyVisitorFollowUpOfficer(event, {
+    officerPersonId,
+    visitorId,
+    visitorName,
+    nextFollowUpDate: nextFollowUpDate ?? null,
+    assigned: true,
+  }).catch(() => 0)
+}
+
+/** Notify a person who has just been added to the youth officer register. */
+export function notifyYouthOfficerAdded(
+  event: H3Event,
+  personId: string,
+  officer: Record<string, unknown> | undefined,
+): void {
+  const place = officer?.branch_name ?? officer?.zone_name ?? officer?.area_name ?? ''
+  const roleLabel = String(officer?.role ?? 'youth officer').replace(/_/g, ' ')
+  void notifyTelegramPeople(
+    event,
+    [personId],
+    [
+      'You have been added as a youth officer.',
+      `Role: ${roleLabel}${place ? ` · ${place}` : ''}`,
+      `Open: ${telegramPortalLink(event, '/youth/trackers/officers')}`,
+    ].join('\n'),
+  ).catch(() => 0)
+}
+
 export async function notifyTelegramScope(
   event: H3Event,
   input: {
@@ -471,6 +535,127 @@ function branchPhoneMatchKey(value: unknown): string {
   return digits.length >= 10 ? digits.slice(-10) : ''
 }
 
+interface UsherContact {
+  personId: string
+  role: string
+}
+
+async function loadUsherPositionIds(event: H3Event, token: string): Promise<string[]> {
+  const positions = await directusFetch<{
+    data: Array<{ id: string; key?: string | null; name?: string | null }>
+  }>(event, '/items/leadership_positions', {
+    accessToken: token,
+    query: { fields: 'id,key,name', limit: -1 },
+  }).catch(() => ({
+    data: [] as Array<{ id: string; key?: string | null; name?: string | null }>,
+  }))
+  return (positions.data ?? [])
+    .filter((row) => `${row.key ?? ''} ${row.name ?? ''}`.toLowerCase().includes('usher'))
+    .map((row) => String(row.id))
+}
+
+interface UsherAppointmentRow {
+  person?: string | null
+  assistant_person?: string | null
+  scope_type?: string | null
+}
+
+async function loadUsherAppointmentContacts(
+  event: H3Event,
+  token: string,
+  branchId: string,
+  zoneId: string | null,
+  positionIds: string[],
+): Promise<UsherContact[]> {
+  const appointmentOr = [
+    { scope_type: { _eq: 'branch' }, branch: { _eq: branchId } },
+    ...(zoneId ? [{ scope_type: { _eq: 'zone' }, zone: { _eq: zoneId } }] : []),
+  ]
+  const response = await directusFetch<{ data: UsherAppointmentRow[] }>(
+    event,
+    '/items/leadership_appointments',
+    {
+      accessToken: token,
+      query: {
+        filter: {
+          status: { _eq: 'current' },
+          position: { _in: positionIds },
+          _or: appointmentOr,
+        },
+        fields: 'person,assistant_person,scope_type',
+        limit: 200,
+      },
+    },
+  ).catch(() => ({ data: [] as UsherAppointmentRow[] }))
+  const contacts: UsherContact[] = []
+  for (const row of response.data ?? []) {
+    if (row.person) {
+      contacts.push({
+        personId: String(row.person),
+        role: row.scope_type === 'zone' ? 'Zone usher' : 'Branch usher',
+      })
+    }
+    if (row.assistant_person) {
+      contacts.push({
+        personId: String(row.assistant_person),
+        role: 'Assistant usher',
+      })
+    }
+  }
+  return contacts
+}
+
+function hasUsherWorkerRole(value: unknown): boolean {
+  const roles = Array.isArray(value)
+    ? value.map((role) => String(role ?? '').toLowerCase())
+    : [String(value ?? '').toLowerCase()]
+  return roles.some((role) => role.includes('usher'))
+}
+
+async function loadUsherWorkerContacts(
+  event: H3Event,
+  token: string,
+  branchId: string,
+): Promise<UsherContact[]> {
+  const response = await directusFetch<{
+    data: Array<{ id: string; worker_roles?: unknown }>
+  }>(event, '/items/people', {
+    accessToken: token,
+    query: {
+      filter: {
+        branch: { _eq: branchId },
+        status: { _eq: 'active' },
+        worker_roles: { _nnull: true },
+      },
+      fields: 'id,worker_roles',
+      limit: -1,
+    },
+  }).catch(() => ({ data: [] as Array<{ id: string; worker_roles?: unknown }> }))
+  return (response.data ?? [])
+    .filter((person) => hasUsherWorkerRole(person.worker_roles))
+    .map((person) => ({ personId: String(person.id), role: 'Branch usher' }))
+}
+
+async function loadUsherContacts(
+  event: H3Event,
+  token: string,
+  branchId: string,
+  zoneId: string | null,
+): Promise<UsherContact[]> {
+  try {
+    const positionIds = await loadUsherPositionIds(event, token)
+    const [appointments, workers] = await Promise.all([
+      positionIds.length > 0
+        ? loadUsherAppointmentContacts(event, token, branchId, zoneId, positionIds)
+        : Promise.resolve([] as UsherContact[]),
+      loadUsherWorkerContacts(event, token, branchId),
+    ])
+    return [...appointments, ...workers]
+  } catch {
+    return []
+  }
+}
+
 /**
  * Who gets a copy of a branch submission: the branch pastor (or acting
  * pastor), the zone leader, the active branch contact (phone match when no
@@ -484,8 +669,10 @@ export async function loadBranchSubmissionAudience(
   token: string,
   branchId: string,
   options: { includeYouthOfficers?: boolean } = {},
+  extra: { includeUshers?: boolean } = {},
 ): Promise<BranchSubmissionAudience> {
   const includeYouthOfficers = options.includeYouthOfficers === true
+  const includeUshers = extra.includeUshers === true
   const branchRes = await directusFetch<{
     data: {
       id: string
@@ -606,6 +793,15 @@ export async function loadBranchSubmissionAudience(
       if (!roleByPerson.has(id)) roleByPerson.set(id, 'Branch contact')
     }
   }
+  if (includeUshers) {
+    const contacts = await loadUsherContacts(event, token, branchId, zoneId)
+    for (const contact of contacts) {
+      personIds.add(contact.personId)
+      if (!roleByPerson.has(contact.personId)) {
+        roleByPerson.set(contact.personId, contact.role)
+      }
+    }
+  }
   const officerPersonIds = new Set<string>()
   for (const officer of officersRes.data ?? []) {
     if (officer.person) officerPersonIds.add(String(officer.person))
@@ -712,14 +908,20 @@ export async function notifyBranchSubmission(
     path: string
     /** Include branch/zone youth officers (only for youth reports/reminders). */
     includeYouthOfficers?: boolean
+    /** Include branch/zone ushers (for attendance reminders). */
+    includeUshers?: boolean
   },
 ): Promise<number> {
   try {
     const token = await telegramBotServerToken(event)
     if (!token) return 0
-    const audience = await loadBranchSubmissionAudience(event, token, input.branchId, {
-      includeYouthOfficers: input.includeYouthOfficers === true,
-    })
+    const audience = await loadBranchSubmissionAudience(
+      event,
+      token,
+      input.branchId,
+      { includeYouthOfficers: input.includeYouthOfficers === true },
+      { includeUshers: input.includeUshers === true },
+    )
     let sent = 0
     if (audience.chatIds.length > 0) {
       const contactLines = audience.contacts.map(

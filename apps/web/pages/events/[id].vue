@@ -377,6 +377,11 @@ interface UnitFieldDef {
 }
 const unitReportDay = ref(new Date().toISOString().slice(0, 10))
 const unitReportLevel = ref<'area' | 'zone' | 'branch' | 'department'>('branch')
+const unitReportLevels = computed<Array<'area' | 'zone' | 'branch' | 'department'>>(() =>
+  isSingleLocationEvent.value
+    ? ['area', 'zone', 'department']
+    : ['area', 'zone', 'branch', 'department'],
+)
 const unitReports = ref<UnitReportRow[]>([])
 const unitZones = ref<Array<{ id: string; name: string }>>([])
 const unitDepartments = ref<Array<{ id: string; name: string }>>([])
@@ -3506,7 +3511,19 @@ async function loadEventFeedbackRows(): Promise<void> {
 }
 
 const isAreaWideEvent = computed(() => !event.value?.branch)
+/** Single-location events are held once, not in every branch (batch 171). */
+const isSingleLocationEvent = computed(() => event.value?.single_location === true)
+watch(
+  isSingleLocationEvent,
+  (single: boolean) => {
+    if (single && unitReportLevel.value === 'branch') {
+      unitReportLevel.value = 'department'
+    }
+  },
+  { immediate: true },
+)
 const branchFeedbackChecks = computed<BranchFeedbackCheck[]>(() => {
+  if (isSingleLocationEvent.value) return []
   const list = (branches.data.value ?? []).filter(
     (branch: BranchSummary) =>
       !event.value?.branch || String(branch.id) === String(event.value.branch),
@@ -3630,7 +3647,9 @@ const combinedReportText = computed(() => {
     `Unit/department reports: ${combinedTotals.value.unitReports} · attendance ${combinedTotals.value.unitAttendance} · blessings ${combinedTotals.value.unitBlessings} · newcomers ${combinedTotals.value.unitNewcomers}`,
   )
   lines.push(
-    `Feedback: ${combinedTotals.value.feedbackCount} response(s) · branch coverage ${combinedTotals.value.branchSubmitted}/${combinedTotals.value.branchCoverage}`,
+    isSingleLocationEvent.value
+      ? `Feedback: ${combinedTotals.value.feedbackCount} response(s) · single-location event (branch coverage not tracked)`
+      : `Feedback: ${combinedTotals.value.feedbackCount} response(s) · branch coverage ${combinedTotals.value.branchSubmitted}/${combinedTotals.value.branchCoverage}`,
   )
   lines.push(
     `Session attendance: ${combinedTotals.value.sessionAttendance} · visitors registered: ${combinedTotals.value.visitorsRegistered}`,
@@ -3654,7 +3673,11 @@ const combinedReportText = computed(() => {
   }
   lines.push('')
   lines.push('BRANCH FEEDBACK SUBMISSIONS')
-  if (branchFeedbackChecks.value.length === 0) lines.push('No branch list available.')
+  if (isSingleLocationEvent.value) {
+    lines.push('Single-location event — branch-by-branch completeness is not tracked.')
+  } else if (branchFeedbackChecks.value.length === 0) {
+    lines.push('No branch list available.')
+  }
   for (const check of branchFeedbackChecks.value) {
     lines.push(
       `${check.branch.name}: ${check.count} response(s)${check.average ? ` · average ${check.average}/5` : ''}`,
@@ -6344,7 +6367,7 @@ watch(
                 <span>{{ overTime[0][0] }}</span>
                 <span>{{ overTime[overTime.length - 1][0] }}</span>
               </div>
-              <table class="sr-only">
+              <table v-table-standard class="sr-only">
                 <caption>
                   Registrations per day
                 </caption>
@@ -6540,7 +6563,7 @@ watch(
             description="Branch breakdowns appear once registrations arrive."
           />
           <div v-else class="overflow-x-auto">
-            <table class="min-w-full text-sm">
+            <table v-table-standard class="min-w-full text-sm">
               <thead>
                 <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
                   <th class="px-3 py-2 font-medium">Branch</th>
@@ -6620,13 +6643,26 @@ watch(
           <template #header>
             <div class="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <h2 class="text-sm font-semibold">Branch feedback submissions</h2>
+                <h2 class="text-sm font-semibold">
+                  {{
+                    isSingleLocationEvent
+                      ? 'Feedback submissions'
+                      : 'Branch feedback submissions'
+                  }}
+                </h2>
                 <p class="text-xs text-gray-500">
-                  Feedback attributed to each branch — for area-wide events held in every
-                  branch, this shows who has submitted and who is yet to submit.
+                  {{
+                    isSingleLocationEvent
+                      ? 'Single-location event — feedback responses are listed without marking other branches incomplete.'
+                      : 'Feedback attributed to each branch — for area-wide events held in every branch, this shows who has submitted and who is yet to submit.'
+                  }}
                 </p>
               </div>
+              <UBadge v-if="isSingleLocationEvent" color="info" variant="subtle">
+                Single location
+              </UBadge>
               <UBadge
+                v-else
                 :color="
                   branchFeedbackChecks.length > 0 && branchFeedbackMissing.length === 0
                     ? 'success'
@@ -6654,8 +6690,14 @@ watch(
             :description="eventFeedbackError"
           />
           <template v-else>
+            <p
+              v-if="isSingleLocationEvent"
+              class="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-100"
+            >
+              Single-location event — branches are not tracked as incomplete.
+            </p>
             <div
-              v-if="branchFeedbackMissing.length > 0"
+              v-if="!isSingleLocationEvent && branchFeedbackMissing.length > 0"
               class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm dark:border-amber-900 dark:bg-amber-950/30"
             >
               <p class="font-medium text-amber-800 dark:text-amber-200">
@@ -6673,7 +6715,7 @@ watch(
               </div>
             </div>
             <p
-              v-else-if="branchFeedbackChecks.length > 0"
+              v-else-if="!isSingleLocationEvent && branchFeedbackChecks.length > 0"
               class="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800 dark:border-green-900 dark:bg-green-950/30 dark:text-green-200"
             >
               Every visible branch has submitted feedback.
@@ -7143,6 +7185,7 @@ watch(
             </div>
             <div class="mt-3 hidden overflow-x-auto sm:block">
               <table
+                v-table-standard
                 class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
               >
                 <thead>
@@ -7620,7 +7663,7 @@ watch(
               </ul>
 
               <div class="mt-6 overflow-x-auto">
-                <table class="min-w-full text-sm">
+                <table v-table-standard class="min-w-full text-sm">
                   <thead class="text-left text-xs uppercase tracking-wide text-gray-500">
                     <tr>
                       <th class="py-2 pr-3">Participant</th>
@@ -8296,7 +8339,7 @@ watch(
               check-in.
             </p>
             <div v-else class="overflow-x-auto">
-              <table class="min-w-full text-sm">
+              <table v-table-standard class="min-w-full text-sm">
                 <thead>
                   <tr
                     class="text-left text-xs font-semibold uppercase tracking-wide text-gray-500"
@@ -8914,7 +8957,7 @@ watch(
                     No rooms set up for this event.
                   </p>
                   <div v-else class="overflow-x-auto">
-                    <table class="min-w-full text-sm">
+                    <table v-table-standard class="min-w-full text-sm">
                       <thead>
                         <tr
                           class="text-left text-xs uppercase tracking-wide text-gray-500"
@@ -9040,7 +9083,7 @@ watch(
                     </div>
                   </template>
                   <div class="overflow-x-auto">
-                    <table class="min-w-full text-left text-sm">
+                    <table v-table-standard class="min-w-full text-left text-sm">
                       <thead>
                         <tr
                           class="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
@@ -9205,7 +9248,7 @@ watch(
                     </div>
                   </template>
                   <div class="overflow-x-auto">
-                    <table class="min-w-full text-left text-sm">
+                    <table v-table-standard class="min-w-full text-left text-sm">
                       <thead>
                         <tr
                           class="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
@@ -9442,9 +9485,14 @@ watch(
                     >
                   </p>
                   <p class="text-xs text-gray-500">
-                    Feedback · branches {{ combinedTotals.branchSubmitted }}/{{
-                      combinedTotals.branchCoverage
-                    }}
+                    <template v-if="isSingleLocationEvent">
+                      Feedback · single-location event
+                    </template>
+                    <template v-else>
+                      Feedback · branches {{ combinedTotals.branchSubmitted }}/{{
+                        combinedTotals.branchCoverage
+                      }}
+                    </template>
                   </p>
                 </div>
                 <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
@@ -9719,7 +9767,7 @@ watch(
                 aria-label="Report level"
               >
                 <UButton
-                  v-for="level in ['area', 'zone', 'branch', 'department'] as const"
+                  v-for="level in unitReportLevels"
                   :key="level"
                   size="xs"
                   :color="unitReportLevel === level ? 'primary' : 'neutral'"
@@ -9762,7 +9810,11 @@ watch(
               </div>
             </div>
             <UCard
-              v-if="canReadEventFeedback && branchFeedbackChecks.length > 0"
+              v-if="
+                canReadEventFeedback &&
+                !isSingleLocationEvent &&
+                branchFeedbackChecks.length > 0
+              "
               class="mt-3"
             >
               <template #header>
@@ -9828,7 +9880,7 @@ watch(
             <div
               class="mt-3 overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800"
             >
-              <table class="min-w-full text-sm">
+              <table v-table-standard class="min-w-full text-sm">
                 <thead>
                   <tr
                     class="border-b border-gray-200 text-left text-xs uppercase tracking-wide text-gray-500 dark:border-gray-800"
@@ -10149,7 +10201,7 @@ watch(
               </div>
             </div>
             <div id="attendance-breakdown" class="mt-3 overflow-x-auto">
-              <table class="min-w-full text-left text-sm">
+              <table v-table-standard class="min-w-full text-left text-sm">
                 <thead>
                   <tr class="border-b border-gray-200 dark:border-gray-800">
                     <th class="py-2 pr-2 font-medium">Group</th>
@@ -10197,7 +10249,11 @@ watch(
                 Loading sessions…
               </div>
               <div v-else>
-                <table v-if="unitSessions.length > 0" class="w-full text-left text-sm">
+                <table
+                  v-table-standard
+                  v-if="unitSessions.length > 0"
+                  class="w-full text-left text-sm"
+                >
                   <thead>
                     <tr class="border-b border-gray-200 dark:border-gray-800">
                       <th class="py-2 pr-2 font-medium">Date</th>
@@ -10412,6 +10468,7 @@ watch(
             />
             <div v-else class="overflow-x-auto">
               <table
+                v-table-standard
                 class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
               >
                 <thead>
@@ -10654,7 +10711,7 @@ watch(
               </p>
               <template v-else>
                 <div class="mt-3 overflow-x-auto">
-                  <table class="min-w-full text-sm">
+                  <table v-table-standard class="min-w-full text-sm">
                     <thead
                       class="text-left text-xs uppercase tracking-wide text-gray-500"
                     >
@@ -11333,7 +11390,11 @@ watch(
             </div>
           </div>
 
-          <table v-if="sourceBalances.length > 0" class="mt-4 w-full text-left text-sm">
+          <table
+            v-table-standard
+            v-if="sourceBalances.length > 0"
+            class="mt-4 w-full text-left text-sm"
+          >
             <thead>
               <tr
                 class="border-b border-gray-200 text-xs uppercase tracking-wide text-gray-500 dark:border-gray-800"
@@ -11382,6 +11443,7 @@ watch(
             </p>
             <div v-else class="mt-2 overflow-x-auto">
               <table
+                v-table-standard
                 class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
               >
                 <thead>
@@ -11482,6 +11544,7 @@ watch(
             </p>
             <div v-else class="mt-2 overflow-x-auto">
               <table
+                v-table-standard
                 class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
               >
                 <thead>
@@ -11584,6 +11647,7 @@ watch(
           </p>
           <div v-else class="mt-2 overflow-x-auto">
             <table
+              v-table-standard
               class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
             >
               <thead>
@@ -11684,6 +11748,7 @@ watch(
           </p>
           <div class="mt-3 overflow-x-auto">
             <table
+              v-table-standard
               class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
             >
               <thead>
@@ -12062,6 +12127,7 @@ watch(
 
           <div class="mt-4 overflow-x-auto">
             <table
+              v-table-standard
               v-if="!budgetError && !budgetsPending"
               class="w-full min-w-[760px] text-left text-sm"
             >
@@ -12523,6 +12589,7 @@ watch(
         <UCard v-else>
           <div class="overflow-x-auto">
             <table
+              v-table-standard
               class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
             >
               <thead>

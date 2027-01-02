@@ -789,7 +789,7 @@ onMounted(() => {
         />
       </div>
       <div v-if="scheduleView === 'table'" class="overflow-x-auto">
-        <table class="min-w-full text-sm">
+        <table v-table-standard class="min-w-full text-sm">
           <thead>
             <tr
               class="text-left text-xs font-semibold uppercase tracking-wide text-gray-500"

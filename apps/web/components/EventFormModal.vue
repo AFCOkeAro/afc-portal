@@ -40,6 +40,7 @@ function empty() {
     address: '',
     capacity: '' as string | number,
     is_residential: false,
+    single_location: false,
     waitlist_enabled: false,
     registration_opens_at: '',
     registration_closes_at: '',
@@ -157,6 +158,7 @@ watch(
         address: row.address ?? '',
         capacity: row.capacity ?? '',
         is_residential: row.is_residential ?? false,
+        single_location: row.single_location === true,
         waitlist_enabled: row.waitlist_enabled,
         registration_opens_at: toLocal(row.registration_opens_at),
         registration_closes_at: toLocal(row.registration_closes_at),
@@ -622,6 +624,10 @@ async function submit(): Promise<void> {
                 v-if="form.event_mode !== 'virtual'"
                 v-model="form.is_residential"
                 label="Residential event (open Accommodation)"
+              />
+              <UCheckbox
+                v-model="form.single_location"
+                label="Single-location event (do not mark other branches incomplete)"
               />
               <UCheckbox
                 v-model="form.waitlist_enabled"

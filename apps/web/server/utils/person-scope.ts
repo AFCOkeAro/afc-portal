@@ -149,7 +149,7 @@ export async function resolvePersonScopeHints(
       {
         accessToken: token,
         query: {
-          filter: { person: { _eq: personId }, status: { _eq: 'active' } },
+          filter: { person: { _eq: personId }, status: { _in: ['active', 'acting'] } },
           fields: 'id,scope_level,area,zone,branch',
           limit: 20,
         },

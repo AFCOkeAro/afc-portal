@@ -474,7 +474,7 @@ const sections = computed(() => [
                 description="Link people into this household to name the head and household roles."
               />
               <div v-else class="overflow-x-auto">
-                <table class="w-full text-sm">
+                <table v-table-standard class="w-full text-sm">
                   <caption class="sr-only">
                     Key people in this family
                   </caption>

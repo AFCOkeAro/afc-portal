@@ -577,7 +577,7 @@ async function decideApproval(
         <h2 class="font-semibold">Monthly WECA position (2026 formula)</h2>
       </template>
       <div class="overflow-x-auto">
-        <table class="min-w-full text-left text-sm">
+        <table v-table-standard class="min-w-full text-left text-sm">
           <thead>
             <tr class="text-xs uppercase tracking-wide text-gray-500">
               <th class="px-2 py-2 font-medium">Month</th>
@@ -638,7 +638,7 @@ async function decideApproval(
         description="Capture the first week for the selected branch and month."
       />
       <div v-else class="overflow-x-auto">
-        <table class="min-w-full text-left text-sm">
+        <table v-table-standard class="min-w-full text-left text-sm">
           <thead>
             <tr class="text-xs uppercase tracking-wide text-gray-500">
               <th class="px-2 py-2 font-medium">Month / week</th>

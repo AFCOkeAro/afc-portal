@@ -316,16 +316,9 @@ export async function assertOfficerConflict(
     })
   }
   if (placement.scope_level === 'branch') {
-    if (
-      active.some(
-        (row) =>
-          sameRole(row) &&
-          row.scope_level === 'branch' &&
-          String(row.branch) === placement.branch,
-      )
-    ) {
-      conflict('This branch already has an active officer in that role')
-    }
+    // A branch may have more than one active official in the same role
+    // (for example extra helpers mapping undergraduates). Only the parent
+    // zone-officer marker stays unique across the zone.
     if (placement.is_zone_officer) {
       if (
         active.some(

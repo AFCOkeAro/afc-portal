@@ -66,6 +66,7 @@ interface Reminder {
   lines: string[]
   path: string
   includeYouthOfficers?: boolean
+  includeUshers?: boolean
 }
 
 async function submittedBranches(
@@ -143,6 +144,7 @@ export default defineEventHandler(async (event) => {
         title: 'Reminder: record today’s weekly attendance',
         lines: ['Please complete the Sunday attendance sheet after service.'],
         path: `/attendance/weekly?branch=${branch.id}&date=${date}&kind=sunday`,
+        includeUshers: true,
       })
     }
   } else if (weekday === 1 || weekday === 2) {
@@ -163,6 +165,7 @@ export default defineEventHandler(async (event) => {
           'Please record all services, blessings and newcomers.',
         ],
         path: `/attendance/weekly?branch=${branch.id}&date=${sunday}&kind=sunday`,
+        includeUshers: true,
       })
     }
   }
@@ -351,6 +354,7 @@ export default defineEventHandler(async (event) => {
       lines: reminder.lines,
       path: reminder.path,
       ...(reminder.includeYouthOfficers ? { includeYouthOfficers: true } : {}),
+      ...(reminder.includeUshers ? { includeUshers: true } : {}),
     })
     await directusFetch(event, '/items/daily_reminder_deliveries', {
       method: 'POST',

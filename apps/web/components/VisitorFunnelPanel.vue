@@ -114,7 +114,7 @@ function prettyKey(value: string | null): string {
 
         <h2 class="mb-2 mt-6 text-base font-semibold">Stages</h2>
         <div class="overflow-x-auto">
-          <table class="w-full text-left text-sm">
+          <table v-table-standard class="w-full text-left text-sm">
             <thead>
               <tr class="border-b border-gray-200 dark:border-gray-700">
                 <th class="py-2 pr-4 font-medium">Stage</th>
@@ -149,7 +149,7 @@ function prettyKey(value: string | null): string {
 
         <h2 class="mb-2 mt-6 text-base font-semibold">Officers</h2>
         <div class="overflow-x-auto">
-          <table class="w-full text-left text-sm">
+          <table v-table-standard class="w-full text-left text-sm">
             <thead>
               <tr class="border-b border-gray-200 dark:border-gray-700">
                 <th class="py-2 pr-4 font-medium">Officer</th>

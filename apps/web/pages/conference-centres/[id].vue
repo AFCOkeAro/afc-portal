@@ -408,7 +408,7 @@ async function saveEdit(): Promise<void> {
           </div>
         </template>
         <div class="overflow-x-auto">
-          <table class="min-w-full text-sm">
+          <table v-table-standard class="min-w-full text-sm">
             <thead class="bg-afc-800 dark:bg-afc-900">
               <tr class="text-left text-xs uppercase tracking-wide text-white">
                 <th class="px-3 py-2 font-semibold">Branch</th>

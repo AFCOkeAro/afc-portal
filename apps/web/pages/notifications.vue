@@ -21,6 +21,7 @@ import {
   notificationsSeenKey,
   todayKey,
 } from '~/utils/headerNotifications'
+import { formatWeekdayLong, isBirthdayItem } from '~/utils/birthday-display'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -112,8 +113,10 @@ function formatDay(value: string | null | undefined): string {
 }
 
 function celebrationDetail(item: CalendarItem): string {
-  const parts = [formatDay(item.date)]
-  if (item.turning_age !== null && item.turning_age !== undefined) {
+  const birthday = isBirthdayItem(item)
+  const limitedBirthday = birthday && item.turning_age == null
+  const parts = [limitedBirthday ? formatWeekdayLong(item.date) : formatDay(item.date)]
+  if (!limitedBirthday && item.turning_age !== null && item.turning_age !== undefined) {
     parts.push(
       item.item_type === 'anniversary'
         ? `${item.turning_age} yr${item.turning_age === 1 ? '' : 's'} married`
@@ -121,7 +124,7 @@ function celebrationDetail(item: CalendarItem): string {
     )
   }
   const branchName = (item as CalendarItemWithBranch).branch_name
-  if (branchName) parts.push(branchName)
+  if (branchName && !limitedBirthday) parts.push(branchName)
   return parts.join(' · ')
 }
 

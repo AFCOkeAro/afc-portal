@@ -9,7 +9,11 @@ import {
 import { initiativeToken } from '../../../utils/youth-initiatives'
 import { getVisibleDepartment } from '../../../utils/department-purse'
 import { loadDepartmentMemberPeople } from '../../../utils/department-engagement'
-import { recurringDates, turningAge } from '../../../utils/people-celebrations'
+import {
+  canSeeBirthdayAge,
+  recurringDates,
+  turningAge,
+} from '../../../utils/people-celebrations'
 
 function isoDate(date: Date): string {
   return date.toISOString().slice(0, 10)
@@ -47,6 +51,7 @@ export default defineEventHandler(async (event) => {
     const members = await loadDepartmentMemberPeople(event, token, departmentId)
     const memberById = new Map(members.map((member) => [member.person_id, member]))
 
+    const showBirthdayAge = canSeeBirthdayAge(scope)
     const birthdays: Array<Record<string, unknown>> = []
     for (const member of members) {
       const raw = String(member.date_of_birth ?? '')
@@ -66,6 +71,9 @@ export default defineEventHandler(async (event) => {
           href: `/people/${member.person_id}`,
         })
       }
+    }
+    if (!showBirthdayAge) {
+      for (const birthday of birthdays) birthday.turning_age = null
     }
 
     const householdIds = [

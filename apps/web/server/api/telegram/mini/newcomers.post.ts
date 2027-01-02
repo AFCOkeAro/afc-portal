@@ -1,6 +1,7 @@
 import { visitorFormSchema } from '@afc/shared'
 import { checkCrossBranchVisit } from '../../../utils/member-check'
 import { createItem, resolveBranch, throwValidation } from '../../../utils/portal'
+import { notifyNewcomerFollowUpAssigned } from '../../../utils/telegram-notify'
 import {
   miniBranchInScope,
   resolveTelegramMiniAccess,
@@ -71,5 +72,13 @@ export default defineEventHandler(async (event) => {
       is_cross_branch_visit: crossBranch,
     },
   )
-  return { data: { ...created, id: String(created.id) } }
+  const visitorId = String(created.id)
+  notifyNewcomerFollowUpAssigned(
+    event,
+    visitorId,
+    form.follow_up_owner,
+    `${form.visitor_first_name} ${form.visitor_last_name}`.trim(),
+    form.next_follow_up_date,
+  )
+  return { data: { ...created, id: visitorId } }
 })

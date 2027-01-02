@@ -340,7 +340,7 @@ const statusClasses: Record<string, string> = {
         </div>
       </div>
       <div v-if="showAllocations" class="mt-3 max-h-80 overflow-y-auto">
-        <table class="min-w-full text-sm">
+        <table v-table-standard class="min-w-full text-sm">
           <thead
             class="sticky top-0 bg-white text-left text-xs uppercase text-gray-500 dark:bg-gray-900"
           >

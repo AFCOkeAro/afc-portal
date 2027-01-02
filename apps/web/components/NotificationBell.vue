@@ -8,6 +8,7 @@ import {
   notificationsSeenKey,
   todayKey,
 } from '~/utils/headerNotifications'
+import { formatWeekdayLong, isBirthdayItem } from '~/utils/birthday-display'
 
 /**
  * Notification bell (AFC-585). Aggregates CLIENT-SIDE from endpoints the
@@ -93,6 +94,22 @@ function visitorName(row: VisitorRow): string {
 function formatDay(value: string): string {
   const date = new Date(`${value.slice(0, 10)}T00:00:00`)
   return Number.isNaN(date.getTime()) ? value.slice(0, 10) : date.toLocaleDateString()
+}
+
+function celebrationDetail(item: CalendarItem): string {
+  const birthday = isBirthdayItem(item)
+  const limitedBirthday = birthday && item.turning_age == null
+  const parts = [limitedBirthday ? formatWeekdayLong(item.date) : formatDay(item.date)]
+  if (!limitedBirthday && item.turning_age !== null && item.turning_age !== undefined) {
+    parts.push(
+      item.item_type === 'anniversary'
+        ? `${item.turning_age} yr${item.turning_age === 1 ? '' : 's'} married`
+        : `turns ${item.turning_age}`,
+    )
+  }
+  const branchName = (item as CalendarItem & { branch_name?: string | null }).branch_name
+  if (branchName && !limitedBirthday) parts.push(branchName)
+  return parts.join(' · ')
 }
 
 async function load(): Promise<void> {
@@ -478,14 +495,7 @@ onUnmounted(() => {
                     {{ item.title }}
                   </p>
                   <p class="text-xs text-gray-500 dark:text-gray-400">
-                    {{ formatDay(item.date)
-                    }}{{
-                      item.turning_age !== null && item.turning_age !== undefined
-                        ? item.item_type === 'anniversary'
-                          ? ` · ${item.turning_age} yr${item.turning_age === 1 ? '' : 's'} married`
-                          : ` · turns ${item.turning_age}`
-                        : ''
-                    }}{{ item.branch_name ? ` · ${item.branch_name}` : '' }}
+                    {{ celebrationDetail(item) }}
                   </p>
                 </NuxtLink>
               </li>

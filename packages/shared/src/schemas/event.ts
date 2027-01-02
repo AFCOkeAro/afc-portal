@@ -78,6 +78,12 @@ export const eventFormSchema = z
     capacity: z.coerce.number().int().min(0).optional(),
     /** Residential event opens the Accommodation tab (AFC-1369). */
     is_residential: z.boolean().default(false),
+    /**
+     * One-location event (batch 171): an area-wide event held once at a
+     * single venue rather than in every branch. Branch-by-branch
+     * completeness trackers should not mark the other branches missing.
+     */
+    single_location: z.boolean().default(false),
     waitlist_enabled: z.boolean().default(false),
     registration_opens_at: dateTimeSchema
       .optional()
@@ -297,6 +303,7 @@ export function toEventPayload(form: EventForm): Record<string, unknown> {
     requires_guardian_consent: form.requires_guardian_consent,
     collect_medical: form.collect_medical,
     is_residential: form.event_mode === 'virtual' ? false : form.is_residential,
+    single_location: form.single_location === true,
     age_min: form.age_min ?? null,
     age_max: form.age_max ?? null,
     visibility: form.is_private ? 'internal' : form.visibility,

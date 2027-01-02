@@ -357,7 +357,7 @@ function resetResult(): void {
               <div
                 class="mt-2 max-h-64 overflow-auto rounded-lg border border-gray-200 dark:border-gray-800"
               >
-                <table class="min-w-full text-sm">
+                <table v-table-standard class="min-w-full text-sm">
                   <thead
                     class="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500 dark:bg-gray-900"
                   >

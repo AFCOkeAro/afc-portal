@@ -298,7 +298,7 @@ onBeforeUnmount(() => {
           laptop/Raspberry Pi.
         </p>
         <div v-else class="mt-3 overflow-x-auto">
-          <table class="min-w-full text-left text-sm">
+          <table v-table-standard class="min-w-full text-left text-sm">
             <thead>
               <tr class="text-xs uppercase tracking-wide text-gray-500">
                 <th class="px-2 py-1.5 font-medium">Label</th>
@@ -535,7 +535,7 @@ onBeforeUnmount(() => {
         No badge jobs match “{{ jobSearch }}”.
       </p>
       <div v-else class="overflow-x-auto">
-        <table class="min-w-full text-left text-sm">
+        <table v-table-standard class="min-w-full text-left text-sm">
           <thead>
             <tr class="text-xs uppercase tracking-wide text-gray-500">
               <th class="px-2 py-1.5 font-medium">Time</th>

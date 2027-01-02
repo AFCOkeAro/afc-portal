@@ -617,7 +617,7 @@ async function removeOfficer(row: OfficerRow): Promise<void> {
   <div>
     <PageHeader
       title="Youth officers"
-      description="Area, Zone and Branch youth officers. Branch and Zone have Youth Leader, Secretary and Care & Empowerment; Area adds Youth Head and Outreach. A branch officer can also be marked as the parent zone officer for the same role."
+      description="Area, Zone and Branch youth officers. Branch and Zone have Youth Leader, Secretary, Care & Empowerment and Youth Usher; Area adds Youth Head and Outreach. Branch youth leaders can add more than one official in a branch role (and custom roles) to help with undergraduate mapping. A branch officer can also be marked as the parent zone officer for the same role."
     >
       <template #actions>
         <PermissionGate :collection="COLLECTIONS.youthOfficers" action="create">
@@ -714,7 +714,7 @@ async function removeOfficer(row: OfficerRow): Promise<void> {
         <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
           Role coverage
           <span class="font-normal normal-case text-gray-400">
-            (branch/zone 3 roles · area 5 roles)
+            (branch/zone core roles · extra officials allowed · area roles)
           </span>
         </p>
         <div class="mt-1.5 flex flex-wrap gap-1">
@@ -1046,7 +1046,7 @@ async function removeOfficer(row: OfficerRow): Promise<void> {
     <UModal
       v-model:open="showForm"
       :title="editingId ? 'Edit youth officer' : 'Add youth officer'"
-      description="Select the person from the church database, choose the level and role, and place the officer. A branch officer can also be the parent zone officer for the same role."
+      description="Select the person from the church database, choose the level and role, and place the officer. Branch leaders can add multiple officials in the same role for mapping or other support. A branch officer can also be the parent zone officer for the same role."
       :dismissible="false"
     >
       <template #body>
