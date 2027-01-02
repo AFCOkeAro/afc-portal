@@ -95,6 +95,10 @@ describe('batch 174 — Pastors view department and groups in their branch', () 
     assert.match(api, /canViewBranchDepartments/)
     assert.match(api, /function telegramDepartmentFilter\(access: TelegramMiniAccess\)/)
     assert.match(api, /access\.branches\.map\(\(branch\) => branch\.id\)/)
+    assert.match(
+      api,
+      /const zoneLevel = access\.leaderLevel === 'zone' \|\| access\.leaderLevel === 'area'/,
+    )
     assert.match(api, /status: \{ _eq: 'active' \}/)
     assert.match(api, /detailId/)
     const app = codeOf('apps/web/pages/telegram/app.vue')
