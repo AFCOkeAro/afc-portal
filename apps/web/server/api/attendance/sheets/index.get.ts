@@ -251,6 +251,19 @@ function addRowTotal(a: number | null, b: number | null): number | null {
   return a + b
 }
 
+interface NormalizedSpecialRow {
+  category: string
+  label: string
+  male: number | null
+  female: number | null
+  total: number | null
+}
+function emptyNormalizedRow(category: string, label: string): NormalizedSpecialRow {
+  return { category, label, male: null, female: null, total: null }
+}
+function hasNormalizedCount(row: NormalizedSpecialRow): boolean {
+  return row.male != null || row.female != null || row.total != null
+}
 const RETREAT_SPECIAL_ROW_MAP: Record<string, string> = {
   teachers_secretaries: 'teachers_secretaries',
   intermediate: 'intermediate',
@@ -274,15 +287,9 @@ const SPECIAL_PROGRAMME_ROW_MAP: Record<string, string> = {
 
 /** Fold legacy special-programme categories into the current form rows. */
 function normalizeSpecialRows(
-  rows: Array<{
-    category: string
-    label: string
-    male: number | null
-    female: number | null
-    total: number | null
-  }>,
+  rows: NormalizedSpecialRow[],
   programme: string,
-) {
+): NormalizedSpecialRow[] {
   const retreat = (ATTENDANCE_RETREAT_RALLY_PROGRAMS as readonly string[]).includes(
     programme,
   )
@@ -290,27 +297,13 @@ function normalizeSpecialRows(
     ? ATTENDANCE_RETREAT_RALLY_BREAKDOWN_ROWS
     : ATTENDANCE_SPECIAL_BREAKDOWN_ROWS
   const map = retreat ? RETREAT_SPECIAL_ROW_MAP : SPECIAL_PROGRAMME_ROW_MAP
-  const merged = new Map<
-    string,
-    {
-      category: string
-      label: string
-      male: number | null
-      female: number | null
-      total: number | null
-    }
-  >()
+  const merged = new Map<string, NormalizedSpecialRow>()
   for (const row of rows) {
     const category = map[row.category]
     if (!category) continue
     const def = defs.find((entry) => entry.category === category)
-    const current = merged.get(category) ?? {
-      category,
-      label: def?.label ?? row.label,
-      male: null,
-      female: null,
-      total: null,
-    }
+    const current =
+      merged.get(category) ?? emptyNormalizedRow(category, def?.label ?? row.label)
     current.male = addRowTotal(current.male, row.male)
     current.female = addRowTotal(current.female, row.female)
     current.total = addRowTotal(current.total, row.total)
@@ -318,15 +311,9 @@ function normalizeSpecialRows(
   }
   return defs.map((def) => {
     const row = merged.get(def.category)
-    return row && (row.male != null || row.female != null || row.total != null)
+    return row && hasNormalizedCount(row)
       ? row
-      : {
-          category: def.category,
-          label: def.label,
-          male: null,
-          female: null,
-          total: null,
-        }
+      : emptyNormalizedRow(def.category, def.label)
   })
 }
 
