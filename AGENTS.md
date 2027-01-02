@@ -1,3 +1,7 @@
+## Run-log hygiene hard rule (AFC-1526, Dec 25 2026)
+
+Never run `env`, `printenv`, `export -p`, bare `set`, or `env | grep ...` in a tool call. Tool output is captured verbatim into the Paperclip run log, and a `grep` pipe prints matching secret VALUES — it is not redaction. To inspect variable names only, run `bash scripts/safe-env-names.sh`. Read a single value only through its purpose-built path. See `docs/security/credential-surface-scan.md` §9.
+
 ## Board conventions (Dec 2026)
 
 Every new page/card follows docs/planning/ux-conventions.md — filters, multi-select, comma formatting, Frequency count/Average attendance, deltas+percent, chart tooltips, bulk-select tables, latest-with-data defaults.

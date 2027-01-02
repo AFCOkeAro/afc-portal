@@ -234,6 +234,17 @@ The rule, for every agent run against this repo:
 - Read a single value only through its purpose-built path (e.g. the
   scanner's memory-only secret fetch), never by dumping the environment.
 
+**AFC-1526 (2026-12-25) — repeat violation of this rule by the CTO.**
+During the AFC-1523 scan run the CTO ran `env | grep -i paperclip` in a
+tool call. The pipe did not redact anything: it printed matching values
+(the `paperclip` env JSON with a GitHub PAT for `tobsowo`,
+`PAPERCLIP_GITHUB_BROKER_TOKEN`, run tokens, and the local dev DB
+password) into tool output/run log. Do not treat `grep` as a redaction
+step. Use `bash scripts/safe-env-names.sh` for names and never echo a
+value. The incident and its revocation/rotation actions are tracked on
+[AFC-1526](/AFC/issues/AFC-1526); [AFC-1527](/AFC/issues/AFC-1527)
+carries the Operations/CEO revocation action.
+
 Residual exposure for the 8 pre-fix logs is tracked on the AFC-810 issue
 thread (immutable or cleaned, with the CTO's no-rotation rationale), not
 here: this document states the mechanism and the rule; the thread owns
