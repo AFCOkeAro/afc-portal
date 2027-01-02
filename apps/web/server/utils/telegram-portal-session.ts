@@ -12,6 +12,16 @@ import { resolvePersonScopeHints } from './person-scope'
 import { canonicalPortalRoles } from './custom-grants'
 import { STUB_ACCESS_TOKEN, writeSession } from './session'
 
+interface BridgePersonRow {
+  id: string
+  email?: string | null
+  first_name?: string | null
+  last_name?: string | null
+  preferred_name?: string | null
+  status?: string | null
+  branch?: string | null
+}
+
 interface BridgeUserRow {
   id: string
   email: string
@@ -155,6 +165,17 @@ export async function issueTelegramPortalSession(
       : (row.zone ?? hints.zoneId ?? null),
     zoneIds,
   }
+  await sealTelegramPortalSession(event, user)
+  return {
+    email: row.email,
+    name: [row.first_name].filter(Boolean).join(' ') || row.email,
+  }
+}
+
+async function sealTelegramPortalSession(
+  event: H3Event,
+  user: PortalUser,
+): Promise<void> {
   const now = Date.now()
   const session: AuthSession = {
     user,
@@ -166,8 +187,70 @@ export async function issueTelegramPortalSession(
     refreshToken: null,
     session,
   })
-  return {
-    email: row.email,
-    name: [row.first_name].filter(Boolean).join(' ') || row.email,
+}
+
+/**
+ * Bridge a Telegram-linked person with positional module access but no
+ * Directus user row. The sealed session carries no real token and resolves
+ * only the positional grants scoped to that person's branch/zone/area.
+ */
+export async function issueTelegramPersonPortalSession(
+  event: H3Event,
+  input: { personId: string; fallbackName?: string },
+): Promise<{ email: string; name: string }> {
+  const config = useRuntimeConfig(event)
+  const serverToken = String(config.directusServerToken ?? '')
+  const accessToken =
+    (await directusAdminToken(event).catch(() => serverToken)) || serverToken
+  if (!accessToken) {
+    throw createError({
+      statusCode: 503,
+      statusMessage: 'The portal session service is not configured',
+      data: { code: 'telegram_portal_session_unavailable' },
+    })
   }
+  const row = await directusFetch<{ data: BridgePersonRow | null }>(
+    event,
+    `/items/people/${encodeURIComponent(input.personId)}`,
+    {
+      accessToken,
+      query: { fields: 'id,email,first_name,last_name,preferred_name,status,branch' },
+    },
+  )
+    .then((res) => res.data)
+    .catch(() => null)
+  if (!row || (row.status && row.status !== 'active')) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'The linked person record is not active',
+      data: { code: 'telegram_person_inactive' },
+    })
+  }
+  const hints = await resolvePersonScopeHints(
+    event,
+    serverToken || accessToken,
+    input.personId,
+  ).catch(() => ({ areaId: null, zoneId: null, branchId: null, level: null }))
+  const email = row.email ? String(row.email) : ''
+  const firstName = row.preferred_name || row.first_name || null
+  const name =
+    [firstName, row.last_name].filter(Boolean).join(' ').trim() ||
+    input.fallbackName ||
+    'Portal user'
+  const user: PortalUser = {
+    id: input.personId,
+    email,
+    firstName,
+    staffRole: 'none',
+    staffRoles: ['none'],
+    branchId: hints.branchId ?? null,
+    branchIds: hints.branchId ? [hints.branchId] : [],
+    departmentIds: [],
+    personId: input.personId,
+    areaId: hints.areaId ?? null,
+    zoneId: hints.branchId ? null : (hints.zoneId ?? null),
+    zoneIds: !hints.branchId && hints.zoneId ? [hints.zoneId] : [],
+  }
+  await sealTelegramPortalSession(event, user)
+  return { email, name }
 }

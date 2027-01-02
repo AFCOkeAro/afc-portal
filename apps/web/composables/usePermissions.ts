@@ -64,6 +64,7 @@ export function usePermissions() {
   const pastoralDepartmentView = computed(
     () => payload.value?.pastoralDepartmentView === true,
   )
+  const positionalPaths = computed(() => payload.value?.positionalPaths ?? [])
 
   /** Group-level visibility (Dec 2026); absent keys default to allowed. */
   function canSection(sectionKey: string): boolean {
@@ -132,6 +133,7 @@ export function usePermissions() {
     youthModules,
     departmentModules,
     pastoralDepartmentView,
+    positionalPaths,
     load,
     reset,
     can,

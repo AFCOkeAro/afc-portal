@@ -143,9 +143,11 @@ export default defineNuxtRouteMiddleware(async (to) => {
     // Owner rule (Dec 2026): a member or staff login linked to a person record
     // with missing required profile details must finish registration before
     // continuing to any portal page. The completion page itself stays open.
+    const embeddedTelegram = to.query.embed === 'telegram'
     if (
       auth.profileStatus.value?.missing_fields?.length &&
-      to.path !== '/member/profile'
+      to.path !== '/member/profile' &&
+      !embeddedTelegram
     ) {
       return navigateTo(
         { path: '/member/profile', query: { required: '1' } },

@@ -20,6 +20,7 @@ import { intersectGrants } from '../../utils/impersonation'
 import { resolveLiveUserScope, scopeHasValues } from '../../utils/person-scope'
 import { directusAdminToken } from '../../utils/directus-admin'
 import { resolvePositionalAccess } from '../../utils/position-modules'
+import { positionalModuleLinks } from '../../utils/positional-module-links'
 import { loadOrganiserContext } from '../../utils/organiser'
 import {
   applyOverrides,
@@ -141,6 +142,13 @@ export default defineEventHandler(async (event): Promise<CapabilitiesPayload> =>
     (positional?.departments ?? []).map((entry) => [entry.id, entry.modules]),
   )
   const pastoralDepartmentView = positional?.pastoralDepartmentView === true
+  const positionalPaths = positional
+    ? [
+        ...new Set(
+          positionalModuleLinks(positional).map((link) => link.to.split('?')[0] ?? '/'),
+        ),
+      ]
+    : []
   payload.grants = grants
   payload.grants = applyOverrides(payload.grants, [])
   payload.sections = sections
@@ -181,6 +189,7 @@ export default defineEventHandler(async (event): Promise<CapabilitiesPayload> =>
       youthModules,
       departmentModules,
       pastoralDepartmentView,
+      positionalPaths,
     }
   }
 
@@ -197,5 +206,6 @@ export default defineEventHandler(async (event): Promise<CapabilitiesPayload> =>
     youthModules,
     departmentModules,
     pastoralDepartmentView,
+    positionalPaths,
   }
 })
