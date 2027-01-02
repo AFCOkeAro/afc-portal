@@ -292,6 +292,7 @@ async function markCompleted(): Promise<void> {
 
           <div v-else class="overflow-x-auto">
             <table
+              v-table-standard
               class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
             >
               <thead>
@@ -415,7 +416,10 @@ async function markCompleted(): Promise<void> {
         />
 
         <div v-else class="overflow-x-auto">
-          <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
+          <table
+            v-table-standard
+            class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
+          >
             <thead>
               <tr
                 class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"

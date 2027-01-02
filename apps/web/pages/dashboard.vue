@@ -364,6 +364,25 @@ function formatDate(value: string | null | undefined): string {
   const date = new Date(`${value}T00:00:00`)
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString()
 }
+
+function isBirthdayCelebration(item: { kind?: string; label?: string }): boolean {
+  return item.kind === 'birthday' || String(item.label ?? '').toLowerCase() === 'birthday'
+}
+
+function isLimitedBirthdayCelebration(item: {
+  kind?: string
+  label?: string
+  turning_age?: number | null
+}): boolean {
+  return isBirthdayCelebration(item) && item.turning_age == null
+}
+
+function birthdayWeekday(value: string): string {
+  const date = new Date(`${String(value).slice(0, 10)}T00:00:00`)
+  return Number.isNaN(date.getTime())
+    ? String(value).slice(0, 10)
+    : date.toLocaleDateString(undefined, { weekday: 'long' })
+}
 </script>
 
 <template>
@@ -880,13 +899,16 @@ function formatDate(value: string | null | undefined): string {
                     :to="item.href"
                     class="flex items-start justify-between gap-3"
                   >
-                    <div>
+                    <div class="min-w-0">
                       <p class="text-sm font-medium">{{ item.name }}</p>
-                      <p class="text-xs text-gray-500 dark:text-gray-400">
+                      <p
+                        v-if="!isLimitedBirthdayCelebration(item)"
+                        class="text-xs text-gray-500 dark:text-gray-400"
+                      >
                         {{ item.label
                         }}{{
                           item.turning_age !== null && item.turning_age !== undefined
-                            ? item.kind === 'birthday'
+                            ? isBirthdayCelebration(item)
                               ? ` · turns ${item.turning_age}`
                               : ` · ${item.turning_age} yr${item.turning_age === 1 ? '' : 's'} married`
                             : ''
@@ -897,7 +919,11 @@ function formatDate(value: string | null | undefined): string {
                     <span
                       class="whitespace-nowrap text-xs tabular-nums text-gray-500 dark:text-gray-400"
                     >
-                      {{ formatDate(item.date) }}
+                      {{
+                        isLimitedBirthdayCelebration(item)
+                          ? birthdayWeekday(item.date)
+                          : formatDate(item.date)
+                      }}
                     </span>
                   </NuxtLink>
                 </li>

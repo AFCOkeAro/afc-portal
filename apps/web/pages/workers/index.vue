@@ -321,7 +321,7 @@ function exportCsv(): void {
       </EmptyState>
 
       <div v-else class="mt-4 overflow-x-auto">
-        <table class="min-w-full text-sm">
+        <table v-table-standard class="min-w-full text-sm">
           <thead
             class="border-b border-gray-200 text-left text-xs uppercase tracking-wide text-gray-500 dark:border-gray-800"
           >

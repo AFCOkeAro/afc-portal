@@ -569,7 +569,7 @@ async function save(status: 'draft' | 'submitted'): Promise<void> {
         No monthly reports for this selection yet. Use “Submit monthly report” to add one.
       </p>
       <div v-else class="overflow-x-auto">
-        <table class="min-w-full text-left text-sm">
+        <table v-table-standard class="min-w-full text-left text-sm">
           <thead>
             <tr class="text-xs uppercase tracking-wide text-gray-500">
               <th class="px-3 py-2 font-medium">Month</th>
@@ -687,7 +687,10 @@ async function save(status: 'draft' | 'submitted'): Promise<void> {
         </div>
       </template>
       <div class="overflow-x-auto pb-1">
-        <table class="min-w-full border-separate border-spacing-1 text-sm">
+        <table
+          v-table-standard
+          class="min-w-full border-separate border-spacing-1 text-sm"
+        >
           <thead>
             <tr>
               <th

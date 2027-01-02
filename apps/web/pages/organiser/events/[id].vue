@@ -1532,7 +1532,7 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
             No sessions scheduled for this programme yet.
           </p>
           <div v-else class="overflow-x-auto">
-            <table class="min-w-full text-left text-sm">
+            <table v-table-standard class="min-w-full text-left text-sm">
               <thead>
                 <tr class="text-xs uppercase tracking-wide text-gray-500">
                   <th class="px-2 py-2 font-medium">Date</th>
@@ -1733,7 +1733,7 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
             No speakers booked yet.
           </p>
           <div v-else class="overflow-x-auto">
-            <table class="min-w-full text-left text-sm">
+            <table v-table-standard class="min-w-full text-left text-sm">
               <thead>
                 <tr class="text-xs uppercase tracking-wide text-gray-500">
                   <th class="px-2 py-2 font-medium">Speaker</th>
@@ -1787,7 +1787,7 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
             No resources shared for this programme yet.
           </p>
           <div v-else class="overflow-x-auto">
-            <table class="min-w-full text-left text-sm">
+            <table v-table-standard class="min-w-full text-left text-sm">
               <thead>
                 <tr class="text-xs uppercase tracking-wide text-gray-500">
                   <th class="px-2 py-2 font-medium">Title</th>
@@ -2023,7 +2023,7 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
                 No budget lines yet.
               </p>
               <div v-else class="overflow-x-auto">
-                <table class="min-w-full text-left text-sm">
+                <table v-table-standard class="min-w-full text-left text-sm">
                   <thead>
                     <tr class="text-xs uppercase tracking-wide text-gray-500">
                       <th class="px-2 py-1 font-medium">Category</th>
@@ -2082,7 +2082,7 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
                 {{ incomeError }}
               </p>
               <div v-if="finance.income.length > 0" class="overflow-x-auto">
-                <table class="min-w-full text-left text-sm">
+                <table v-table-standard class="min-w-full text-left text-sm">
                   <thead>
                     <tr class="text-xs uppercase tracking-wide text-gray-500">
                       <th class="px-2 py-1 font-medium">Date</th>
@@ -2172,7 +2172,7 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
               No expenses recorded yet.
             </p>
             <div v-else class="overflow-x-auto">
-              <table class="min-w-full text-left text-sm">
+              <table v-table-standard class="min-w-full text-left text-sm">
                 <thead>
                   <tr class="text-xs uppercase tracking-wide text-gray-500">
                     <th class="px-2 py-1 font-medium">Date</th>
@@ -2292,7 +2292,7 @@ async function reprintBadge(row: OrgRegistration): Promise<void> {
             No registrations match.
           </p>
           <div v-else class="overflow-x-auto">
-            <table class="min-w-full text-left text-sm">
+            <table v-table-standard class="min-w-full text-left text-sm">
               <thead>
                 <tr class="text-xs uppercase tracking-wide text-gray-500">
                   <th class="px-2 py-2 font-medium">Name</th>

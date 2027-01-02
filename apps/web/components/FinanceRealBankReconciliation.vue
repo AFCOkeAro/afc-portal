@@ -519,7 +519,10 @@ async function importFile(event: Event): Promise<void> {
       </p>
 
       <div class="overflow-x-auto">
-        <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
+        <table
+          v-table-standard
+          class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
+        >
           <thead>
             <tr class="text-left text-[11px] uppercase tracking-wide text-gray-500">
               <th class="px-2 py-1.5">Transaction date</th>

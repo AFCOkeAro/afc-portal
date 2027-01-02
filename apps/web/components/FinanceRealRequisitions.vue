@@ -300,7 +300,7 @@ const statusClasses: Record<string, string> = {
         approved by the Branch Pastor; account details are submitted upfront.
       </p>
       <div class="mt-3 overflow-x-auto">
-        <table class="min-w-full text-sm">
+        <table v-table-standard class="min-w-full text-sm">
           <thead class="text-left text-xs uppercase text-gray-500">
             <tr>
               <th class="px-2 py-1.5">Branch</th>

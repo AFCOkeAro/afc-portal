@@ -196,7 +196,7 @@ function weekTitle(week: ChartWeek): string {
         description="Change the year, zone, area or branch filters."
       />
       <div v-else class="overflow-x-auto">
-        <table class="min-w-max text-left text-xs">
+        <table v-table-standard class="min-w-max text-left text-xs">
           <thead>
             <tr class="uppercase tracking-wide text-gray-500">
               <th

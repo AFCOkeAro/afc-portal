@@ -1977,7 +1977,7 @@ if (tab.value === 'people') void ensurePeopleLookups()
                 {{ filteredCollections.length }} of {{ collections.length }} collections
               </span>
             </div>
-            <table class="min-w-full text-sm">
+            <table v-table-standard class="min-w-full text-sm">
               <thead>
                 <tr
                   class="sticky top-0 z-10 bg-white text-left text-xs uppercase tracking-wide text-gray-500 dark:bg-gray-900"
@@ -2487,7 +2487,7 @@ if (tab.value === 'people') void ensurePeopleLookups()
             Loading audit trail…
           </div>
           <div v-else-if="effectiveAudit.length > 0" class="mt-2 overflow-x-auto">
-            <table class="min-w-full text-xs">
+            <table v-table-standard class="min-w-full text-xs">
               <thead>
                 <tr class="text-left uppercase tracking-wide text-gray-500">
                   <th class="px-2 py-1.5 font-medium">When</th>
@@ -2624,7 +2624,7 @@ if (tab.value === 'people') void ensurePeopleLookups()
           v-if="!usersPending && !peopleLookupsPending && users.length > 0"
           class="mt-4 overflow-x-auto"
         >
-          <table class="min-w-full text-sm">
+          <table v-table-standard class="min-w-full text-sm">
             <thead>
               <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
                 <th class="px-3 py-2">

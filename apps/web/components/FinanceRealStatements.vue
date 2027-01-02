@@ -564,7 +564,7 @@ function downloadSummaryWorkbook(): void {
         description="Capture weekly remittances, other inflows or expenses for the selected branch, year and months."
       />
       <div v-else class="overflow-x-auto">
-        <table class="min-w-full text-left text-sm">
+        <table v-table-standard class="min-w-full text-left text-sm">
           <thead>
             <tr class="text-xs uppercase tracking-wide text-gray-500">
               <th class="px-2 py-2 font-medium">Period</th>
@@ -842,7 +842,7 @@ function downloadSummaryWorkbook(): void {
             v-if="selected.weekly_inflows?.length"
             class="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800"
           >
-            <table class="min-w-full text-left text-xs">
+            <table v-table-standard class="min-w-full text-left text-xs">
               <thead class="bg-gray-50 dark:bg-gray-900/50">
                 <tr class="uppercase tracking-wide text-gray-500">
                   <th class="px-2 py-2 font-medium">Cash inflow by week</th>
@@ -925,7 +925,7 @@ function downloadSummaryWorkbook(): void {
                 <h3 class="text-sm font-semibold">{{ group.label }}</h3>
               </template>
               <div class="overflow-x-auto">
-                <table class="min-w-full text-left text-xs">
+                <table v-table-standard class="min-w-full text-left text-xs">
                   <thead>
                     <tr class="uppercase tracking-wide text-gray-500">
                       <th class="px-1 py-1 font-medium">Code / Description</th>

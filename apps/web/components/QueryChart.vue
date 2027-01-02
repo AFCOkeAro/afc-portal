@@ -182,7 +182,7 @@ function fmt(value: number): string {
         :labels="trendLabels"
       />
       <div v-else class="overflow-x-auto">
-        <table class="min-w-full text-left text-sm">
+        <table v-table-standard class="min-w-full text-left text-sm">
           <thead>
             <tr class="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">
               <th class="px-2 py-1 font-medium">{{ title || 'Group' }}</th>

@@ -399,6 +399,15 @@ function formatCelebrationDate(value: string): string {
         month: 'short',
       })
 }
+function birthdayWeekday(value: string): string {
+  const date = new Date(`${value}T00:00:00`)
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleDateString(undefined, { weekday: 'long' })
+}
+function isLimitedBirthday(item: CelebrationItem): boolean {
+  return item.kind === 'birthday' && item.turning_age == null
+}
 
 const myPersonId = computed(() => auth.user.value?.personId ?? null)
 const myDepartmentRole = computed(
@@ -1430,14 +1439,21 @@ async function saveLeaderActing(value: unknown): Promise<void> {
                         :key="item.id"
                         class="flex items-center justify-between gap-2 py-2"
                       >
-                        <span class="min-w-0 truncate">{{ item.label }}</span>
+                        <span class="min-w-0 truncate">
+                          {{ isLimitedBirthday(item) ? item.name : item.label }}
+                        </span>
                         <span class="shrink-0 text-xs text-gray-500">
-                          {{ formatCelebrationDate(item.date) }}
-                          <template v-if="item.turning_age != null">
-                            · {{ item.turning_age }} yrs
+                          <template v-if="isLimitedBirthday(item)">
+                            {{ birthdayWeekday(item.date) }}
                           </template>
-                          <template v-else-if="item.years_married != null">
-                            · {{ item.years_married }} yrs married
+                          <template v-else>
+                            {{ formatCelebrationDate(item.date) }}
+                            <template v-if="item.turning_age != null">
+                              · {{ item.turning_age }} yrs
+                            </template>
+                            <template v-else-if="item.years_married != null">
+                              · {{ item.years_married }} yrs married
+                            </template>
                           </template>
                         </span>
                       </li>
@@ -1812,13 +1828,23 @@ async function saveLeaderActing(value: unknown): Promise<void> {
                           </NuxtLink>
                           <span v-else class="font-medium">{{ item.name }}</span>
                           <p class="text-xs text-gray-500">
-                            {{ formatCelebrationDate(item.date) }}
-                            <template v-if="item.turning_age != null">
-                              · turns {{ item.turning_age }}
+                            <template v-if="isLimitedBirthday(item)">
+                              {{ birthdayWeekday(item.date) }}
+                            </template>
+                            <template v-else>
+                              {{ formatCelebrationDate(item.date) }}
+                              <template v-if="item.turning_age != null">
+                                · turns {{ item.turning_age }}
+                              </template>
                             </template>
                           </p>
                         </div>
-                        <UBadge color="neutral" variant="subtle" class="capitalize">
+                        <UBadge
+                          v-if="!isLimitedBirthday(item)"
+                          color="neutral"
+                          variant="subtle"
+                          class="capitalize"
+                        >
                           {{ item.role?.replace('_', ' ') }}
                         </UBadge>
                       </li>

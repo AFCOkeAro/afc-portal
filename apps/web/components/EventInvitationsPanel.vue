@@ -188,7 +188,7 @@ const actionable = computed(
         <template v-else>No invitations match for this programme yet.</template>
       </p>
       <div v-else class="overflow-x-auto">
-        <table class="min-w-full text-left text-sm">
+        <table v-table-standard class="min-w-full text-left text-sm">
           <thead>
             <tr class="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">
               <th class="px-3 py-2 font-medium">Invitee</th>

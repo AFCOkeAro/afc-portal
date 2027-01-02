@@ -542,7 +542,10 @@ const timelineGroups = computed(() => {
       v-else-if="view === 'table'"
       class="mt-4 overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800"
     >
-      <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
+      <table
+        v-table-standard
+        class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
+      >
         <thead>
           <tr
             class="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500 dark:bg-gray-900 dark:text-gray-400"

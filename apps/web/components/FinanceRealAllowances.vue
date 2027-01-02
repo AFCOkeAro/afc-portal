@@ -403,7 +403,7 @@ async function removeRow(row: AllowanceRow): Promise<void> {
         description="Add the allowance schedule rows from the Treasury template."
       />
       <div v-else class="overflow-x-auto">
-        <table class="min-w-full text-left text-sm">
+        <table v-table-standard class="min-w-full text-left text-sm">
           <thead>
             <tr class="text-xs uppercase tracking-wide text-gray-500">
               <th class="px-2 py-2 font-medium">Region</th>

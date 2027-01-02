@@ -743,7 +743,7 @@ const examOptions = [
           church database and link them to a coaching programme.
         </p>
         <div v-else class="overflow-x-auto">
-          <table class="min-w-full text-left text-sm">
+          <table v-table-standard class="min-w-full text-left text-sm">
             <thead>
               <tr class="text-xs uppercase tracking-wide text-gray-500">
                 <th v-if="facilitatorVisible('person')" class="px-2 py-1.5 font-medium">
@@ -827,7 +827,7 @@ const examOptions = [
           No timetable slots yet.
         </p>
         <div v-else class="overflow-x-auto">
-          <table class="min-w-full text-left text-sm">
+          <table v-table-standard class="min-w-full text-left text-sm">
             <thead>
               <tr class="text-xs uppercase tracking-wide text-gray-500">
                 <th v-if="timetableVisible('programme')" class="px-2 py-1.5 font-medium">
@@ -916,7 +916,7 @@ const examOptions = [
           result on a candidate row above and they will be enrolled automatically.
         </p>
         <div v-else class="overflow-x-auto">
-          <table class="min-w-full text-left text-sm">
+          <table v-table-standard class="min-w-full text-left text-sm">
             <thead>
               <tr class="text-xs uppercase tracking-wide text-gray-500">
                 <th v-if="coverageVisible('student')" class="px-2 py-1.5 font-medium">
@@ -1044,7 +1044,7 @@ const examOptions = [
           attendance page.
         </p>
         <div v-else class="overflow-x-auto">
-          <table class="min-w-full text-left text-sm">
+          <table v-table-standard class="min-w-full text-left text-sm">
             <thead>
               <tr class="text-xs uppercase tracking-wide text-gray-500">
                 <th v-if="attendanceVisible('date')" class="px-2 py-1.5 font-medium">
@@ -1124,7 +1124,7 @@ const examOptions = [
           exams tracker.
         </p>
         <div v-else class="overflow-x-auto">
-          <table class="min-w-full text-left text-sm">
+          <table v-table-standard class="min-w-full text-left text-sm">
             <thead>
               <tr class="text-xs uppercase tracking-wide text-gray-500">
                 <th v-if="progressVisible('student')" class="px-2 py-1.5 font-medium">

@@ -1,3 +1,4 @@
+import type { H3Event } from 'h3'
 import { visitorFormSchema } from '@afc/shared'
 import {
   departmentLeaderVisitorScopeFilter,
@@ -13,6 +14,28 @@ import {
 } from '../../utils/portal'
 import { JOURNEY_FIELDS, validateWelfareOfficer } from '../../utils/visitor-journey'
 import { checkCrossBranchVisit } from '../../utils/member-check'
+import { notifyVisitorFollowUpOfficer } from '../../utils/telegram-notify'
+
+function notifyFollowUpChange(
+  event: H3Event,
+  id: string,
+  form: { follow_up_owner?: string | null; next_follow_up_date?: string | null },
+  before: Record<string, unknown> | null,
+  visitorName: string,
+): void {
+  const ownerChanged =
+    String(before?.follow_up_owner ?? '') !== String(form.follow_up_owner ?? '')
+  const dateChanged =
+    String(before?.next_follow_up_date ?? '') !== String(form.next_follow_up_date ?? '')
+  if (!form.follow_up_owner || (!ownerChanged && !dateChanged)) return
+  void notifyVisitorFollowUpOfficer(event, {
+    officerPersonId: form.follow_up_owner,
+    visitorId: id,
+    visitorName,
+    nextFollowUpDate: form.next_follow_up_date ?? null,
+    assigned: ownerChanged,
+  }).catch(() => 0)
+}
 
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
@@ -93,6 +116,13 @@ export default defineEventHandler(async (event) => {
       ).isCrossBranch
     }
 
+    const before = await findScopedItem<Record<string, unknown>>(
+      event,
+      scope,
+      'visitors',
+      id,
+      { fields: ['follow_up_owner', 'next_follow_up_date'] },
+    ).catch(() => null)
     const updated = await updateItem<Record<string, unknown>>(
       event,
       scope,
@@ -117,6 +147,14 @@ export default defineEventHandler(async (event) => {
         source: form.source ?? null,
         ...(crossBranch === null ? {} : { is_cross_branch_visit: crossBranch }),
       },
+    )
+    notifyFollowUpChange(
+      event,
+      id,
+      form,
+      before,
+      `${form.visitor_first_name ?? ''} ${form.visitor_last_name ?? ''}`.trim() ||
+        'Newcomer',
     )
     return { data: updated }
   } catch (error) {

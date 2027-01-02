@@ -11,6 +11,7 @@ import {
   updateItem,
 } from '../../utils/portal'
 import { JOURNEY_FIELDS, validateWelfareOfficer } from '../../utils/visitor-journey'
+import { notifyNewcomerFollowUpAssigned } from '../../utils/telegram-notify'
 
 const assignSchema = z.object({
   id: z.string().trim().min(1),
@@ -56,6 +57,16 @@ export default defineEventHandler(async (event) => {
           ? new Date().toISOString()
           : null,
       },
+    )
+    notifyNewcomerFollowUpAssigned(
+      event,
+      parsed.data.id,
+      parsed.data.officer,
+      `${String(visitor.visitor_first_name ?? '')} ${String(visitor.visitor_last_name ?? '')}`.trim() ||
+        'Newcomer',
+      typeof visitor.next_follow_up_date === 'string'
+        ? visitor.next_follow_up_date
+        : null,
     )
     return { data: { ...updated, id: String((updated as { id: unknown }).id) } }
   } catch (error) {

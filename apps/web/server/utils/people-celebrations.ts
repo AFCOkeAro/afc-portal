@@ -5,6 +5,21 @@ import { scopeFilter, type PortalScope } from './portal'
 
 const MAX_RECURRENCE = 400
 
+/**
+ * Birthday ages are visible only to Pastors (branch/zone pastor or area
+ * overseer) and heads of department/group. Everyone else sees the member's
+ * name and weekday only (batch 171).
+ */
+export function canSeeBirthdayAge(scope: PortalScope): boolean {
+  if (scope.roles.includes('department_leader')) return true
+  const positional = scope.positionalAccess
+  if (!positional) return false
+  if (positional.departmentHead) return true
+  return positional.ministryRoles.some((role) =>
+    ['branch_pastor', 'zone_pastor', 'area_overseer'].includes(role),
+  )
+}
+
 /** Project a recurring month/day into every matching date in the window. */
 export function recurringDates(
   month: number,
@@ -78,6 +93,7 @@ export async function collectBirthdayItems(
     limit: 1000,
   })
   const items: CalendarItem[] = []
+  const showBirthdayAge = canSeeBirthdayAge(scope)
   for (const row of people) {
     const raw = String(row.date_of_birth ?? '')
     const month = Number(raw.slice(5, 7))
@@ -97,6 +113,9 @@ export async function collectBirthdayItems(
         turning_age: turningAge(birthYear, iso),
       })
     }
+  }
+  if (!showBirthdayAge) {
+    for (const item of items) item.turning_age = null
   }
   return items
 }

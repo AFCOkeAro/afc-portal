@@ -8,6 +8,7 @@ import {
   throwStoreUnavailable,
   throwValidation,
 } from '../../utils/portal'
+import { notifyNewcomerFollowUpAssigned } from '../../utils/telegram-notify'
 
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
@@ -53,5 +54,13 @@ export default defineEventHandler(async (event) => {
     if ((error as { statusCode?: number })?.statusCode) throw error
     throwStoreUnavailable(error, 'visitor_store', '0025')
   }
-  return { data: { ...created, id: String(created.id) } }
+  const visitorId = String(created.id)
+  notifyNewcomerFollowUpAssigned(
+    event,
+    visitorId,
+    form.follow_up_owner,
+    `${form.visitor_first_name} ${form.visitor_last_name}`.trim(),
+    form.next_follow_up_date,
+  )
+  return { data: { ...created, id: visitorId } }
 })

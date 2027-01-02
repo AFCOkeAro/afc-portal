@@ -1129,6 +1129,7 @@ async function notifyRooms(roomId?: string): Promise<void> {
                   </summary>
                   <div class="mt-2 overflow-x-auto">
                     <table
+                      v-table-standard
                       class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
                     >
                       <thead>
@@ -1191,7 +1192,7 @@ async function notifyRooms(roomId?: string): Promise<void> {
               v-else
               class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800"
             >
-              <table class="min-w-full text-left text-sm">
+              <table v-table-standard class="min-w-full text-left text-sm">
                 <thead
                   class="bg-gray-50 text-xs uppercase tracking-wide text-gray-500 dark:bg-gray-900"
                 >

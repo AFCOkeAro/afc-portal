@@ -667,7 +667,7 @@ const pins = computed<MapPin[]>(() =>
               (schemas/household.ts).
             </p>
             <div v-if="summary.by_zone.length > 0" class="mt-2 overflow-x-auto">
-              <table class="min-w-full text-sm">
+              <table v-table-standard class="min-w-full text-sm">
                 <thead>
                   <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
                     <th class="py-1 font-medium">Zone</th>

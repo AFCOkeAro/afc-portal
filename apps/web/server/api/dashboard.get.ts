@@ -30,6 +30,7 @@ import {
 } from '../utils/celebration-feed'
 import { joinDateOf } from '@afc/shared'
 import { collectPeopleSummary } from '../utils/people-summary'
+import { canSeeBirthdayAge } from '../utils/people-celebrations'
 
 const EVENT_FIELDS = [
   'id',
@@ -209,6 +210,7 @@ async function settleSection<T>(
 
 export default defineEventHandler(async (event): Promise<DashboardData> => {
   const scope = await getPortalScope(event)
+  const showBirthdayAge = canSeeBirthdayAge(scope)
   const now = new Date().toISOString()
   // AFC-639a: branch-name resolution degrades like any other section. A
   // denied branches read leaves an empty map (labels fall back to null/ids)
@@ -1164,6 +1166,12 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
       celebrationItems = celebrationItems
         .sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name))
         .slice(0, 10)
+      if (!showBirthdayAge) {
+        for (const item of celebrationItems) {
+          if (item.kind === 'birthday' || item.label === 'birthday')
+            item.turning_age = null
+        }
+      }
       return celebrationItems
     })(),
     [],

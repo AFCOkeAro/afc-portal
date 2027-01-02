@@ -3004,7 +3004,7 @@ watch(
           No saved attendance yet for this branch.
         </p>
         <div v-else class="overflow-x-auto">
-          <table class="min-w-full text-left text-sm">
+          <table v-table-standard class="min-w-full text-left text-sm">
             <thead>
               <tr
                 class="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
@@ -3224,7 +3224,7 @@ watch(
                 branches. Use the search above to add a guest from another centre.
               </p>
               <div v-else class="overflow-x-auto">
-                <table class="min-w-full text-left text-sm">
+                <table v-table-standard class="min-w-full text-left text-sm">
                   <thead>
                     <tr
                       class="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
@@ -3514,7 +3514,7 @@ watch(
               Marked as not held this week — no counts needed.
             </p>
             <div v-else class="overflow-x-auto">
-              <table class="min-w-full text-sm">
+              <table v-table-standard class="min-w-full text-sm">
                 <thead>
                   <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
                     <th class="px-2 py-1.5 font-medium">
@@ -4100,7 +4100,7 @@ watch(
                   >Not held — no counts needed.</span
                 >
               </div>
-              <table v-if="section.held" class="min-w-full text-sm">
+              <table v-table-standard v-if="section.held" class="min-w-full text-sm">
                 <thead>
                   <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
                     <th class="px-2 py-1.5 font-medium">Group</th>

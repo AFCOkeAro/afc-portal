@@ -99,6 +99,11 @@ const {
   { watch: [autoQuery, activeTab] },
 )
 const autoRows = computed(() => autoData.value?.data ?? [])
+const showAutoTurningColumn = computed(
+  () =>
+    activeTab.value === 'anniversaries' ||
+    autoRows.value.some((item: AutoCelebrationItem) => item.turning_age != null),
+)
 const autoTotal = computed(() => autoData.value?.meta.total ?? 0)
 const autoPageCount = computed(() => autoData.value?.meta.pageCount ?? 1)
 
@@ -182,7 +187,11 @@ const autoCelebrationColumns: TableColumnDef<AutoCelebrationItem>[] = [
   { key: 'celebration', label: 'Celebration', value: (r) => r.title ?? '' },
   { key: 'date', label: 'Date', value: (r) => r.date ?? '' },
   { key: 'turning', label: 'Turning', value: (r) => r.turning_age ?? '' },
-  { key: 'branch', label: 'Branch', value: (r) => r.branch_name ?? '' },
+  {
+    key: 'branch',
+    label: 'Branch',
+    value: (r) => (isLimitedBirthday(r) ? '' : (r.branch_name ?? '')),
+  },
   {
     key: 'kind',
     label: 'Kind',
@@ -364,6 +373,24 @@ function formatDate(value: string, recurring: boolean): string {
   const date = new Date(`${value}T00:00:00`)
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString()
 }
+
+function birthdayWeekday(value: string): string {
+  const iso = String(value).slice(0, 10)
+  const date = new Date(`${iso}T00:00:00`)
+  return Number.isNaN(date.getTime())
+    ? iso
+    : date.toLocaleDateString(undefined, { weekday: 'long' })
+}
+
+function isLimitedBirthday(item: AutoCelebrationItem): boolean {
+  return item.item_type === 'birthday' && item.turning_age == null
+}
+
+function formatAutoDate(item: AutoCelebrationItem): string {
+  return isLimitedBirthday(item)
+    ? birthdayWeekday(item.date)
+    : formatDate(item.date, true)
+}
 </script>
 
 <template>
@@ -413,7 +440,8 @@ function formatDate(value: string, recurring: boolean): string {
       <template #birthdays>
         <p class="mb-3 text-sm text-gray-600 dark:text-gray-300">
           Auto-pulled from the people register — every active member with a date of birth
-          in scope. Ages shown are the age being turned.
+          in scope. Ages are shown only to pastors and heads of department; everyone else
+          sees the member's name and weekday.
         </p>
       </template>
       <template #anniversaries>
@@ -512,7 +540,7 @@ function formatDate(value: string, recurring: boolean): string {
                   Date
                 </th>
                 <th
-                  v-if="autoCelebrationColumnVisible('turning')"
+                  v-if="showAutoTurningColumn && autoCelebrationColumnVisible('turning')"
                   class="px-3 py-2 font-medium"
                 >
                   Turning
@@ -544,10 +572,10 @@ function formatDate(value: string, recurring: boolean): string {
                   v-if="autoCelebrationColumnVisible('date')"
                   class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300"
                 >
-                  {{ formatDate(item.date, true) }}
+                  {{ formatAutoDate(item) }}
                 </td>
                 <td
-                  v-if="autoCelebrationColumnVisible('turning')"
+                  v-if="showAutoTurningColumn && autoCelebrationColumnVisible('turning')"
                   class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300"
                 >
                   {{
@@ -562,7 +590,7 @@ function formatDate(value: string, recurring: boolean): string {
                   v-if="autoCelebrationColumnVisible('branch')"
                   class="px-3 py-3 text-gray-600 dark:text-gray-300"
                 >
-                  {{ item.branch_name || '—' }}
+                  {{ isLimitedBirthday(item) ? '—' : item.branch_name || '—' }}
                 </td>
                 <td
                   v-if="autoCelebrationColumnVisible('kind')"

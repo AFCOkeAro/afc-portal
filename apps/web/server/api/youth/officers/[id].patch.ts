@@ -11,6 +11,7 @@ import {
   resolveOfficerPlacement,
   youthOfficerRoleAllowed,
 } from '../../../utils/youth-officers'
+import { notifyYouthOfficerAdded } from '../../../utils/telegram-notify'
 
 const schema = z.object({
   person: z.string().uuid().optional(),
@@ -92,5 +93,9 @@ export default defineEventHandler(async (event) => {
   const enriched = await enrichOfficers(event, [
     { ...updated.data, id: String(updated.data.id ?? id) },
   ])
-  return { data: enriched[0] }
+  const officer = enriched[0]
+  if (form.person && form.person !== existing.person) {
+    notifyYouthOfficerAdded(event, form.person, officer)
+  }
+  return { data: officer }
 })

@@ -252,7 +252,7 @@ onMounted(() => {
         v-else
         class="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800"
       >
-        <table class="min-w-full text-left text-xs">
+        <table v-table-standard class="min-w-full text-left text-xs">
           <thead class="bg-gray-50 dark:bg-gray-900/70">
             <tr class="uppercase tracking-wide text-gray-500">
               <th class="px-2 py-2 font-medium">Scope</th>

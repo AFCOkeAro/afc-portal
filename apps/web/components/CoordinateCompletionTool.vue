@@ -239,7 +239,10 @@ onMounted(() => {
       v-if="items.length"
       class="mt-3 max-h-80 overflow-auto rounded-lg border border-gray-200 dark:border-gray-800"
     >
-      <table class="min-w-full divide-y divide-gray-200 text-xs dark:divide-gray-800">
+      <table
+        v-table-standard
+        class="min-w-full divide-y divide-gray-200 text-xs dark:divide-gray-800"
+      >
         <thead class="sticky top-0 bg-gray-50 dark:bg-gray-900">
           <tr class="text-left uppercase tracking-wide text-gray-500">
             <th class="px-2 py-2 font-medium">Type</th>

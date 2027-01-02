@@ -606,7 +606,7 @@ async function advanceStatus(): Promise<void> {
           </div>
         </template>
         <div class="overflow-x-auto">
-          <table class="min-w-full text-left text-sm">
+          <table v-table-standard class="min-w-full text-left text-sm">
             <thead>
               <tr class="text-xs uppercase tracking-wide text-gray-500">
                 <th class="px-2 py-2 font-medium">Section</th>
@@ -715,7 +715,7 @@ async function advanceStatus(): Promise<void> {
               <h3 class="text-sm font-semibold">{{ group.label }}</h3>
             </template>
             <div class="max-h-80 overflow-y-auto">
-              <table class="min-w-full text-left text-sm">
+              <table v-table-standard class="min-w-full text-left text-sm">
                 <tbody>
                   <tr v-for="account in group.accounts" :key="account.id">
                     <td class="py-1 pr-2">

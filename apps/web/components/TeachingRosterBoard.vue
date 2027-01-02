@@ -372,7 +372,7 @@ onMounted(() => {
       description="Create Sunday School classes for this branch first, then assign teachers for the Sunday here."
     />
     <div v-else-if="roster" class="overflow-x-auto">
-      <table class="min-w-full text-sm">
+      <table v-table-standard class="min-w-full text-sm">
         <thead>
           <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
             <th class="px-2 py-2 font-medium">Class</th>

@@ -414,6 +414,8 @@ export interface EventRecord {
   capacity: number | null
   /** Residential event: shows Accommodation and shares room details at check-in. */
   is_residential: boolean
+  /** Area-wide event held at one location; skip branch-by-branch trackers (batch 171). */
+  single_location?: boolean
   waitlist_enabled: boolean
   registration_open: boolean
   registration_opens_at: string | null

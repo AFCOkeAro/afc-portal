@@ -276,7 +276,7 @@ function openEditResult(result: ExamResultRow): void {
         candidate status / completed secondary class.
       </p>
       <div v-else class="overflow-x-auto">
-        <table class="min-w-full text-left text-sm">
+        <table v-table-standard class="min-w-full text-left text-sm">
           <thead>
             <tr class="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">
               <th v-if="candidateVisible('candidate')" class="px-2 py-1.5 font-medium">
