@@ -99,101 +99,111 @@ export default defineEventHandler(async (event) => {
   const token = access.token
   const lookupToken = await directusAdminToken(event).catch(() => token)
   try {
-    const [cls, bscs, centres, branchRow, membersRes] = await Promise.all([
-      weeklyFetch<{
-        data: Array<{
-          id: string | number
-          class_name: string
-          level?: string | null
-        }>
-      }>(event, token, '/items/sunday_school_classes', {
-        query: {
-          filter: {
-            _and: [
-              { status: { _eq: 'active' } },
-              { _or: [{ branch: { _eq: branch } }, { branch: { _null: true } }] },
-            ],
-          },
-          fields: 'id,class_name,level',
-          sort: 'class_name',
-          limit: -1,
-        },
-      }).catch(() => ({
-        data: [] as Array<{
-          id: string | number
-          class_name: string
-          level?: string | null
-        }>,
-      })),
-      weeklyFetch<{ data: Array<{ id: string | number; name: string }> }>(
-        event,
-        token,
-        '/items/bible_study_centres',
-        {
+    const [cls, bscs, centres, branchRow, membersRes, feedbackTemplatesRes] =
+      await Promise.all([
+        weeklyFetch<{
+          data: Array<{
+            id: string | number
+            class_name: string
+            level?: string | null
+          }>
+        }>(event, token, '/items/sunday_school_classes', {
           query: {
             filter: {
-              _and: [{ parent_branch: { _eq: branch } }, { status: { _eq: 'active' } }],
+              _and: [
+                { status: { _eq: 'active' } },
+                { _or: [{ branch: { _eq: branch } }, { branch: { _null: true } }] },
+              ],
             },
-            fields: 'id,name',
+            fields: 'id,class_name,level',
+            sort: 'class_name',
+            limit: -1,
+          },
+        }).catch(() => ({
+          data: [] as Array<{
+            id: string | number
+            class_name: string
+            level?: string | null
+          }>,
+        })),
+        weeklyFetch<{
+          data: Array<{ id: string | number; name: string; status?: string | null }>
+        }>(event, token, '/items/bible_study_centres', {
+          query: {
+            filter: { parent_branch: { _eq: branch } },
+            fields: 'id,name,status',
             sort: 'name',
             limit: -1,
           },
-        },
-      ).catch(() => ({ data: [] as Array<{ id: string | number; name: string }> })),
-      weeklyFetch<{ data: Array<{ branch: string | null; name: string }> }>(
-        event,
-        token,
-        '/items/conference_centres',
-        {
+        }).catch(() => ({
+          data: [] as Array<{
+            id: string | number
+            name: string
+            status?: string | null
+          }>,
+        })),
+        weeklyFetch<{ data: Array<{ branch: string | null; name: string }> }>(
+          event,
+          token,
+          '/items/conference_centres',
+          {
+            query: {
+              filter: { branch: { _eq: branch }, status: { _eq: 'active' } },
+              fields: 'branch,name',
+              limit: -1,
+            },
+          },
+        ).catch(() => ({ data: [] as Array<{ branch: string | null; name: string }> })),
+        weeklyFetch<{
+          data: {
+            name: string
+            area?: string | null
+            zone?: string | null
+            prayer_room_time_1?: string | null
+            prayer_room_time_2?: string | null
+          }
+        }>(event, lookupToken, `/items/branches/${branch}`, {
+          query: { fields: 'name,area,zone,prayer_room_time_1,prayer_room_time_2' },
+        }).catch(() => ({
+          data: {
+            name: '',
+            area: null,
+            zone: null,
+            prayer_room_time_1: null,
+            prayer_room_time_2: null,
+          },
+        })),
+        weeklyFetch<{
+          data: Array<{
+            id: string | number
+            first_name?: string | null
+            last_name?: string | null
+          }>
+        }>(event, lookupToken, '/items/people', {
           query: {
-            filter: { branch: { _eq: branch }, status: { _eq: 'active' } },
-            fields: 'branch,name',
+            filter: {
+              _and: [{ branch: { _eq: branch } }, { status: { _eq: 'active' } }],
+            },
+            fields: 'id,first_name,last_name',
+            sort: 'first_name,last_name',
             limit: -1,
           },
-        },
-      ).catch(() => ({ data: [] as Array<{ branch: string | null; name: string }> })),
-      weeklyFetch<{
-        data: {
-          name: string
-          area?: string | null
-          zone?: string | null
-          prayer_room_time_1?: string | null
-          prayer_room_time_2?: string | null
-        }
-      }>(event, lookupToken, `/items/branches/${branch}`, {
-        query: { fields: 'name,area,zone,prayer_room_time_1,prayer_room_time_2' },
-      }).catch(() => ({
-        data: {
-          name: '',
-          area: null,
-          zone: null,
-          prayer_room_time_1: null,
-          prayer_room_time_2: null,
-        },
-      })),
-      weeklyFetch<{
-        data: Array<{
-          id: string | number
-          first_name?: string | null
-          last_name?: string | null
-        }>
-      }>(event, lookupToken, '/items/people', {
-        query: {
-          filter: {
-            _and: [{ branch: { _eq: branch } }, { status: { _eq: 'active' } }],
+        }).catch(() => ({
+          data: [] as Array<{
+            id: string | number
+            first_name?: string | null
+            last_name?: string | null
+          }>,
+        })),
+        weeklyFetch<{ data: Array<{ id: string | number; name: string }> }>(
+          event,
+          lookupToken,
+          '/items/feedback_templates',
+          {
+            query: { fields: 'id,name', sort: 'name', limit: -1 },
           },
-          fields: 'id,first_name,last_name',
-          sort: 'first_name,last_name',
-          limit: -1,
-        },
-      }).catch(() => ({
-        data: [] as Array<{
-          id: string | number
-          first_name?: string | null
-          last_name?: string | null
-        }>,
-      })),
-    ])
+        ).catch(() => ({ data: [] as Array<{ id: string | number; name: string }> })),
+      ])
     const branchName = branchRow.data?.name ?? ''
     const members = mapMemberRows(membersRes.data ?? [])
     const areaId = await resolveBranchAreaId(event, lookupToken, branch)
@@ -205,7 +215,15 @@ export default defineEventHandler(async (event) => {
           class_name: c.class_name,
           level: c.level ?? null,
         })),
-        bibleStudyCentres: bscs.data.map((b) => ({ id: String(b.id), name: b.name })),
+        bibleStudyCentres: bscs.data.map((b) => ({
+          id: String(b.id),
+          name: b.name,
+          status: b.status ?? null,
+        })),
+        feedbackTemplates: (feedbackTemplatesRes.data ?? []).map((row) => ({
+          id: String(row.id),
+          name: row.name,
+        })),
         prayerRoomTimes: resolvePrayerRoomTimes(
           branchRow.data?.prayer_room_time_1,
           branchRow.data?.prayer_room_time_2,

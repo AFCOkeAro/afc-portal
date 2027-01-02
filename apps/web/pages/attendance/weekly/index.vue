@@ -2,8 +2,10 @@
 import {
   ATTENDANCE_COST_BREAKDOWN_KEYS,
   ATTENDANCE_COST_BREAKDOWN_LABELS,
+  ATTENDANCE_RETREAT_RALLY_BREAKDOWN_ROWS,
   ATTENDANCE_RETREAT_RALLY_PROGRAMS,
   ATTENDANCE_SPECIAL_BREAKDOWN_ROWS,
+  ATTENDANCE_SPECIAL_PROGRAM_FORM_OPTIONS,
   ATTENDANCE_SPECIAL_PROGRAMS,
   ATTENDANCE_SPECIAL_PROGRAM_LABELS,
   ATTENDANCE_SERVICE_ROW_DEFS,
@@ -17,6 +19,7 @@ import {
   lastWednesdayKey,
   prayerRoomRowDefs,
   resolvePrayerRoomTimes,
+  specialProgrammeDateError,
 } from '@afc/shared'
 
 definePageMeta({ layout: 'public' })
@@ -35,11 +38,7 @@ const showBlessings = computed(
     kind.value === 'special' ||
     kind.value === 'conference_centre',
 )
-const RETREAT_RALLY_KEYS = [
-  'retreat',
-  'rally',
-  ...ATTENDANCE_RETREAT_RALLY_PROGRAMS,
-] as readonly string[]
+const RETREAT_RALLY_KEYS = [...ATTENDANCE_RETREAT_RALLY_PROGRAMS] as readonly string[]
 function isRetreatRallyProgramme(value: string): boolean {
   return RETREAT_RALLY_KEYS.includes(value)
 }
@@ -206,6 +205,8 @@ interface ServiceState {
   sermon_topic?: string
   lesson_number?: string
   lesson_title?: string
+  youth_theme?: string
+  youth_anchor?: string
   centre_id?: string | null
   centre_label?: string | null
   extended?: boolean
@@ -252,6 +253,7 @@ interface LoadedSheet {
     mother_name: string
     children: Array<{ name: string; gender: string }>
   }>
+  feedback_template_id?: string | null
   bible_study_submitted: boolean
   teachers_conference_submitted: boolean
   teachers_conference_manual_submitted?: boolean
@@ -265,7 +267,7 @@ interface LoadedSheet {
   reanointing: number | null
   other_count: number | null
   ssClasses: Array<{ id: string; class_name: string; level?: string | null }>
-  bibleStudyCentres: Array<{ id: string; name: string }>
+  bibleStudyCentres: Array<{ id: string; name: string; status?: string | null }>
   prayerRoomTimes?: string[]
   newcomers?: Array<{
     id: string
@@ -292,6 +294,8 @@ interface LoadedSheet {
     sermon_topic?: string | null
     lesson_number?: string | null
     lesson_title?: string | null
+    youth_theme?: string | null
+    youth_anchor?: string | null
     special_note: string | null
     rows: Array<{
       category: string
@@ -385,14 +389,56 @@ function initialSpecialProgram(): string {
   return 'wedding'
 }
 const specialProgram = ref(initialSpecialProgram())
-const specialProgramOptions = computed(() =>
-  ATTENDANCE_SPECIAL_PROGRAMS.filter(
-    (value, index, list) => list.indexOf(value) === index,
-  ).map((value) => ({
+const specialProgramOptions = computed(() => {
+  const values: readonly string[] = isRetreatRallyProgramme(specialProgram.value)
+    ? ATTENDANCE_RETREAT_RALLY_PROGRAMS
+    : ATTENDANCE_SPECIAL_PROGRAM_FORM_OPTIONS
+  const unique = [...values].filter((value, index, list) => list.indexOf(value) === index)
+  if (specialProgram.value && !unique.includes(specialProgram.value)) {
+    unique.unshift(specialProgram.value)
+  }
+  return unique.map((value) => ({
     value,
     label: ATTENDANCE_SPECIAL_PROGRAM_LABELS[value] ?? value,
-  })),
+  }))
+})
+const specialIsRetreatRally = computed(() =>
+  isRetreatRallyProgramme(specialProgram.value),
 )
+const specialDateError = computed(() =>
+  kind.value === 'special'
+    ? specialProgrammeDateError(specialProgram.value, serviceDate.value)
+    : null,
+)
+const feedbackTemplates = ref<Array<{ id: string; name: string }>>([])
+const feedbackTemplateId = ref('')
+const feedbackTemplateOptions = computed(() => {
+  const items = feedbackTemplates.value.map((template: { id: string; name: string }) => ({
+    label: template.name,
+    value: template.id,
+  }))
+  if (
+    feedbackTemplateId.value &&
+    !items.some(
+      (item: { label: string; value: string }) => item.value === feedbackTemplateId.value,
+    )
+  ) {
+    items.unshift({
+      label: 'Attached feedback template',
+      value: feedbackTemplateId.value,
+    })
+  }
+  return items
+})
+function preferredFeedbackTemplateId(): string {
+  return (
+    feedbackTemplates.value.find((template: { id: string; name: string }) =>
+      /retreat/i.test(template.name),
+    )?.id ??
+    feedbackTemplates.value[0]?.id ??
+    ''
+  )
+}
 const specialNote = ref('')
 const isQuarterlyCombined = ref(false)
 const costBreakdown = ref<Record<string, string>>(
@@ -402,6 +448,11 @@ const costBreakdownTotal = computed(() =>
   ATTENDANCE_COST_BREAKDOWN_KEYS.reduce(
     (sum, key) => sum + (numOrNull(costBreakdown.value[key]) ?? 0),
     0,
+  ),
+)
+const costBreakdownComplete = computed(() =>
+  ATTENDANCE_COST_BREAKDOWN_KEYS.every(
+    (key) => numOrNull(costBreakdown.value[key]) !== null,
   ),
 )
 const specialPrimaryPerson = ref('')
@@ -547,7 +598,9 @@ const blessings = ref({
 
 const services = ref<ServiceState[]>([])
 const ssClasses = ref<Array<{ id: string; class_name: string }>>([])
-const bibleStudyCentres = ref<Array<{ id: string; name: string }>>([])
+const bibleStudyCentres = ref<
+  Array<{ id: string; name: string; status?: string | null }>
+>([])
 const newcomers = ref<NewcomerEntry[]>([])
 
 function emptyRow(category: string, label: string): SheetRow {
@@ -588,6 +641,8 @@ function normalizeServiceState(service: ServiceState): ServiceState {
     sermon_topic: service.sermon_topic ?? '',
     lesson_number: service.lesson_number ?? '',
     lesson_title: service.lesson_title ?? '',
+    youth_theme: service.youth_theme ?? '',
+    youth_anchor: service.youth_anchor ?? '',
   }
 }
 
@@ -614,16 +669,18 @@ function defaultServices(k: string): ServiceState[] {
     ]
   }
   if (k === 'special') {
+    const retreatRally = isRetreatRallyProgramme(specialProgram.value)
+    const rows = retreatRally
+      ? ATTENDANCE_RETREAT_RALLY_BREAKDOWN_ROWS
+      : ATTENDANCE_SPECIAL_BREAKDOWN_ROWS
     return [
       {
         service_key: 'special',
-        label: 'Special Program',
+        label: retreatRally ? 'Retreat / Rally attendance' : 'Special Program',
         held: true,
         is_special: true,
         special_note: '',
-        rows: ATTENDANCE_SPECIAL_BREAKDOWN_ROWS.map((row) =>
-          emptyRow(row.category, row.label),
-        ),
+        rows: rows.map((row) => emptyRow(row.category, row.label)),
       },
     ]
   }
@@ -642,6 +699,8 @@ function defaultServices(k: string): ServiceState[] {
       : [emptyRow('adults', 'Adult'), emptyRow('children', childLabelOrRows)],
   })
   const youthService = capability('youth', 'Young People Service', 'Youths')
+  youthService.youth_theme = ''
+  youthService.youth_anchor = ''
   youthService.rows = [
     emptyRow('youth', 'Youth'),
     emptyRow('children', 'Children'),
@@ -739,6 +798,14 @@ function serviceTotal(service: ServiceState): number {
   return service.rows
     .filter((r) => r.category !== 'newcomers')
     .reduce((sum, r) => sum + rowTotal(r), 0)
+}
+const MORNING_CATEGORIES = ['teachers_secretaries', 'intermediate', 'children']
+const AFTERNOON_CATEGORIES = ['afternoon_adults', 'afternoon_children']
+function serviceCategoryTotal(service: ServiceState, categories: string[]): number {
+  if (!service.held) return 0
+  return service.rows
+    .filter((row) => categories.includes(row.category))
+    .reduce((sum, row) => sum + rowTotal(row), 0)
 }
 
 function numOrNull(value: string | number | null | undefined): number | null {
@@ -884,10 +951,18 @@ const totalNewcomers = computed(() => newcomers.value.length)
 interface BibleSection {
   centre_id: string | null
   label: string
+  status?: string | null
   held: boolean
   rows: SheetRow[]
 }
 const bibleSections = ref<BibleSection[]>([])
+const showInactiveBibleCentres = ref(false)
+const inactiveBibleCentreCount = computed(
+  () =>
+    bibleStudyCentres.value.filter(
+      (centre: { status?: string | null }) => centre.status && centre.status !== 'active',
+    ).length,
+)
 const bibleLoadedId = ref<string | null>(null)
 const bibleSnapshot = ref('')
 const bibleDirty = ref(true)
@@ -909,8 +984,8 @@ function bibleSectionRows(): SheetRow[] {
   return [emptyRow('adults', 'Adult'), emptyRow('children', 'Children')]
 }
 function dedupeBibleCentres(
-  centres: Array<{ id: string; name: string }>,
-): Array<{ id: string; name: string }> {
+  centres: Array<{ id: string; name: string; status?: string | null }>,
+): Array<{ id: string; name: string; status?: string | null }> {
   const branch = accessBranches.value.find(
     (row: AccessBranch) => row.id === branchId.value,
   )
@@ -929,16 +1004,61 @@ function dedupeBibleCentres(
     return true
   })
 }
-function defaultBibleSections(): BibleSection[] {
+function isInactiveBibleCentre(centre: { status?: string | null }): boolean {
+  return Boolean(centre.status && centre.status !== 'active')
+}
+function defaultBibleSections(forceCentreIds?: Set<string>): BibleSection[] {
   return [
-    { centre_id: null, label: 'Church', held: true, rows: bibleSectionRows() },
-    ...bibleStudyCentres.value.map((c: { id: string; name: string }) => ({
-      centre_id: c.id,
-      label: c.name,
+    {
+      centre_id: null,
+      label: 'Church',
+      status: 'active',
       held: true,
       rows: bibleSectionRows(),
-    })),
+    },
+    ...bibleStudyCentres.value
+      .filter(
+        (centre: { id: string; name: string; status?: string | null }) =>
+          !isInactiveBibleCentre(centre) ||
+          showInactiveBibleCentres.value ||
+          forceCentreIds?.has(centre.id),
+      )
+      .map((centre: { id: string; name: string; status?: string | null }) => ({
+        centre_id: centre.id,
+        label: centre.name,
+        status: centre.status ?? null,
+        held: true,
+        rows: bibleSectionRows(),
+      })),
   ]
+}
+function setShowInactiveBibleCentres(value: boolean | 'indeterminate'): void {
+  showInactiveBibleCentres.value = value === true
+  const existing = new Map<string, BibleSection>(
+    bibleSections.value.map((section: BibleSection) => [
+      section.centre_id ?? '',
+      section,
+    ]),
+  )
+  const keepFilledInactive = new Set<string>(
+    bibleSections.value
+      .filter((section: BibleSection) => {
+        if (!section.centre_id) return false
+        const centre = bibleStudyCentres.value.find(
+          (row: { id: string }) => row.id === section.centre_id,
+        )
+        return Boolean(
+          centre && isInactiveBibleCentre(centre) && bibleSectionFilled(section),
+        )
+      })
+      .map((section: BibleSection) => section.centre_id as string),
+  )
+  const next = defaultBibleSections(
+    showInactiveBibleCentres.value ? undefined : keepFilledInactive,
+  )
+  bibleSections.value = next.map(
+    (section: BibleSection) => existing.get(section.centre_id ?? '') ?? section,
+  )
 }
 function bibleSectionFilled(section: BibleSection): boolean {
   return section.rows.some((r: SheetRow) => rowTotal(r) > 0)
@@ -988,8 +1108,13 @@ async function loadBibleSections(): Promise<void> {
         sheet.bibleStudyCentres ?? bibleStudyCentres.value,
       )
       ssClasses.value = sheet.ssClasses ?? ssClasses.value
+      const savedCentreIds = new Set<string>(
+        sheet.services
+          .map((service: LoadedSheet['services'][number]) => service.centre_id)
+          .filter((id: string | null | undefined): id is string => Boolean(id)),
+      )
       // Rebuild defaults with fresh catalogues, then overlay saved values.
-      bibleSections.value = defaultBibleSections()
+      bibleSections.value = defaultBibleSections(savedCentreIds)
       bibleLoadedId.value = sheet.id
       for (const saved of sheet.services) {
         const target = bibleSections.value.find(
@@ -1452,6 +1577,7 @@ async function loadSheet(): Promise<void> {
   specialCreateHousehold.value = true
   specialMarkMarried.value = true
   specialMarkDeceased.value = true
+  feedbackTemplateId.value = ''
   if (!branchId.value) {
     hydratingSheet.value = false
     return
@@ -1497,6 +1623,7 @@ async function loadSheet(): Promise<void> {
         )
       }
       // Rebuild defaults with the catalogues, then merge saved values.
+      specialProgram.value = sheet.special_program ?? specialProgram.value
       services.value = defaultServices(kind.value).map(normalizeServiceState)
       bibleStudySubmitted.value = sheet.bible_study_submitted === true
       teachersConferenceSubmitted.value = sheet.teachers_conference_submitted === true
@@ -1505,8 +1632,8 @@ async function loadSheet(): Promise<void> {
       teachersConferencePresent.value = sheet.teachers_conference_present ?? null
       teachersConferenceDate.value = sheet.teachers_conference_date ?? null
       teachersConferenceId.value = sheet.teachers_conference_id ?? null
-      specialProgram.value = sheet.special_program ?? specialProgram.value
       specialNote.value = sheet.special_note ?? ''
+      feedbackTemplateId.value = sheet.feedback_template_id ?? ''
       isQuarterlyCombined.value = sheet.is_quarterly_combined === true
       costBreakdown.value = Object.fromEntries(
         ATTENDANCE_COST_BREAKDOWN_KEYS.map((key) => [
@@ -1573,6 +1700,8 @@ async function loadSheet(): Promise<void> {
         target.sermon_topic = saved.sermon_topic ?? ''
         target.lesson_number = saved.lesson_number ?? ''
         target.lesson_title = saved.lesson_title ?? ''
+        target.youth_theme = saved.youth_theme ?? ''
+        target.youth_anchor = saved.youth_anchor ?? ''
         target.special_note = saved.special_note ?? ''
         if (saved.extended_sunday_school) {
           target.extended = true
@@ -1642,6 +1771,13 @@ async function loadSheet(): Promise<void> {
       // Bible Study defaults stay editable.
     }
     restoreDraft()
+    if (
+      !feedbackTemplateId.value &&
+      kind.value === 'special' &&
+      specialIsRetreatRally.value
+    ) {
+      feedbackTemplateId.value = preferredFeedbackTemplateId()
+    }
     await nextTick()
     hydratingSheet.value = false
     loadingSheet.value = false
@@ -1662,7 +1798,8 @@ async function refreshCataloguesAndLoad(): Promise<void> {
     const cat = await api.get<{
       data: {
         ssClasses?: Array<{ id: string; class_name: string }>
-        bibleStudyCentres?: Array<{ id: string; name: string }>
+        bibleStudyCentres?: Array<{ id: string; name: string; status?: string | null }>
+        feedbackTemplates?: Array<{ id: string; name: string }>
         prayerRoomTimes?: string[]
         isConferenceCentreBranch?: boolean
         members?: Array<{ id: string; name: string }>
@@ -1673,6 +1810,7 @@ async function refreshCataloguesAndLoad(): Promise<void> {
     })
     ssClasses.value = cat.data?.ssClasses ?? []
     bibleStudyCentres.value = dedupeBibleCentres(cat.data?.bibleStudyCentres ?? [])
+    feedbackTemplates.value = cat.data?.feedbackTemplates ?? []
     branchMembers.value = cat.data?.members ?? []
     areaMembers.value =
       cat.data?.areaMembers && cat.data.areaMembers.length > 0
@@ -1711,6 +1849,23 @@ async function saveSheet(): Promise<void> {
     saveError.value = 'Sunday services must be recorded on a Sunday.'
     return
   }
+  if (kind.value === 'special') {
+    if (specialDateError.value) {
+      saveError.value = specialDateError.value
+      return
+    }
+    if (specialIsRetreatRally.value) {
+      if (!costBreakdownComplete.value || costBreakdownTotal.value <= 0) {
+        saveError.value =
+          'Enter the full financial cost breakdown (Feeding, Transport, Publicity and Misc) for Retreats and Rally.'
+        return
+      }
+      if (!feedbackTemplateId.value) {
+        saveError.value = 'Attach a feedback form template for this Retreat/Rally.'
+        return
+      }
+    }
+  }
   saving.value = true
   saveError.value = ''
   saveMessage.value = ''
@@ -1730,6 +1885,7 @@ async function saveSheet(): Promise<void> {
         : {}),
       ...(kind.value === 'special'
         ? {
+            feedback_template_id: feedbackTemplateId.value || null,
             cost_breakdown: Object.fromEntries(
               ATTENDANCE_COST_BREAKDOWN_KEYS.map((key) => [
                 key,
@@ -1787,6 +1943,8 @@ async function saveSheet(): Promise<void> {
         sermon_topic: s.sermon_topic?.trim() || null,
         lesson_number: s.lesson_number?.trim() || null,
         lesson_title: s.lesson_title?.trim() || null,
+        youth_theme: s.service_key === 'youth' ? s.youth_theme?.trim() || null : null,
+        youth_anchor: s.service_key === 'youth' ? s.youth_anchor?.trim() || null : null,
         extended_sunday_school: s.extended === true,
         central_class: s.service_key === 'sunday_school' && s.central_class === true,
         combined_class: s.service_key === 'elementary' && s.combined_class === true,
@@ -1923,6 +2081,7 @@ function draftPayload(): Record<string, unknown> {
     newcomers: newcomers.value,
     childDedications: childDedications.value,
     costBreakdown: costBreakdown.value,
+    feedbackTemplateId: feedbackTemplateId.value,
     specialNote: specialNote.value,
     isQuarterlyCombined: isQuarterlyCombined.value,
     specialProgram: specialProgram.value,
@@ -1978,6 +2137,9 @@ function restoreDraft(): boolean {
           String((draft.costBreakdown as Record<string, unknown>)[key] ?? ''),
         ]),
       )
+    }
+    if (typeof draft.feedbackTemplateId === 'string') {
+      feedbackTemplateId.value = draft.feedbackTemplateId
     }
     if (typeof draft.specialNote === 'string') specialNote.value = draft.specialNote
     if (typeof draft.isQuarterlyCombined === 'boolean')
@@ -2439,12 +2601,19 @@ watch(
               aria-label="Sheet date"
               @change="handleServiceDateChange"
             />
+            <p
+              v-if="kind === 'special' && specialDateError"
+              class="mt-1 text-xs font-medium text-red-600"
+              role="alert"
+            >
+              {{ specialDateError }}
+            </p>
           </UFormField>
           <UFormField v-if="kind === 'special' && !pastOnly" label="Program">
             <USelect
               v-model="specialProgram"
               :items="specialProgramOptions"
-              class="w-52"
+              class="w-64"
               aria-label="Special program type"
             />
           </UFormField>
@@ -2467,10 +2636,16 @@ watch(
         >
           <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 class="text-sm font-semibold">Financial cost breakdown</h3>
+              <h3 class="text-sm font-semibold">
+                Financial cost breakdown
+                <span v-if="specialIsRetreatRally" class="text-red-600"> *</span>
+              </h3>
               <p class="text-xs text-gray-500">
-                Enter each cost submitted with attendance. Total is calculated and shown
-                in programme reports; it can also be edited later.
+                {{
+                  specialIsRetreatRally
+                    ? 'Required for Retreats and Rally. Enter every cost bucket; the total is calculated and shown in reports.'
+                    : 'Enter each cost submitted with attendance. Total is calculated and shown in programme reports; it can also be edited later.'
+                }}
               </p>
             </div>
             <span class="text-sm font-semibold tabular-nums">
@@ -2493,6 +2668,47 @@ watch(
               />
             </UFormField>
           </div>
+          <p
+            v-if="specialIsRetreatRally && costBreakdownTotal <= 0"
+            class="mt-2 text-xs font-medium text-red-600"
+          >
+            Enter the financial cost breakdown (required for Retreats and Rally).
+          </p>
+        </div>
+        <div
+          v-if="kind === 'special' && !pastOnly && specialIsRetreatRally"
+          class="mt-4 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+        >
+          <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-semibold">
+                Feedback form template <span class="text-red-600">*</span>
+              </h3>
+              <p class="text-xs text-gray-500">
+                Attach the feedback form to be submitted with this Retreat/Rally record.
+              </p>
+            </div>
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-layout-template"
+              label="Manage templates"
+              to="/events/feedback-templates"
+              target="_blank"
+            />
+          </div>
+          <UFormField label="Feedback template" required>
+            <USelect
+              v-model="feedbackTemplateId"
+              :items="feedbackTemplateOptions"
+              placeholder="Choose feedback template"
+              class="w-full max-w-md"
+            />
+          </UFormField>
+          <p v-if="!feedbackTemplateId" class="mt-1 text-xs font-medium text-red-600">
+            Select a feedback form template.
+          </p>
         </div>
         <div
           v-if="kind === 'special' && !pastOnly && (specialIsWedding || specialIsFuneral)"
@@ -3205,6 +3421,14 @@ watch(
                   <span class="tabular-nums font-semibold">
                     Total {{ service.held ? serviceTotal(service) : '—' }}
                   </span>
+                  <span
+                    v-if="service.service_key === 'special' && specialIsRetreatRally"
+                    class="text-xs text-gray-500"
+                  >
+                    Morning
+                    {{ serviceCategoryTotal(service, MORNING_CATEGORIES) }} · Afternoon
+                    {{ serviceCategoryTotal(service, AFTERNOON_CATEGORIES) }}
+                  </span>
                 </span>
               </div>
             </template>
@@ -3257,6 +3481,27 @@ watch(
                   class="w-full"
                   placeholder="Lesson title / theme"
                   :aria-label="`${service.label} lesson title`"
+                />
+              </UFormField>
+            </div>
+            <div
+              v-if="service.service_key === 'youth'"
+              class="mb-3 grid gap-3 sm:grid-cols-2"
+            >
+              <UFormField label="Theme">
+                <UInput
+                  v-model="service.youth_theme"
+                  class="w-full"
+                  placeholder="Youth service theme"
+                  :aria-label="`${service.label} theme`"
+                />
+              </UFormField>
+              <UFormField label="Anchor">
+                <UInput
+                  v-model="service.youth_anchor"
+                  class="w-full"
+                  placeholder="Anchor scripture / text"
+                  :aria-label="`${service.label} anchor`"
                 />
               </UFormField>
             </div>
@@ -3811,6 +4056,17 @@ watch(
                 label="Mark whole day not held"
                 @click="markBibleWholeDayNotHeld"
               />
+              <label
+                v-if="inactiveBibleCentreCount > 0"
+                class="flex items-center gap-1.5 text-sm"
+              >
+                <UCheckbox
+                  :model-value="showInactiveBibleCentres"
+                  aria-label="Show inactive Bible Study centres"
+                  @update:model-value="setShowInactiveBibleCentres"
+                />
+                Show inactive centres ({{ inactiveBibleCentreCount }})
+              </label>
               <span
                 v-if="!bibleComplete"
                 class="text-sm text-amber-600 dark:text-amber-400"
@@ -3825,6 +4081,14 @@ watch(
             >
               <div class="mb-1 flex items-center gap-3">
                 <h3 class="text-sm font-bold">{{ section.label }}</h3>
+                <UBadge
+                  v-if="section.status && section.status !== 'active'"
+                  color="neutral"
+                  variant="subtle"
+                  size="xs"
+                >
+                  Inactive
+                </UBadge>
                 <label class="flex items-center gap-1.5 text-sm">
                   <UCheckbox
                     v-model="section.held"

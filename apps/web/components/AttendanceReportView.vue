@@ -122,6 +122,9 @@ const groupOptions = [
 const totalPages = computed(() =>
   Math.max(1, Math.ceil((data.value?.meta.total ?? 0) / limit)),
 )
+function unspecifiedCount(row: { total: number; male: number; female: number }): number {
+  return Math.max(0, row.total - row.male - row.female)
+}
 const summaryTotals = computed(() => {
   const rows = data.value?.summaries ?? []
   return {
@@ -129,6 +132,7 @@ const summaryTotals = computed(() => {
     sessions: rows.reduce((sum, row) => sum + row.sessions, 0),
     male: rows.reduce((sum, row) => sum + row.male, 0),
     female: rows.reduce((sum, row) => sum + row.female, 0),
+    unspecified: rows.reduce((sum, row) => sum + unspecifiedCount(row), 0),
     total: rows.reduce((sum, row) => sum + row.total, 0),
     average: rows.reduce((sum, row) => sum + row.average, 0),
   }
@@ -142,6 +146,11 @@ const summaryColumns: TableColumnDef<SummaryRow>[] = [
   { key: 'sessions', label: 'Recorded dates', value: (row) => row.sessions },
   { key: 'male', label: 'Male', value: (row) => row.male },
   { key: 'female', label: 'Female', value: (row) => row.female },
+  {
+    key: 'unspecified',
+    label: 'Unspecified (unsplit)',
+    value: (row) => unspecifiedCount(row),
+  },
   { key: 'total', label: 'Total (sum)', value: (row) => row.total },
   { key: 'average', label: 'Average', value: (row) => row.average },
 ]
@@ -169,6 +178,8 @@ function summarySortValue(row: SummaryRow, key: string): string | number {
       return row.male
     case 'female':
       return row.female
+    case 'unspecified':
+      return unspecifiedCount(row)
     case 'total':
       return row.total
     default:
@@ -412,14 +423,23 @@ function groupLabel(row: {
       </div>
 
       <template v-else-if="data">
-        <div class="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+        <div class="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-5 sm:gap-3">
           <StatCard
-            label="Frequency count"
+            label="Recorded dates"
             :value="formatInt(data.totals.sessions)"
-            hint="Recorded sessions in range"
+            hint="Distinct recorded dates in range"
           />
           <StatCard label="Male" :value="formatInt(data.totals.male)" />
           <StatCard label="Female" :value="formatInt(data.totals.female)" />
+          <StatCard
+            label="Unspecified (unsplit)"
+            :value="
+              formatInt(
+                Math.max(0, data.totals.total - data.totals.male - data.totals.female),
+              )
+            "
+            hint="Recorded without a male/female split"
+          />
           <StatCard
             label="Total attendance"
             :value="formatInt(data.totals.total)"
@@ -432,7 +452,7 @@ function groupLabel(row: {
           <StatCard
             label="Average attendance"
             :value="averageAttendance"
-            hint="Total ÷ frequency count"
+            hint="Total ÷ recorded dates"
           />
         </div>
 
@@ -526,6 +546,14 @@ function groupLabel(row: {
                     @sort="toggleSummarySort"
                   />
                   <SortableTh
+                    v-if="summaryColumnVisible('unspecified')"
+                    label="Unspecified (unsplit)"
+                    column-key="unspecified"
+                    :sort-key="summarySortKey"
+                    :sort-dir="summarySortDir"
+                    @sort="toggleSummarySort"
+                  />
+                  <SortableTh
                     v-if="summaryColumnVisible('total')"
                     label="Total (sum)"
                     column-key="total"
@@ -573,6 +601,12 @@ function groupLabel(row: {
                     {{ formatInt(row.female) }}
                   </td>
                   <td
+                    v-if="summaryColumnVisible('unspecified')"
+                    class="px-3 py-2 text-right tabular-nums"
+                  >
+                    {{ formatInt(unspecifiedCount(row)) }}
+                  </td>
+                  <td
                     v-if="summaryColumnVisible('total')"
                     class="px-3 py-2 text-right font-semibold tabular-nums"
                   >
@@ -608,6 +642,12 @@ function groupLabel(row: {
                     class="px-3 py-2 text-right tabular-nums"
                   >
                     {{ formatInt(summaryTotals.female) }}
+                  </td>
+                  <td
+                    v-if="summaryColumnVisible('unspecified')"
+                    class="px-3 py-2 text-right tabular-nums"
+                  >
+                    {{ formatInt(summaryTotals.unspecified) }}
                   </td>
                   <td
                     v-if="summaryColumnVisible('total')"

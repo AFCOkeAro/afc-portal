@@ -994,7 +994,8 @@ async function sendGrowthDigest(): Promise<void> {
                       formatInt(programmeMetric(programme, year, 'attendance'))
                     }}</span>
                     <span class="block text-[10px] text-gray-500"
-                      >{{ programmeMetric(programme, year, 'count') }} prog.</span
+                      >{{ programmeMetric(programme, year, 'count') }} prog. ·
+                      {{ formatMoney(programmeMetric(programme, year, 'cost')) }}</span
                     >
                   </td>
                   <td class="px-2 py-1.5 text-right tabular-nums">
@@ -1193,11 +1194,28 @@ async function sendGrowthDigest(): Promise<void> {
                     :key="year"
                     class="px-2 py-1.5 text-right tabular-nums"
                   >
-                    {{ formatInt(centre.byYear[String(year)]?.total ?? 0) }}
+                    <span class="font-semibold">{{
+                      formatInt(centre.byYear[String(year)]?.total ?? 0)
+                    }}</span>
+                    <span class="block text-[10px] text-gray-500">
+                      avg {{ centre.byYear[String(year)]?.average ?? 0 }} ·
+                      {{ centre.byYear[String(year)]?.frequency ?? 0 }} session(s)
+                    </span>
                   </td>
                   <td class="px-2 py-1.5 text-right tabular-nums">
                     {{ pct(centre.growth.changePct) }}
                   </td>
+                </tr>
+                <tr class="bg-gray-50 font-semibold dark:bg-gray-900">
+                  <td class="px-2 py-1.5">All Bible Study centres</td>
+                  <td
+                    v-for="year in years"
+                    :key="year"
+                    class="px-2 py-1.5 text-right tabular-nums"
+                  >
+                    {{ formatInt(report.bibleStudy.totals[String(year)]?.total ?? 0) }}
+                  </td>
+                  <td class="px-2 py-1.5" />
                 </tr>
                 <tr v-if="report.bibleStudy.centres.length === 0">
                   <td

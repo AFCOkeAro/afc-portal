@@ -26,13 +26,11 @@ describe('batch 127 — programme report chunked reads and weekly special progra
 
   it('allows all special programme types in the weekly Special Programs form and syncs the selected tab', () => {
     const weekly = read('apps/web/pages/attendance/weekly/index.vue')
+    assert.match(weekly, /ATTENDANCE_SPECIAL_PROGRAM_FORM_OPTIONS/)
+    assert.match(weekly, /specialProgramOptions = computed\(\(\) =>/)
     assert.match(
       weekly,
-      /specialProgramOptions = computed\(\(\) =>\s*ATTENDANCE_SPECIAL_PROGRAMS\.filter/,
-    )
-    assert.doesNotMatch(
-      weekly,
-      /isRetreatRallyProgramme\(specialProgram\.value\)\s*\?\s*RETREAT_RALLY_KEYS/,
+      /isRetreatRallyProgramme\(specialProgram\.value\)\s*\?\s*ATTENDANCE_RETREAT_RALLY_PROGRAMS/,
     )
     assert.match(weekly, /return 'wedding'/)
     assert.match(weekly, /programChanged/)

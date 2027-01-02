@@ -37,4 +37,4 @@ All portal tables, including new features and existing list/register tables, MUS
 3. **Column visibility** — a `ColumnVisibilityMenu` bound to `useColumnVisibility('<page-key>', columns)` with per-user persistence. Every data column has a `TableColumnDef` with key/label/value; CSV export uses `orderedVisibleColumns`.
 4. **Export** — CSV export of the filtered set using the visible columns.
 
-This is enforced in review alongside the UX conventions in `docs/planning/ux-conventions.md`. Do not add a new plain table without these four controls; if retrofitting an existing table, bring it up to the standard in the same change.
+This is enforced in review alongside the UX conventions in `docs/planning/ux-conventions.md`, and by `tests/web/table-standard.contract.mjs`, which freezes the remaining legacy gaps. Do not add a new plain table without these four controls; if retrofitting an existing table, bring it up to the standard in the same change and remove it from the legacy allowlist.

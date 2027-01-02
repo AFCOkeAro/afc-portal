@@ -7,6 +7,7 @@ import {
   isSundayDateKey,
   prayerRoomRowDefs,
   resolvePrayerRoomTimes,
+  specialProgrammeDateError,
 } from '@afc/shared'
 import { directusFetch } from '../../../utils/directus'
 import { notifyBranchSubmission } from '../../../utils/telegram-notify'
@@ -49,6 +50,8 @@ const schema = z.object({
   special_program: z.enum(ATTENDANCE_SPECIAL_PROGRAMS).optional(),
   preacher_name: z.string().trim().max(160).optional(),
   sermon_topic: z.string().trim().max(240).optional(),
+  youth_theme: z.string().trim().max(240).optional(),
+  youth_anchor: z.string().trim().max(240).optional(),
   lesson_number: z.string().trim().max(60).optional(),
   lesson_title: z.string().trim().max(200).optional(),
   notify: z.boolean().optional(),
@@ -190,6 +193,16 @@ export default defineEventHandler(async (event) => {
   }
   const specialProgram =
     form.service_key === 'special' ? (form.special_program ?? 'other') : null
+  if (form.service_key === 'special') {
+    const dateError = specialProgrammeDateError(specialProgram, form.service_date)
+    if (dateError) {
+      throw createError({
+        statusCode: 422,
+        statusMessage: dateError,
+        data: { code: 'special_program_date' },
+      })
+    }
+  }
   const specialTitle =
     form.service_key === 'special'
       ? String(
@@ -242,11 +255,7 @@ export default defineEventHandler(async (event) => {
         accessToken: token,
         query: { fields: 'id,name,parent_branch,status' },
       }).catch(() => ({ data: null }))
-      if (
-        !bscRow.data ||
-        String(bscRow.data.parent_branch ?? '') !== form.branch ||
-        (bscRow.data.status && String(bscRow.data.status) !== 'active')
-      ) {
+      if (!bscRow.data || String(bscRow.data.parent_branch ?? '') !== form.branch) {
         throw createError({
           statusCode: 422,
           statusMessage: 'Choose a Bible Study centre belonging to this branch',
@@ -291,6 +300,10 @@ export default defineEventHandler(async (event) => {
   const sermonTopic = supportsSermon ? form.sermon_topic?.trim() || null : null
   const lessonNumber = supportsLesson ? form.lesson_number?.trim() || null : null
   const lessonTitle = supportsLesson ? form.lesson_title?.trim() || null : null
+  const youthTheme =
+    form.service_key === 'youth' ? form.youth_theme?.trim() || null : null
+  const youthAnchor =
+    form.service_key === 'youth' ? form.youth_anchor?.trim() || null : null
   const supportsNewcomers =
     devotional ||
     form.service_key === 'special' ||
@@ -553,6 +566,8 @@ export default defineEventHandler(async (event) => {
       sermon_topic: sermonTopic,
       lesson_number: lessonNumber,
       lesson_title: lessonTitle,
+      youth_theme: youthTheme,
+      youth_anchor: youthAnchor,
       held: true,
       is_special:
         cfg.kind === 'special' || (devotional && form.extended_sunday_school === true),

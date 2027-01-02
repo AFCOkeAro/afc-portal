@@ -558,14 +558,6 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
-    label: '2023–2026 comparison',
-    to: '/reports/multi-year',
-    icon: 'i-lucide-table-2',
-    requires: ['attendance_sessions', 'read'],
-    group: 'reports',
-    inSidebar: true,
-  },
-  {
     label: 'Church growth 2023–2026',
     to: '/reports/church-growth',
     icon: 'i-lucide-trending-up',
