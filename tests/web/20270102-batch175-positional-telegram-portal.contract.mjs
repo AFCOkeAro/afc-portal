@@ -50,8 +50,14 @@ describe('batch 175 — positional Telegram portal session without a login', () 
       permissions,
       /import \{ positionalModuleLinks \} from '\.\.\/\.\.\/utils\/positional-module-links'/,
     )
-    assert.match(permissions, /const positionalPaths = positional/)
-    assert.match(permissions, /positionalModuleLinks\(positional\)\.map/)
+    assert.match(permissions, /const POSITIONAL_NAV_GROUPS: Record<string, string\[\]>/)
+    assert.match(permissions, /Attendance: \['reports'\]/)
+    assert.match(permissions, /function positionalRoutePaths\(/)
+    assert.match(permissions, /for \(const item of NAVIGATION\)/)
+    assert.match(
+      permissions,
+      /const positionalPaths = positionalRoutePaths\(positional, grants\)/,
+    )
     assert.match(permissions, /positionalPaths,/)
     const composable = codeOf('apps/web/composables/usePermissions.ts')
     assert.match(composable, /const positionalPaths = computed/)
@@ -63,6 +69,12 @@ describe('batch 175 — positional Telegram portal session without a login', () 
     assert.match(guard, /const permittedPaths = capabilities\.positionalPaths \?\? \[\]/)
     assert.match(guard, /const base = allowed\.split\('\?'\)\[0\] \?\? '\/'/)
     assert.match(guard, /return clean === base \|\| clean\.startsWith\(`\$\{base\}\/`\)/)
+  })
+
+  it('keeps member-only secretary/usher accounts from getting shared-grant Youth document tiles', () => {
+    const sections = codeOf('apps/web/server/utils/telegram-mini-sections.ts')
+    assert.match(sections, /const memberOnlyAccount =\s*\n\s*!access\.isPastorLeader/)
+    assert.match(sections, /if \(memberOnlyAccount\) return \[\]/)
   })
 
   it('does not bounce Telegram-embedded module pages to member profile completion', () => {
