@@ -66,13 +66,16 @@ function telegramDepartmentFilter(access: TelegramMiniAccess): Record<string, un
   if (access.allBranches) return {}
   const branchIds = access.branches.map((branch) => branch.id)
   const or: Array<Record<string, unknown>> = [{ branch: { _in: branchIds } }]
-  const zoneIds = access.scope.zoneIds ?? []
-  if (zoneIds.length > 0) {
-    or.push({
-      _and: [{ branch: { _null: true } }, { zone: { _in: zoneIds } }],
-    })
+  const zoneLevel = access.leaderLevel === 'zone' || access.leaderLevel === 'area'
+  if (zoneLevel) {
+    const zoneIds = access.scope.zoneIds ?? []
+    if (zoneIds.length > 0) {
+      or.push({
+        _and: [{ branch: { _null: true } }, { zone: { _in: zoneIds } }],
+      })
+    }
   }
-  if (access.scope.areaId) {
+  if (access.leaderLevel === 'area' && access.scope.areaId) {
     or.push({
       _and: [
         { branch: { _null: true } },
