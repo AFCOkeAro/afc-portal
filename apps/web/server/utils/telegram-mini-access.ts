@@ -187,6 +187,8 @@ export interface TelegramMiniAccess {
   /** Leave management and escalation in Telegram. */
   canViewLeave: boolean
   canApproveLeave: boolean
+  /** Pastor read-only view of departments/groups in their branch scope. */
+  canViewBranchDepartments: boolean
   /** Pastor leader who can manage the church management team. */
   canManageManagementTeam: boolean
   /** Linked member with a branch scope who can capture missing coordinates. */
@@ -752,6 +754,7 @@ export async function resolveTelegramMiniAccess(
         ? 'branch'
         : null
   const isPastorLeader = leaderLevel !== null
+  const isPastorAny = isPastorLeader || Boolean(positionalAccess?.isPastor)
   const leaderLabel =
     leaderLevel === 'area'
       ? 'Area overseer'
@@ -821,12 +824,16 @@ export async function resolveTelegramMiniAccess(
     (entry) => String(entry) !== 'none' && String(entry) !== 'member',
   )
   const canViewLeave =
-    isPastorLeader || staffLikeAccount || can(scope, 'leave_requests', 'read')
+    isPastorAny || staffLikeAccount || can(scope, 'leave_requests', 'read')
   const canApproveLeave =
-    isPastorLeader ||
+    isPastorAny ||
     staffLikeAccount ||
     can(scope, 'leave_requests', 'update') ||
     can(scope, 'leave_requests', 'create')
+  const staffDepartmentAdmin = roles.some((entry) =>
+    ['super_admin', 'area_admin', 'zone_admin', 'branch_admin'].includes(String(entry)),
+  )
+  const canViewBranchDepartments = isPastorAny && !staffDepartmentAdmin
   const canManageManagementTeam = isPastorLeader && Boolean(profileUnit)
   const canSetCoordinates = Boolean(
     (recipient.personId || recipient.userId) && branches.length > 0,
@@ -937,6 +944,7 @@ export async function resolveTelegramMiniAccess(
     canViewConferenceCentres,
     canViewLeave,
     canApproveLeave,
+    canViewBranchDepartments,
     canManageManagementTeam,
     canSetCoordinates,
   }

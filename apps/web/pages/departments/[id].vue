@@ -19,7 +19,9 @@ const { confirm: confirmAction } = useConfirmDialog()
 const departmentId = String(route.params.id)
 const positionalDepartmentModules = computed<string[] | null>(() => {
   if (!permissions.positionalOnly.value) return null
-  return permissions.departmentModules.value[departmentId] ?? []
+  const assigned = permissions.departmentModules.value[departmentId] ?? []
+  if (!permissions.pastoralDepartmentView.value) return assigned
+  return [...new Set([...assigned, 'overview', 'members'])]
 })
 function positionalModuleEnabled(moduleKey: string): boolean {
   return (

@@ -99,7 +99,7 @@ async function insertLeaveRequest(
       method: 'POST',
       accessToken: token,
       body: {
-        requester_user: access.userId,
+        requester_user: access.userId ?? null,
         requester_person: input.form.requester_person,
         branch: input.branch,
         zone: input.zone,
@@ -108,7 +108,7 @@ async function insertLeaveRequest(
         leave_type: input.form.leave_type,
         reason: input.form.reason,
         status: input.status,
-        created_by: access.userId,
+        created_by: access.userId ?? null,
       },
     },
   )
@@ -132,7 +132,7 @@ async function auditCreated(
       leave_request: input.rowId,
       event_type: 'created',
       detail: `Request filed from Telegram — ${leaveStageLabel(input.status)}`,
-      actor_user: input.access.userId,
+      actor_user: input.access.userId ?? null,
       created_at: input.now,
     },
   }).catch(() => undefined)
@@ -188,7 +188,14 @@ async function createTelegramLeave(
 
 /** POST /api/telegram/mini/leave — file a Pastor leave request from Telegram. */
 export default defineEventHandler(async (event) => {
-  const access = await requireTelegramLeaveAccess(event, { requireUser: true })
+  const access = await requireTelegramLeaveAccess(event)
+  if (!access.userId && !access.personId) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'Link this Telegram chat to a Pastor profile first',
+      data: { code: 'no_user_link' },
+    })
+  }
   const parsed = schema.safeParse(await readBody(event))
   if (!parsed.success) {
     throw createError({

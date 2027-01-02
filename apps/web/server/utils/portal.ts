@@ -717,6 +717,12 @@ export function eventScopeFilter(scope: PortalScope): Filter {
  * from that level (fail-closed): a branch-only session without a zone grant
  * does not see zone-scoped departments. Out-of-scope ids still never match.
  */
+const PASTORAL_DEPARTMENT_MODULES = ['overview', 'members'] as const
+
+function pastoralDepartmentViewer(scope: PortalScope): boolean {
+  return Boolean(scope.positionalOnly && scope.positionalAccess?.pastoralDepartmentView)
+}
+
 /** Modules assigned to this person for one department/group, or null for staff. */
 export function positionalDepartmentModules(
   scope: PortalScope,
@@ -726,7 +732,9 @@ export function positionalDepartmentModules(
   const assignment = scope.positionalAccess?.departments.find(
     (entry) => entry.id === departmentId,
   )
-  return assignment?.modules ?? []
+  const assigned = assignment?.modules ?? []
+  if (!pastoralDepartmentViewer(scope)) return assigned
+  return [...new Set([...assigned, ...PASTORAL_DEPARTMENT_MODULES])]
 }
 
 /** Assigned department/group ids, optionally narrowed to one configured module. */
@@ -735,6 +743,9 @@ export function positionalDepartmentIds(
   moduleKey?: string,
 ): string[] | null {
   if (!scope.positionalOnly) return null
+  // Pastors read every department/group in their branch scope, not only the
+  // ones where they hold a member/leader assignment.
+  if (pastoralDepartmentViewer(scope)) return null
   return (scope.positionalAccess?.departments ?? [])
     .filter((entry) => !moduleKey || entry.modules.includes(moduleKey))
     .map((entry) => entry.id)

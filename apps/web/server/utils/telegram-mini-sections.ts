@@ -33,6 +33,7 @@ export type MiniTabKey =
   | 'feedback'
   | 'coverage'
   | 'leave'
+  | 'departments'
   | 'newcomers'
   | 'scanner'
   | 'attendee_updates'
@@ -402,6 +403,22 @@ export const MINI_SECTION_DEFS: readonly MiniSectionDef[] = [
         icon: 'i-lucide-landmark',
         tab: 'profile',
         allowed: (access) => access.canViewProfile,
+      },
+    ],
+  },
+  {
+    key: 'pastor-departments',
+    label: 'Departments & Groups',
+    description: 'Departments and groups in your branch',
+    icon: 'i-lucide-network',
+    tiles: [
+      {
+        key: 'pastor_departments',
+        label: 'Departments & Groups',
+        description: 'View departments and groups in your branch',
+        icon: 'i-lucide-network',
+        tab: 'departments',
+        allowed: (access) => access.canViewBranchDepartments,
       },
     ],
   },
@@ -895,6 +912,9 @@ export function buildMiniSections(access: TelegramMiniAccess): MiniSection[] {
   )
   for (const group of NAVIGATION_GROUPS) {
     if (alreadyMapped.has(group.key)) continue
+    // Pastors get the native read-only branch departments list instead of the
+    // portal departments page (which also needs a linked portal login/profile).
+    if (group.key === 'departments' && access.canViewBranchDepartments) continue
     // A shared lookup grant (e.g. branches:read for branch labels) must not
     // conjure a menu group on its own; some real module entry must trigger it.
     const hasTrigger = NAVIGATION.some(
