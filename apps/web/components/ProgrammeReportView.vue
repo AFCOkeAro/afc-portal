@@ -313,12 +313,15 @@ const editDateError = computed(() =>
 )
 const feedbackTemplates = ref<Array<{ id: string; name: string }>>([])
 const editFeedbackOptions = computed(() => {
-  const items = feedbackTemplates.value.map((template) => ({
+  const items = feedbackTemplates.value.map((template: { id: string; name: string }) => ({
     label: template.name,
     value: template.id,
   }))
   const currentId = editRow.value?.feedback_template_id
-  if (currentId && !items.some((item) => item.value === currentId)) {
+  if (
+    currentId &&
+    !items.some((item: { label: string; value: string }) => item.value === currentId)
+  ) {
     items.unshift({
       label: editRow.value?.feedback_template_name ?? 'Attached feedback form',
       value: currentId,
@@ -331,7 +334,12 @@ async function loadFeedbackTemplates(): Promise<void> {
     const res = await api.get<{ data: Array<{ id: string; name: string }> }>(
       '/api/feedback-templates',
     )
-    feedbackTemplates.value = res.data ?? []
+    feedbackTemplates.value = (res.data ?? []).map(
+      (row: { id: string; name: string }) => ({
+        id: row.id,
+        name: row.name,
+      }),
+    )
   } catch {
     feedbackTemplates.value = []
   }
@@ -1007,7 +1015,12 @@ async function saveEdit(): Promise<void> {
                   ATTENDANCE_SPECIAL_PROGRAMS.map((value: string) => ({
                     label: ATTENDANCE_SPECIAL_PROGRAM_LABELS[value] ?? value,
                     value,
-                  })).sort((a, b) => a.label.localeCompare(b.label))
+                  })).sort(
+                    (
+                      a: { label: string; value: string },
+                      b: { label: string; value: string },
+                    ) => a.label.localeCompare(b.label),
+                  )
                 "
                 class="w-full"
               />

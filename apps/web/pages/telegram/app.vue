@@ -1100,6 +1100,11 @@ const attendanceSpecialDateError = computed(() =>
       )
     : null,
 )
+const hasInactiveAttendanceCentres = computed(() =>
+  attendanceBibleCentres.value.some(
+    (centre: { status?: string | null }) => centre.status && centre.status !== 'active',
+  ),
+)
 interface MiniFullService {
   service_key: string
   label: string
@@ -5514,9 +5519,7 @@ onMounted(async () => {
                 </label>
                 <label
                   v-if="
-                    attendanceBibleCentres.some(
-                      (centre) => centre.status && centre.status !== 'active',
-                    ) &&
+                    hasInactiveAttendanceCentres &&
                     (attendanceForm.service_key === 'bible_study' ||
                       attendanceForm.service_key === 'full_sunday')
                   "

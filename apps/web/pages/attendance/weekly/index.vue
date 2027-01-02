@@ -413,13 +413,15 @@ const specialDateError = computed(() =>
 const feedbackTemplates = ref<Array<{ id: string; name: string }>>([])
 const feedbackTemplateId = ref('')
 const feedbackTemplateOptions = computed(() => {
-  const items = feedbackTemplates.value.map((template) => ({
+  const items = feedbackTemplates.value.map((template: { id: string; name: string }) => ({
     label: template.name,
     value: template.id,
   }))
   if (
     feedbackTemplateId.value &&
-    !items.some((item) => item.value === feedbackTemplateId.value)
+    !items.some(
+      (item: { label: string; value: string }) => item.value === feedbackTemplateId.value,
+    )
   ) {
     items.unshift({
       label: 'Attached feedback template',
@@ -430,7 +432,9 @@ const feedbackTemplateOptions = computed(() => {
 })
 function preferredFeedbackTemplateId(): string {
   return (
-    feedbackTemplates.value.find((template) => /retreat/i.test(template.name))?.id ??
+    feedbackTemplates.value.find((template: { id: string; name: string }) =>
+      /retreat/i.test(template.name),
+    )?.id ??
     feedbackTemplates.value[0]?.id ??
     ''
   )
@@ -956,7 +960,7 @@ const showInactiveBibleCentres = ref(false)
 const inactiveBibleCentreCount = computed(
   () =>
     bibleStudyCentres.value.filter(
-      (centre) => centre.status && centre.status !== 'active',
+      (centre: { status?: string | null }) => centre.status && centre.status !== 'active',
     ).length,
 )
 const bibleLoadedId = ref<string | null>(null)
@@ -1014,12 +1018,12 @@ function defaultBibleSections(forceCentreIds?: Set<string>): BibleSection[] {
     },
     ...bibleStudyCentres.value
       .filter(
-        (centre) =>
+        (centre: { id: string; name: string; status?: string | null }) =>
           !isInactiveBibleCentre(centre) ||
           showInactiveBibleCentres.value ||
           forceCentreIds?.has(centre.id),
       )
-      .map((centre) => ({
+      .map((centre: { id: string; name: string; status?: string | null }) => ({
         centre_id: centre.id,
         label: centre.name,
         status: centre.status ?? null,
@@ -1030,25 +1034,30 @@ function defaultBibleSections(forceCentreIds?: Set<string>): BibleSection[] {
 }
 function setShowInactiveBibleCentres(value: boolean | 'indeterminate'): void {
   showInactiveBibleCentres.value = value === true
-  const existing = new Map(
-    bibleSections.value.map((section) => [section.centre_id ?? '', section]),
+  const existing = new Map<string, BibleSection>(
+    bibleSections.value.map((section: BibleSection) => [
+      section.centre_id ?? '',
+      section,
+    ]),
   )
-  const keepFilledInactive = new Set(
+  const keepFilledInactive = new Set<string>(
     bibleSections.value
-      .filter((section) => {
+      .filter((section: BibleSection) => {
         if (!section.centre_id) return false
-        const centre = bibleStudyCentres.value.find((row) => row.id === section.centre_id)
+        const centre = bibleStudyCentres.value.find(
+          (row: { id: string }) => row.id === section.centre_id,
+        )
         return Boolean(
           centre && isInactiveBibleCentre(centre) && bibleSectionFilled(section),
         )
       })
-      .map((section) => section.centre_id as string),
+      .map((section: BibleSection) => section.centre_id as string),
   )
   const next = defaultBibleSections(
     showInactiveBibleCentres.value ? undefined : keepFilledInactive,
   )
   bibleSections.value = next.map(
-    (section) => existing.get(section.centre_id ?? '') ?? section,
+    (section: BibleSection) => existing.get(section.centre_id ?? '') ?? section,
   )
 }
 function bibleSectionFilled(section: BibleSection): boolean {
@@ -1099,10 +1108,10 @@ async function loadBibleSections(): Promise<void> {
         sheet.bibleStudyCentres ?? bibleStudyCentres.value,
       )
       ssClasses.value = sheet.ssClasses ?? ssClasses.value
-      const savedCentreIds = new Set(
+      const savedCentreIds = new Set<string>(
         sheet.services
-          .map((service) => service.centre_id)
-          .filter((id): id is string => Boolean(id)),
+          .map((service: LoadedSheet['services'][number]) => service.centre_id)
+          .filter((id: string | null | undefined): id is string => Boolean(id)),
       )
       // Rebuild defaults with fresh catalogues, then overlay saved values.
       bibleSections.value = defaultBibleSections(savedCentreIds)
