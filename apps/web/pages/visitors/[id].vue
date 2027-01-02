@@ -476,7 +476,13 @@ async function convert(mode: 'create' | 'link'): Promise<void> {
       />
     </div>
 
-    <div v-if="pending" class="flex justify-center py-16">
+    <div
+      v-if="pending"
+      role="status"
+      aria-live="polite"
+      aria-label="Loading"
+      class="flex justify-center py-16"
+    >
       <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
     </div>
 
@@ -901,7 +907,13 @@ async function convert(mode: 'create' | 'link'): Promise<void> {
       <div class="mt-6 grid gap-6 xl:grid-cols-2">
         <UCard>
           <template #header><h2 class="text-base font-semibold">Follow-ups</h2></template>
-          <div v-if="followUpsPending" class="flex justify-center py-6">
+          <div
+            v-if="followUpsPending"
+            role="status"
+            aria-live="polite"
+            aria-label="Loading"
+            class="flex justify-center py-6"
+          >
             <UIcon
               name="i-lucide-loader-circle"
               class="size-5 animate-spin text-gray-400"

@@ -359,7 +359,13 @@ function submitAnother(): void {
     </UCard>
 
     <UCard v-else>
-      <div v-if="branchesPending" class="flex justify-center py-8">
+      <div
+        v-if="branchesPending"
+        role="status"
+        aria-live="polite"
+        aria-label="Loading"
+        class="flex justify-center py-8"
+      >
         <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
       </div>
       <form v-else class="space-y-5" @submit.prevent="submit">

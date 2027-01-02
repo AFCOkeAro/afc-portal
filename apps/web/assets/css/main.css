@@ -343,6 +343,37 @@
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
 }
 
+/* Telegram WebApp themeParams (batch 169): follow the client's light/dark
+ * palette for the shell, cards and secondary text while preserving the AFC
+ * navy/gold header. */
+.afc-telegram-themed {
+  background-color: var(--tg-secondary-bg, var(--tg-bg, #f8fafc));
+  color: var(--tg-text, #111827);
+}
+.afc-telegram-themed [class~='bg-white'],
+.afc-telegram-themed [class~='dark:bg-gray-900'] {
+  background-color: var(--tg-section-bg, var(--tg-bg, #ffffff));
+}
+.afc-telegram-themed [class~='text-gray-500'],
+.afc-telegram-themed [class~='text-gray-600'] {
+  color: var(--tg-hint, #6b7280);
+}
+.afc-telegram-themed [class~='text-gray-900'],
+.afc-telegram-themed [class~='dark:text-gray-100'] {
+  color: var(--tg-text, #111827);
+}
+.afc-telegram-themed a {
+  color: var(--tg-link, #2563eb);
+}
+.afc-telegram-themed [class~='bg-primary-600'] {
+  background-color: var(--tg-button, #24508a);
+  color: var(--tg-button-text, #ffffff);
+}
+.afc-telegram-themed [class~='text-red-600'],
+.afc-telegram-themed [class~='text-red-700'] {
+  color: var(--tg-destructive, #dc2626);
+}
+
 .afc-telegram-iframe {
   min-height: 220px;
 }
@@ -359,8 +390,17 @@
 
 /* Accessibility (batch 167): WCAG-friendly secondary text in light mode and
  * 44px touch targets on phones. */
-html:not(.dark) .text-gray-400 {
+html:not(.dark) .text-gray-400,
+html:not(.dark) .text-gray-300 {
   color: #6b7280;
+}
+
+/* Keep the smallest utility text readable on phones. */
+.text-\[9px\],
+.text-\[10px\],
+.text-\[11px\] {
+  font-size: 0.75rem;
+  line-height: 1rem;
 }
 
 @media (max-width: 640px) {

@@ -157,7 +157,9 @@ onMounted(() => {
     >
       {{ error }}
     </p>
-    <p v-if="loading" class="text-sm text-gray-500">Loading missing coordinates…</p>
+    <p v-if="loading" role="status" aria-live="polite" class="text-sm text-gray-500">
+      Loading missing coordinates…
+    </p>
     <template v-else>
       <div class="flex flex-wrap gap-1">
         <button

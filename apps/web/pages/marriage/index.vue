@@ -543,7 +543,13 @@ function exportReportCsv(): void {
           />
         </div>
 
-        <div v-if="matterPending" class="mt-8 flex justify-center py-10">
+        <div
+          v-if="matterPending"
+          role="status"
+          aria-live="polite"
+          aria-label="Loading"
+          class="mt-8 flex justify-center py-10"
+        >
           <UIcon
             name="i-lucide-loader-circle"
             class="size-6 animate-spin text-gray-400"
@@ -729,7 +735,13 @@ function exportReportCsv(): void {
         :description="reportError.message"
       />
 
-      <div v-if="reportPending" class="mt-8 flex justify-center py-10">
+      <div
+        v-if="reportPending"
+        role="status"
+        aria-live="polite"
+        aria-label="Loading"
+        class="mt-8 flex justify-center py-10"
+      >
         <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
       </div>
 

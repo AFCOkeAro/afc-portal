@@ -282,7 +282,9 @@ function resultColor(status: RowResult['status']): 'success' | 'warning' | 'erro
         </div>
 
         <div class="rounded-xl border border-gray-200 p-3 text-sm dark:border-gray-800">
-          <p v-if="loadingGaps" class="text-gray-500">Loading the audience…</p>
+          <p v-if="loadingGaps" role="status" aria-live="polite" class="text-gray-500">
+            Loading the audience…
+          </p>
           <template v-else>
             <p class="font-medium">
               {{ reachable.length }} reachable of {{ gapTotal }} not registered

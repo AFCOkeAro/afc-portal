@@ -46,7 +46,12 @@ const blocking = computed(() => data.value?.profile_status.needs_update === true
 
 <template>
   <div class="space-y-4">
-    <div v-if="pending" class="py-12 text-center text-sm text-gray-500">
+    <div
+      v-if="pending"
+      role="status"
+      aria-live="polite"
+      class="py-12 text-center text-sm text-gray-500"
+    >
       Loading your profile…
     </div>
 

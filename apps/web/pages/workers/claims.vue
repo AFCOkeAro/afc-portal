@@ -261,7 +261,14 @@ watch(status, () => {
     </UCard>
 
     <UCard>
-      <div v-if="loading" class="py-8 text-center text-sm text-gray-500">Loading…</div>
+      <div
+        v-if="loading"
+        role="status"
+        aria-live="polite"
+        class="py-8 text-center text-sm text-gray-500"
+      >
+        Loading…
+      </div>
       <div v-else-if="rows.length === 0" class="py-8 text-center text-sm text-gray-500">
         No claims here.
       </div>
@@ -304,7 +311,12 @@ watch(status, () => {
     </UCard>
 
     <UCard v-if="selected" class="mt-4">
-      <div v-if="detailLoading" class="py-6 text-center text-sm text-gray-500">
+      <div
+        v-if="detailLoading"
+        role="status"
+        aria-live="polite"
+        class="py-6 text-center text-sm text-gray-500"
+      >
         Loading…
       </div>
       <div v-else>

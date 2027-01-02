@@ -763,7 +763,13 @@ function formatDate(value: string | null | undefined): string {
               aria-label="Search students"
               class="mb-3"
             />
-            <div v-if="studentsPending" class="flex justify-center py-6">
+            <div
+              v-if="studentsPending"
+              role="status"
+              aria-live="polite"
+              aria-label="Loading"
+              class="flex justify-center py-6"
+            >
               <UIcon
                 name="i-lucide-loader-circle"
                 class="size-5 animate-spin text-gray-400"

@@ -286,7 +286,13 @@ function submitAnother(): void {
     </UCard>
 
     <UCard v-else>
-      <div v-if="pending" class="flex justify-center py-8">
+      <div
+        v-if="pending"
+        role="status"
+        aria-live="polite"
+        aria-label="Loading"
+        class="flex justify-center py-8"
+      >
         <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
       </div>
       <p v-else-if="months.length === 0" class="py-4 text-sm text-gray-500">

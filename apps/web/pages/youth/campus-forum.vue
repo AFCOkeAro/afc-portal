@@ -263,7 +263,13 @@ async function save(): Promise<void> {
           aria-label="Filter by category"
         />
       </div>
-      <div v-if="pending" class="flex justify-center py-10">
+      <div
+        v-if="pending"
+        role="status"
+        aria-live="polite"
+        aria-label="Loading"
+        class="flex justify-center py-10"
+      >
         <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
       </div>
       <p v-else-if="filtered.length === 0" class="py-6 text-sm text-gray-500">

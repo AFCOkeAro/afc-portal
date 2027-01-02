@@ -280,7 +280,9 @@ onMounted(() => {
       />
     </UCard>
 
-    <p v-if="pending" class="text-sm text-gray-500">Loading organisers…</p>
+    <p v-if="pending" role="status" aria-live="polite" class="text-sm text-gray-500">
+      Loading organisers…
+    </p>
     <EmptyState
       v-else-if="rows.length === 0"
       title="No organisers yet"

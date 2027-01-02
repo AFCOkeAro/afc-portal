@@ -171,7 +171,12 @@ function youthName(milestone: { milestone_type: string | null }): string {
 
 <template>
   <div class="space-y-4">
-    <div v-if="pending" class="py-12 text-center text-sm text-gray-500">
+    <div
+      v-if="pending"
+      role="status"
+      aria-live="polite"
+      class="py-12 text-center text-sm text-gray-500"
+    >
       Loading your member record…
     </div>
 

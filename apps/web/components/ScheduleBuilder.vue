@@ -723,7 +723,14 @@ onMounted(() => {
 
 <template>
   <div>
-    <p v-if="sessionsPending" class="text-sm text-gray-500">Loading schedule…</p>
+    <p
+      v-if="sessionsPending"
+      role="status"
+      aria-live="polite"
+      class="text-sm text-gray-500"
+    >
+      Loading schedule…
+    </p>
     <p v-else-if="sessionsError !== ''" class="text-sm text-red-600">
       {{ sessionsError }}
     </p>

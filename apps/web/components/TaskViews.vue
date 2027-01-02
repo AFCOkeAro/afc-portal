@@ -416,7 +416,13 @@ const timelineGroups = computed(() => {
       {{ props.description }}
     </p>
 
-    <div v-if="pending" class="mt-6 flex justify-center py-10">
+    <div
+      v-if="pending"
+      role="status"
+      aria-live="polite"
+      aria-label="Loading"
+      class="mt-6 flex justify-center py-10"
+    >
       <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
     </div>
 

@@ -190,7 +190,7 @@ async function submit(): Promise<void> {
     @update:open="emit('update:open', $event)"
   >
     <template #body>
-      <form class="space-y-4" novalidate @submit.prevent="submit">
+      <form id="youth-profile-form" class="space-y-4" novalidate @submit.prevent="submit">
         <UAlert
           v-if="formError"
           color="error"
@@ -350,9 +350,10 @@ async function submit(): Promise<void> {
       <div class="flex w-full justify-end gap-2">
         <UButton color="neutral" variant="ghost" label="Cancel" @click="close" />
         <UButton
+          type="submit"
+          form="youth-profile-form"
           :label="props.profile ? 'Save changes' : 'Link profile'"
           :loading="saving"
-          @click="submit"
         />
       </div>
     </template>

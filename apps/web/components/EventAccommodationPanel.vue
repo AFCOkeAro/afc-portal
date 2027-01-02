@@ -869,7 +869,13 @@ async function notifyRooms(roomId?: string): Promise<void> {
     />
     <UAlert v-if="notice" color="primary" variant="subtle" :description="notice" />
 
-    <div v-if="pending" class="flex justify-center py-10">
+    <div
+      v-if="pending"
+      role="status"
+      aria-live="polite"
+      aria-label="Loading"
+      class="flex justify-center py-10"
+    >
       <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
     </div>
 
@@ -1332,7 +1338,7 @@ async function notifyRooms(roomId?: string): Promise<void> {
     <!-- Room form -->
     <UModal :dismissible="false" v-model:open="roomOpen" title="Room">
       <template #body>
-        <form class="space-y-3" @submit.prevent="saveRoom">
+        <form id="event-room-form" class="space-y-3" @submit.prevent="saveRoom">
           <UAlert
             v-if="roomError"
             color="error"
@@ -1441,7 +1447,12 @@ async function notifyRooms(roomId?: string): Promise<void> {
             label="Cancel"
             @click="roomOpen = false"
           />
-          <UButton label="Save room" :loading="busy" @click="saveRoom" />
+          <UButton
+            type="submit"
+            form="event-room-form"
+            label="Save room"
+            :loading="busy"
+          />
         </div>
       </template>
     </UModal>

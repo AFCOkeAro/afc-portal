@@ -433,7 +433,7 @@ async function submit(keepOpen = false): Promise<void> {
     @update:open="emit('update:open', $event)"
   >
     <template #body>
-      <form class="space-y-4" novalidate @submit.prevent="submit">
+      <form id="people-form" class="space-y-4" novalidate @submit.prevent="submit">
         <UAlert
           v-if="formError"
           color="error"
@@ -902,10 +902,11 @@ async function submit(keepOpen = false): Promise<void> {
           @click="submit(true)"
         />
         <UButton
+          type="submit"
+          form="people-form"
           :label="person ? 'Save changes' : 'Add person'"
           :loading="saving"
           :disabled="saving"
-          @click="submit(false)"
         />
       </div>
     </template>

@@ -1050,7 +1050,13 @@ async function saveEdit(): Promise<void> {
         />
       </div>
 
-      <div v-if="pending" class="flex justify-center py-10">
+      <div
+        v-if="pending"
+        role="status"
+        aria-live="polite"
+        aria-label="Loading"
+        class="flex justify-center py-10"
+      >
         <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
       </div>
       <div v-else-if="sortedRows.length === 0" class="py-6 text-sm text-gray-500">
@@ -1625,7 +1631,14 @@ async function saveEdit(): Promise<void> {
           <h3 class="text-xs font-semibold uppercase tracking-wide text-gray-500">
             Previous contact records
           </h3>
-          <p v-if="contactPending" class="mt-2 text-sm text-gray-500">Loading…</p>
+          <p
+            v-if="contactPending"
+            role="status"
+            aria-live="polite"
+            class="mt-2 text-sm text-gray-500"
+          >
+            Loading…
+          </p>
           <p v-else-if="contactLogs.length === 0" class="mt-2 text-sm text-gray-500">
             No call/chat records yet.
           </p>
@@ -1717,7 +1730,13 @@ async function saveEdit(): Promise<void> {
           title="Matching error"
           :description="matchingError"
         />
-        <div v-if="matchingPending" class="flex justify-center py-6">
+        <div
+          v-if="matchingPending"
+          role="status"
+          aria-live="polite"
+          aria-label="Loading"
+          class="flex justify-center py-6"
+        >
           <UIcon
             name="i-lucide-loader-circle"
             class="size-5 animate-spin text-gray-400"

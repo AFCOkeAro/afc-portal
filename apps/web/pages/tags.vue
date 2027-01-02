@@ -171,7 +171,14 @@ async function removeTag(row: TagRow): Promise<void> {
     </UCard>
 
     <UCard>
-      <p v-if="pending" class="py-6 text-center text-sm text-gray-500">Loading tags…</p>
+      <p
+        v-if="pending"
+        role="status"
+        aria-live="polite"
+        class="py-6 text-center text-sm text-gray-500"
+      >
+        Loading tags…
+      </p>
       <p v-else-if="error" class="py-6 text-center text-sm text-red-600">{{ error }}</p>
       <p v-else-if="tags.length === 0" class="py-6 text-center text-sm text-gray-500">
         No tags yet. Create the first one above — or create a department and watch its

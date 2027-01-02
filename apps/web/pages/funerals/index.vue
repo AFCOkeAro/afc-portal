@@ -337,7 +337,12 @@ onMounted(async () => {
           aria-label="Sort funerals"
         />
       </div>
-      <p v-if="pending" class="py-8 text-center text-sm text-gray-500">
+      <p
+        v-if="pending"
+        role="status"
+        aria-live="polite"
+        class="py-8 text-center text-sm text-gray-500"
+      >
         Loading funerals…
       </p>
       <p v-else-if="error !== ''" class="text-sm text-red-600">{{ error }}</p>
@@ -376,7 +381,12 @@ onMounted(async () => {
         Checklist + uploads (death certificate, family consent letter) live inside each
         case. Approval needs both documents plus at least one song.
       </p>
-      <p v-if="pending" class="py-8 text-center text-sm text-gray-500">
+      <p
+        v-if="pending"
+        role="status"
+        aria-live="polite"
+        class="py-8 text-center text-sm text-gray-500"
+      >
         Loading funerals…
       </p>
       <p v-else-if="error !== ''" class="text-sm text-red-600">{{ error }}</p>
@@ -412,7 +422,12 @@ onMounted(async () => {
         Songs for the service of songs and the funeral, approved by the music director.
         Uploading a document to an approved programme sends it back for re-approval.
       </p>
-      <p v-if="pending" class="py-8 text-center text-sm text-gray-500">
+      <p
+        v-if="pending"
+        role="status"
+        aria-live="polite"
+        class="py-8 text-center text-sm text-gray-500"
+      >
         Loading funerals…
       </p>
       <p v-else-if="error !== ''" class="text-sm text-red-600">{{ error }}</p>
@@ -447,7 +462,12 @@ onMounted(async () => {
       <p class="mb-3 text-sm text-gray-500 dark:text-gray-400">
         Both days per case; headcounts are recorded inside the case.
       </p>
-      <p v-if="pending" class="py-8 text-center text-sm text-gray-500">
+      <p
+        v-if="pending"
+        role="status"
+        aria-live="polite"
+        class="py-8 text-center text-sm text-gray-500"
+      >
         Loading funerals…
       </p>
       <p v-else-if="error !== ''" class="text-sm text-red-600">{{ error }}</p>

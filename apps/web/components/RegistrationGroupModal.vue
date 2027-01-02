@@ -575,7 +575,12 @@ async function submit(): Promise<void> {
     @update:open="emit('update:open', $event)"
   >
     <template #body>
-      <form class="space-y-4" novalidate @submit.prevent="submit">
+      <form
+        id="registration-group-form"
+        class="space-y-4"
+        novalidate
+        @submit.prevent="submit"
+      >
         <UAlert
           v-if="formError"
           color="error"
@@ -640,7 +645,13 @@ async function submit(): Promise<void> {
             class="mb-2 w-full"
           />
 
-          <div v-if="membersPending" class="flex justify-center py-4">
+          <div
+            v-if="membersPending"
+            role="status"
+            aria-live="polite"
+            aria-label="Loading"
+            class="flex justify-center py-4"
+          >
             <UIcon
               name="i-lucide-loader-circle"
               class="size-5 animate-spin text-gray-400"
@@ -1037,9 +1048,10 @@ async function submit(): Promise<void> {
       <div class="flex w-full justify-end gap-2">
         <UButton color="neutral" variant="ghost" label="Cancel" @click="close" />
         <UButton
+          type="submit"
+          form="registration-group-form"
           :label="`Register ${members.length || ''} participant${members.length === 1 ? '' : 's'}`"
           :loading="saving"
-          @click="submit"
         />
       </div>
     </template>

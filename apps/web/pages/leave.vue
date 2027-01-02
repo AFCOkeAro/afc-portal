@@ -817,7 +817,12 @@ watch([approvalsQuery, canApprove], () => {
         <template #header>
           <h3 class="font-semibold">Auto-created leave balances — {{ yearFilter }}</h3>
         </template>
-        <p v-if="balancesPending" class="text-sm text-gray-500">
+        <p
+          v-if="balancesPending"
+          role="status"
+          aria-live="polite"
+          class="text-sm text-gray-500"
+        >
           Loading leave balances…
         </p>
         <p v-else-if="balancesError !== ''" class="text-sm text-red-600">
@@ -902,7 +907,13 @@ watch([approvalsQuery, canApprove], () => {
           />
         </div>
 
-        <div v-if="requestsPending" class="mt-8 flex justify-center py-10">
+        <div
+          v-if="requestsPending"
+          role="status"
+          aria-live="polite"
+          aria-label="Loading"
+          class="mt-8 flex justify-center py-10"
+        >
           <UIcon
             name="i-lucide-loader-circle"
             class="size-6 animate-spin text-gray-400"
@@ -1112,7 +1123,13 @@ watch([approvalsQuery, canApprove], () => {
           />
         </div>
 
-        <div v-if="approvalsPending" class="mt-8 flex justify-center py-10">
+        <div
+          v-if="approvalsPending"
+          role="status"
+          aria-live="polite"
+          aria-label="Loading"
+          class="mt-8 flex justify-center py-10"
+        >
           <UIcon
             name="i-lucide-loader-circle"
             class="size-6 animate-spin text-gray-400"

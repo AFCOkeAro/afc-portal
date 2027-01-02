@@ -188,7 +188,7 @@ async function submit(): Promise<void> {
     @update:open="emit('update:open', $event)"
   >
     <template #body>
-      <form class="space-y-4" novalidate @submit.prevent="submit">
+      <form id="blessing-form" class="space-y-4" novalidate @submit.prevent="submit">
         <UAlert
           v-if="formError"
           color="error"
@@ -323,7 +323,7 @@ async function submit(): Promise<void> {
     <template #footer>
       <div class="flex w-full justify-end gap-2">
         <UButton color="neutral" variant="ghost" label="Cancel" @click="close" />
-        <UButton label="Save all" :loading="saving" @click="submit" />
+        <UButton type="submit" form="blessing-form" label="Save all" :loading="saving" />
       </div>
     </template>
   </UModal>

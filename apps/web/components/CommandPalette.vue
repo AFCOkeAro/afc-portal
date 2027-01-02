@@ -56,6 +56,8 @@ const debounced = ref('')
 const pending = ref(false)
 const activeIndex = ref(0)
 const inputEl = ref<HTMLInputElement | null>(null)
+const dialogEl = ref<HTMLElement | null>(null)
+let returnFocusEl: HTMLElement | null = null
 
 const peopleRows = ref<Array<{ id: string; label: string }>>([])
 const eventRows = ref<Array<{ id: string; label: string }>>([])
@@ -105,6 +107,13 @@ function persistRecent(entry: RecentEntry): void {
 }
 
 function openPalette(): void {
+  if (
+    !open.value &&
+    import.meta.client &&
+    document.activeElement instanceof HTMLElement
+  ) {
+    returnFocusEl = document.activeElement
+  }
   open.value = true
   activeIndex.value = 0
   recent.value = readRecent()
@@ -120,6 +129,31 @@ function closePalette(): void {
   eventRows.value = []
   householdRows.value = []
   serviceRows.value = []
+  const target = returnFocusEl
+  returnFocusEl = null
+  if (target?.isConnected) nextTick(() => target.focus())
+}
+
+function trapPaletteFocus(event: KeyboardEvent): void {
+  const root = dialogEl.value
+  if (!root) return
+  const focusables = Array.from(
+    root.querySelectorAll(
+      'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ),
+  ).filter(
+    (el): el is HTMLElement => el instanceof HTMLElement && el.offsetParent !== null,
+  )
+  if (focusables.length === 0) return
+  const first = focusables[0]!
+  const last = focusables[focusables.length - 1]!
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault()
+    first.focus()
+  }
 }
 
 function onGlobalKeydown(event: KeyboardEvent): void {
@@ -127,6 +161,10 @@ function onGlobalKeydown(event: KeyboardEvent): void {
     event.preventDefault()
     if (open.value) closePalette()
     else openPalette()
+    return
+  }
+  if (open.value && event.key === 'Tab') {
+    trapPaletteFocus(event)
     return
   }
   if (open.value && event.key === 'Escape') {
@@ -487,6 +525,7 @@ onUnmounted(() => {
       @click="closePalette"
     />
     <div
+      ref="dialogEl"
       role="dialog"
       aria-modal="true"
       aria-label="Command palette"
@@ -521,6 +560,9 @@ onUnmounted(() => {
         <div class="max-h-[50vh] overflow-y-auto p-2">
           <div
             v-if="pending"
+            role="status"
+            aria-live="polite"
+            aria-label="Loading"
             class="flex items-center justify-center gap-2 py-8 text-sm text-gray-500"
           >
             <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />

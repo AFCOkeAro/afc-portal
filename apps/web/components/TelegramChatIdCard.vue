@@ -65,7 +65,9 @@ onMounted(() => {
         </p>
       </div>
     </template>
-    <div v-if="loading" class="text-sm text-gray-500">Loading…</div>
+    <div v-if="loading" role="status" aria-live="polite" class="text-sm text-gray-500">
+      Loading…
+    </div>
     <div v-else-if="!linked" class="text-sm text-gray-500">
       This login is not linked to a person profile yet. Ask the church office to link your
       staff login to your person record.

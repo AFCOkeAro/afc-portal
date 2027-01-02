@@ -6021,7 +6021,13 @@ watch(
 <template>
   <NuxtPage v-if="isChildRoute" />
   <div v-else>
-    <div v-if="pending" class="flex justify-center py-16">
+    <div
+      v-if="pending"
+      role="status"
+      aria-live="polite"
+      aria-label="Loading"
+      class="flex justify-center py-16"
+    >
       <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
     </div>
 
@@ -6238,7 +6244,12 @@ watch(
               </UBadge>
             </div>
           </template>
-          <p v-if="seriesLoading" class="py-4 text-sm text-gray-500">
+          <p
+            v-if="seriesLoading"
+            role="status"
+            aria-live="polite"
+            class="py-4 text-sm text-gray-500"
+          >
             Loading occurrences…
           </p>
           <p
@@ -6630,6 +6641,8 @@ watch(
           </template>
           <p
             v-if="eventFeedbackLoading && !eventFeedbackLoaded"
+            role="status"
+            aria-live="polite"
             class="text-sm text-gray-500"
           >
             Loading feedback submissions…
@@ -7546,7 +7559,13 @@ watch(
               </div>
             </div>
 
-            <div v-if="teamsLoading" class="mt-6 flex justify-center py-8">
+            <div
+              v-if="teamsLoading"
+              role="status"
+              aria-live="polite"
+              aria-label="Loading"
+              class="mt-6 flex justify-center py-8"
+            >
               <UIcon
                 name="i-lucide-loader-circle"
                 class="size-6 animate-spin text-gray-400"
@@ -8012,7 +8031,12 @@ watch(
               variant="subtle"
               :description="returnCheckMessage || 'Could not load the return check.'"
             />
-            <div v-if="returnCheckLoading" class="py-4 text-center text-sm text-gray-500">
+            <div
+              v-if="returnCheckLoading"
+              role="status"
+              aria-live="polite"
+              class="py-4 text-center text-sm text-gray-500"
+            >
               Loading return check…
             </div>
             <div v-else-if="returnCheck">
@@ -8256,7 +8280,12 @@ watch(
               :description="`${unnamedActiveDevices.length} paired ${unnamedActiveDevices.length === 1 ? 'device still needs' : 'devices still need'} a name — use Rename on the row.`"
             />
 
-            <p v-if="devicesLoading" class="py-6 text-center text-sm text-gray-500">
+            <p
+              v-if="devicesLoading"
+              role="status"
+              aria-live="polite"
+              class="py-6 text-center text-sm text-gray-500"
+            >
               Loading devices…
             </p>
             <p
@@ -8673,7 +8702,12 @@ watch(
                 @click="refreshDashboard()"
               />
             </div>
-            <div v-if="dashboardPending" class="py-6 text-center text-sm text-gray-500">
+            <div
+              v-if="dashboardPending"
+              role="status"
+              aria-live="polite"
+              class="py-6 text-center text-sm text-gray-500"
+            >
               Loading the dashboard…
             </div>
             <UAlert
@@ -9357,6 +9391,9 @@ watch(
             />
             <div
               v-if="combinedLoading && !combinedLoaded"
+              role="status"
+              aria-live="polite"
+              aria-label="Loading"
               class="flex justify-center py-8"
             >
               <UIcon
@@ -10151,7 +10188,12 @@ watch(
             </div>
 
             <div class="mt-6 border-t border-gray-200 pt-4 dark:border-gray-800">
-              <div v-if="unitLoading" class="py-6 text-center text-sm text-gray-500">
+              <div
+                v-if="unitLoading"
+                role="status"
+                aria-live="polite"
+                class="py-6 text-center text-sm text-gray-500"
+              >
                 Loading sessions…
               </div>
               <div v-else>
@@ -10589,7 +10631,12 @@ watch(
                   />
                 </div>
               </div>
-              <p v-if="seriesReportLoading" class="mt-3 text-sm text-gray-500">
+              <p
+                v-if="seriesReportLoading"
+                role="status"
+                aria-live="polite"
+                class="mt-3 text-sm text-gray-500"
+              >
                 Loading occurrences…
               </p>
               <UAlert
@@ -10740,7 +10787,12 @@ watch(
               />
             </div>
           </template>
-          <p v-if="handoutsPending" class="py-4 text-center text-sm text-gray-500">
+          <p
+            v-if="handoutsPending"
+            role="status"
+            aria-live="polite"
+            class="py-4 text-center text-sm text-gray-500"
+          >
             Loading handouts…
           </p>
           <EmptyState
@@ -10891,7 +10943,14 @@ watch(
                 <UBadge color="neutral" variant="subtle">{{ minutes.length }}</UBadge>
               </div>
             </template>
-            <p v-if="minutesLoading" class="text-sm text-gray-500">Loading…</p>
+            <p
+              v-if="minutesLoading"
+              role="status"
+              aria-live="polite"
+              class="text-sm text-gray-500"
+            >
+              Loading…
+            </p>
             <p v-else-if="minutes.length === 0" class="text-sm text-gray-500">
               No minutes saved yet.
             </p>
@@ -12290,7 +12349,13 @@ watch(
               >
                 {{ categoryRowError }}
               </p>
-              <div v-if="categoryAdminPending" class="flex justify-center py-3">
+              <div
+                v-if="categoryAdminPending"
+                role="status"
+                aria-live="polite"
+                aria-label="Loading"
+                class="flex justify-center py-3"
+              >
                 <UIcon
                   name="i-lucide-loader-circle"
                   class="size-5 animate-spin text-gray-400"
@@ -12431,7 +12496,13 @@ watch(
           </template>
         </UModal>
 
-        <div v-if="expensesPending" class="flex justify-center py-10">
+        <div
+          v-if="expensesPending"
+          role="status"
+          aria-live="polite"
+          aria-label="Loading"
+          class="flex justify-center py-10"
+        >
           <UIcon
             name="i-lucide-loader-circle"
             class="size-6 animate-spin text-gray-400"

@@ -425,7 +425,13 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' {
       variant="subtle"
       :description="actionError"
     />
-    <div v-if="pending" class="flex justify-center py-8">
+    <div
+      v-if="pending"
+      role="status"
+      aria-live="polite"
+      aria-label="Loading"
+      class="flex justify-center py-8"
+    >
       <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
     </div>
     <EmptyState
@@ -791,7 +797,13 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' {
             variant="subtle"
             :description="runError"
           />
-          <div v-if="runLoading && !runSummary" class="flex justify-center py-4">
+          <div
+            v-if="runLoading && !runSummary"
+            role="status"
+            aria-live="polite"
+            aria-label="Loading"
+            class="flex justify-center py-4"
+          >
             <UIcon
               name="i-lucide-loader-circle"
               class="size-5 animate-spin text-gray-400"

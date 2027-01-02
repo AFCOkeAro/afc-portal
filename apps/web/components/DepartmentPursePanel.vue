@@ -665,7 +665,13 @@ function exportEntries(): void {
           title="Statement error"
           :description="txError"
         />
-        <div v-if="txPending" class="flex justify-center py-6">
+        <div
+          v-if="txPending"
+          role="status"
+          aria-live="polite"
+          aria-label="Loading"
+          class="flex justify-center py-6"
+        >
           <UIcon
             name="i-lucide-loader-circle"
             class="size-6 animate-spin text-gray-400"

@@ -844,7 +844,12 @@ watch(secretaryLocationId, (id: string) => {
           {{ visibleLocations.length }} of {{ locations.length }} location(s) shown
         </p>
 
-        <p v-if="locationsPending" class="mt-4 text-sm text-gray-500">
+        <p
+          v-if="locationsPending"
+          role="status"
+          aria-live="polite"
+          class="mt-4 text-sm text-gray-500"
+        >
           Loading locations…
         </p>
         <p v-else-if="locationsError !== ''" class="mt-4 text-sm text-red-600">
@@ -1191,7 +1196,12 @@ watch(secretaryLocationId, (id: string) => {
         <template #header>
           <h3 class="font-semibold">Secretaries</h3>
         </template>
-        <p v-if="locationsPending || secretaryTablePending" class="text-sm text-gray-500">
+        <p
+          v-if="locationsPending || secretaryTablePending"
+          role="status"
+          aria-live="polite"
+          class="text-sm text-gray-500"
+        >
           Loading secretaries…
         </p>
         <p v-else-if="locations.length === 0" class="text-sm text-gray-500">

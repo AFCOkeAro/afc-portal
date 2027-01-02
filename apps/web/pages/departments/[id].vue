@@ -1078,7 +1078,13 @@ async function saveLeaderActing(value: unknown): Promise<void> {
       />
     </div>
 
-    <div v-if="pending" class="flex justify-center py-16">
+    <div
+      v-if="pending"
+      role="status"
+      aria-live="polite"
+      aria-label="Loading"
+      class="flex justify-center py-16"
+    >
       <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
     </div>
 
@@ -1356,7 +1362,13 @@ async function saveLeaderActing(value: unknown): Promise<void> {
                         />
                       </div>
                     </template>
-                    <div v-if="purseLoading" class="flex justify-center py-4">
+                    <div
+                      v-if="purseLoading"
+                      role="status"
+                      aria-live="polite"
+                      aria-label="Loading"
+                      class="flex justify-center py-4"
+                    >
                       <UIcon
                         name="i-lucide-loader-circle"
                         class="size-5 animate-spin text-gray-400"
@@ -1764,7 +1776,13 @@ async function saveLeaderActing(value: unknown): Promise<void> {
                         Birthdays ({{ celebrations.birthdays.length }})
                       </h2>
                     </template>
-                    <div v-if="celebrationsPending" class="flex justify-center py-6">
+                    <div
+                      v-if="celebrationsPending"
+                      role="status"
+                      aria-live="polite"
+                      aria-label="Loading"
+                      class="flex justify-center py-6"
+                    >
                       <UIcon
                         name="i-lucide-loader-circle"
                         class="size-5 animate-spin text-gray-400"
@@ -1814,7 +1832,13 @@ async function saveLeaderActing(value: unknown): Promise<void> {
                         Anniversaries ({{ celebrations.anniversaries.length }})
                       </h2>
                     </template>
-                    <div v-if="celebrationsPending" class="flex justify-center py-6">
+                    <div
+                      v-if="celebrationsPending"
+                      role="status"
+                      aria-live="polite"
+                      aria-label="Loading"
+                      class="flex justify-center py-6"
+                    >
                       <UIcon
                         name="i-lucide-loader-circle"
                         class="size-5 animate-spin text-gray-400"
@@ -2173,7 +2197,13 @@ async function saveLeaderActing(value: unknown): Promise<void> {
                   standard way of doing something.
                 </p>
 
-                <div v-if="guidesPending" class="flex justify-center py-8">
+                <div
+                  v-if="guidesPending"
+                  role="status"
+                  aria-live="polite"
+                  aria-label="Loading"
+                  class="flex justify-center py-8"
+                >
                   <UIcon
                     name="i-lucide-loader-circle"
                     class="size-5 animate-spin text-gray-400"
@@ -2261,7 +2291,13 @@ async function saveLeaderActing(value: unknown): Promise<void> {
               aria-label="Search people to link"
             />
           </div>
-          <div v-if="linkPending" class="mt-4 flex justify-center py-4">
+          <div
+            v-if="linkPending"
+            role="status"
+            aria-live="polite"
+            aria-label="Loading"
+            class="mt-4 flex justify-center py-4"
+          >
             <UIcon
               name="i-lucide-loader-circle"
               class="size-5 animate-spin text-gray-400"

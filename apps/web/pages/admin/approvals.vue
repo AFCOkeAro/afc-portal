@@ -876,7 +876,13 @@ onMounted(() => {
       :description="notice"
     />
 
-    <div v-if="loading" class="flex justify-center py-16">
+    <div
+      v-if="loading"
+      role="status"
+      aria-live="polite"
+      aria-label="Loading"
+      class="flex justify-center py-16"
+    >
       <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
     </div>
 

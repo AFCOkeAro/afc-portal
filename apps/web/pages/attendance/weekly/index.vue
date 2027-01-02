@@ -2775,7 +2775,14 @@ watch(
             />
           </div>
         </template>
-        <p v-if="historyLoading" class="text-sm text-gray-500">Loading past records…</p>
+        <p
+          v-if="historyLoading"
+          role="status"
+          aria-live="polite"
+          class="text-sm text-gray-500"
+        >
+          Loading past records…
+        </p>
         <p v-else-if="historyError" class="text-sm text-red-600">{{ historyError }}</p>
         <p v-else-if="historyRows.length === 0" class="text-sm text-gray-500">
           No saved attendance yet for this branch.
@@ -2875,7 +2882,13 @@ watch(
       </UCard>
 
       <template v-if="!pastOnly || editingHistory">
-        <div v-if="loadingSheet" class="flex justify-center py-8">
+        <div
+          v-if="loadingSheet"
+          role="status"
+          aria-live="polite"
+          aria-label="Loading"
+          class="flex justify-center py-8"
+        >
           <UIcon
             name="i-lucide-loader-circle"
             class="size-6 animate-spin text-gray-400"
@@ -2919,7 +2932,14 @@ watch(
                 <UBadge color="info" variant="subtle">Person-level roster</UBadge>
               </div>
             </template>
-            <p v-if="rosterLoading" class="text-sm text-gray-500">Loading roster…</p>
+            <p
+              v-if="rosterLoading"
+              role="status"
+              aria-live="polite"
+              class="text-sm text-gray-500"
+            >
+              Loading roster…
+            </p>
             <UAlert
               v-else-if="rosterError"
               color="error"

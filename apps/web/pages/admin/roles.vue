@@ -1407,7 +1407,13 @@ if (tab.value === 'people') void ensurePeopleLookups()
       />
     </div>
 
-    <div v-if="loading" class="flex justify-center py-16">
+    <div
+      v-if="loading"
+      role="status"
+      aria-live="polite"
+      aria-label="Loading"
+      class="flex justify-center py-16"
+    >
       <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
     </div>
 
@@ -1916,7 +1922,12 @@ if (tab.value === 'people') void ensurePeopleLookups()
               variant="subtle"
               :title="snapshotError"
             />
-            <p v-if="snapshotsLoading" class="mt-2 text-xs text-gray-500">
+            <p
+              v-if="snapshotsLoading"
+              role="status"
+              aria-live="polite"
+              class="mt-2 text-xs text-gray-500"
+            >
               Loading snapshots…
             </p>
             <p v-else-if="roleSnapshots.length === 0" class="mt-2 text-xs text-gray-500">
@@ -2151,7 +2162,13 @@ if (tab.value === 'people') void ensurePeopleLookups()
           {{ effectiveNotice }}
         </p>
 
-        <div v-if="effectivePending" class="flex justify-center py-8">
+        <div
+          v-if="effectivePending"
+          role="status"
+          aria-live="polite"
+          aria-label="Loading"
+          class="flex justify-center py-8"
+        >
           <UIcon
             name="i-lucide-loader-circle"
             class="size-6 animate-spin text-gray-400"
@@ -2463,6 +2480,8 @@ if (tab.value === 'people') void ensurePeopleLookups()
           </div>
           <div
             v-if="effectiveAuditPending && effectiveAudit.length === 0"
+            role="status"
+            aria-live="polite"
             class="mt-2 text-xs text-gray-500"
           >
             Loading audit trail…
@@ -2581,7 +2600,13 @@ if (tab.value === 'people') void ensurePeopleLookups()
         <p v-if="bulkMessage" class="mt-2 text-xs text-green-700 dark:text-green-300">
           {{ bulkMessage }}
         </p>
-        <div v-if="usersPending || peopleLookupsPending" class="flex justify-center py-8">
+        <div
+          v-if="usersPending || peopleLookupsPending"
+          role="status"
+          aria-live="polite"
+          aria-label="Loading"
+          class="flex justify-center py-8"
+        >
           <UIcon
             name="i-lucide-loader-circle"
             class="size-6 animate-spin text-gray-400"
