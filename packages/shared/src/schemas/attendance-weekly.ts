@@ -58,6 +58,41 @@ export const ATTENDANCE_RETREAT_RALLY_PROGRAMS = [
 export type AttendanceRetreatRallyProgram =
   (typeof ATTENDANCE_RETREAT_RALLY_PROGRAMS)[number]
 
+/** Special Programs tab / picker options: retreat & rally values live on
+ *  their own tab, and the remaining programmes are alphabetical by label. */
+export const ATTENDANCE_SPECIAL_PROGRAM_FORM_OPTIONS = [
+  'birthday_celebration',
+  'christmas_program',
+  'christmas_service',
+  'new_year_service',
+  'funeral',
+  'concert',
+  'other',
+  'watch_night',
+  'wedding',
+  'youth_program',
+] as const
+
+/** Fixed calendar dates for named special programmes (MM-DD). */
+export const ATTENDANCE_SPECIAL_FIXED_DATES: Record<string, string> = {
+  watch_night: '12-31',
+  new_year_service: '01-01',
+  christmas_service: '12-25',
+}
+
+export function specialProgrammeDateError(
+  program: string | null | undefined,
+  serviceDate: string,
+): string | null {
+  const fixed = ATTENDANCE_SPECIAL_FIXED_DATES[String(program ?? '')]
+  if (!fixed || !/^\d{4}-\d{2}-\d{2}$/.test(serviceDate)) return null
+  if (serviceDate.slice(5, 10) === fixed) return null
+  const label = attendanceSpecialProgramLabel(program)
+  const expected =
+    fixed === '12-31' ? 'December 31' : fixed === '01-01' ? 'January 1' : 'December 25'
+  return `${label} must be recorded on ${expected}.`
+}
+
 /** Cost breakdown categories collected on special-program (Retreat/Rally) forms. */
 export const ATTENDANCE_COST_BREAKDOWN_KEYS = [
   'feeding',
@@ -75,14 +110,21 @@ export const ATTENDANCE_COST_BREAKDOWN_LABELS: Record<string, string> = {
   misc: 'Misc',
 }
 
-/** Attendance breakdown rows used by the Retreats / Rally special form. */
+/** Attendance breakdown rows used by the Special Programs form.
+ *  Teens merge into Children and legacy Youth maps to Adult on load. */
 export const ATTENDANCE_SPECIAL_BREAKDOWN_ROWS = [
-  { category: 'teachers_secretaries', label: 'Teachers / Secretaries' },
   { category: 'adults', label: 'Adult' },
-  { category: 'youth', label: 'Youth' },
-  { category: 'teens', label: 'Teens' },
   { category: 'children', label: 'Children' },
   { category: 'visitors', label: 'Visitors' },
+] as const
+
+/** Retreats & Rally captures morning and afternoon counts on one sheet. */
+export const ATTENDANCE_RETREAT_RALLY_BREAKDOWN_ROWS = [
+  { category: 'teachers_secretaries', label: 'Teachers / Secretaries (Morning)' },
+  { category: 'intermediate', label: 'Intermediate (Morning)' },
+  { category: 'children', label: 'Children (Morning)' },
+  { category: 'afternoon_adults', label: 'Adult (Afternoon)' },
+  { category: 'afternoon_children', label: 'Children (Afternoon)' },
 ] as const
 
 export type AttendanceSpecialProgram = (typeof ATTENDANCE_SPECIAL_PROGRAMS)[number]
@@ -94,7 +136,7 @@ export const ATTENDANCE_SPECIAL_PROGRAM_LABELS: Record<string, string> = {
   christmas_service: 'Christmas Service',
   christmas_program: 'Christmas Program',
   watch_night: 'Watch Night Service',
-  new_year_service: 'New Year Service',
+  new_year_service: 'First Service (New Year)',
   funeral: 'Funeral',
   retreat: 'Retreat',
   rally: 'Rally',
@@ -198,10 +240,7 @@ export const ATTENDANCE_SERVICE_ROW_DEFS: Record<
     { category: 'children', label: 'Children' },
   ],
   special: [
-    { category: 'teachers_secretaries', label: 'Teachers / Secretaries' },
     { category: 'adults', label: 'Adult' },
-    { category: 'youth', label: 'Youth' },
-    { category: 'teens', label: 'Teens' },
     { category: 'children', label: 'Children' },
     { category: 'visitors', label: 'Visitors' },
   ],
@@ -262,6 +301,9 @@ export const attendanceSheetServiceSchema = z.object({
   /** Preacher/minister name and sermon topic for Devotional/Revival services. */
   preacher_name: z.string().trim().max(200).nullable().optional(),
   sermon_topic: z.string().trim().max(500).nullable().optional(),
+  /** Youth service theme and anchor scripture. */
+  youth_theme: z.string().trim().max(240).nullable().optional(),
+  youth_anchor: z.string().trim().max(240).nullable().optional(),
   /** Sunday School lesson number and title for Adult/Elementary/Afternoon Sunday School. */
   lesson_number: z.string().trim().max(60).nullable().optional(),
   lesson_title: z.string().trim().max(300).nullable().optional(),
@@ -318,6 +360,8 @@ export const attendanceSheetPutSchema = z.object({
   /** Financial breakdown collected on special-programme (Retreats / Rally) forms. */
   cost_breakdown: attendanceCostBreakdownSchema.optional(),
   total_cost: z.coerce.number().min(0).max(1_000_000_000).optional(),
+  /** Feedback form template attached to Retreat / Rally records. */
+  feedback_template_id: uuidSchema.nullable().optional(),
   /** Special programme linked people / manual names (0292). */
   primary_person: uuidSchema.nullable().optional(),
   secondary_person: uuidSchema.nullable().optional(),

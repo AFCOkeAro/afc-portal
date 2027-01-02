@@ -1,6 +1,7 @@
 import type { H3Event } from 'h3'
 import {
   ATTENDANCE_COST_BREAKDOWN_KEYS,
+  ATTENDANCE_RETREAT_RALLY_PROGRAMS,
   attendanceSpecialProgramLabel,
   ATTENDANCE_SPECIAL_PROGRAMS,
 } from '@afc/shared'
@@ -42,6 +43,8 @@ export interface ProgrammeReportRow {
   secondary_name: string | null
   linked_household: string | null
   linked_household_name: string | null
+  feedback_template_id: string | null
+  feedback_template_name: string | null
   services_count: number
   total_attendance: number
   male: number
@@ -244,6 +247,7 @@ export async function buildProgrammeReport(
         'primary_name',
         'secondary_name',
         'linked_household',
+        'feedback_template_id',
         'source',
         'cost_breakdown',
         'total_cost',
@@ -392,7 +396,16 @@ export async function buildProgrammeReport(
         ),
     ),
   ]
-  const [peopleRows, householdRows] = await Promise.all([
+  const feedbackTemplateIds = [
+    ...new Set(
+      sheetRows
+        .map((row) => row.feedback_template_id)
+        .filter(
+          (value): value is string => typeof value === 'string' && value.length > 0,
+        ),
+    ),
+  ]
+  const [peopleRows, householdRows, feedbackRows] = await Promise.all([
     listByInFilter<{
       id: string
       first_name?: string | null
@@ -410,6 +423,17 @@ export async function buildProgrammeReport(
       fields: ['id', 'name'],
       soft: true,
     }),
+    listByInFilter<{ id: string; name?: string | null }>(
+      event,
+      scope,
+      'feedback_templates',
+      {
+        field: 'id',
+        ids: feedbackTemplateIds,
+        fields: ['id', 'name'],
+        soft: true,
+      },
+    ),
   ])
   const personNames = new Map(
     peopleRows.map((person) => [
@@ -423,6 +447,12 @@ export async function buildProgrammeReport(
     householdRows.map((household) => [
       String(household.id),
       String(household.name ?? '').trim() || 'Household',
+    ]),
+  )
+  const feedbackTemplateNames = new Map(
+    feedbackRows.map((template) => [
+      String(template.id),
+      String(template.name ?? '').trim() || 'Feedback template',
     ]),
   )
 
@@ -474,21 +504,33 @@ export async function buildProgrammeReport(
     )
     const storedTotal = asNumber(row.total_cost)
     const totalCost = storedTotal > 0 ? storedTotal : breakdownSum
+    const retreatRally = (
+      ATTENDANCE_RETREAT_RALLY_PROGRAMS as readonly string[]
+    ).includes(programme)
     const attendanceBreakdown: Record<string, number> = {
       teachers_secretaries: counts.categories.teachers_secretaries ?? 0,
-      adults: counts.categories.adults ?? counts.categories.adult ?? 0,
-      youth: counts.categories.youth ?? 0,
-      teens: counts.categories.teens ?? 0,
-      children: counts.categories.children ?? 0,
-      visitors: counts.categories.visitors ?? 0,
+      intermediate:
+        (counts.categories.intermediate ?? 0) +
+        (retreatRally ? (counts.categories.youth ?? 0) : 0),
+      adults:
+        (counts.categories.adults ?? counts.categories.adult ?? 0) +
+        (retreatRally
+          ? (counts.categories.afternoon_adults ?? 0)
+          : (counts.categories.youth ?? 0) +
+            (counts.categories.teachers_secretaries ?? 0)),
+      children:
+        (counts.categories.children ?? 0) +
+        (counts.categories.teens ?? 0) +
+        (retreatRally ? (counts.categories.afternoon_children ?? 0) : 0),
+      visitors: (counts.categories.visitors ?? 0) + (counts.categories.newcomers ?? 0),
     }
     if (
       Object.values(attendanceBreakdown).every((value) => value === 0) &&
       (sessionTotal > 0 || counts.male + counts.female > 0)
     ) {
-      attendanceBreakdown.adults = sessionMale || counts.male
+      attendanceBreakdown.adults =
+        (sessionMale || counts.male) + (sessionFemale || counts.female)
       attendanceBreakdown.children = sessionChildren
-      attendanceBreakdown.youth = sessionFemale || counts.female
     }
     return {
       id,
@@ -515,6 +557,12 @@ export async function buildProgrammeReport(
       linked_household: row.linked_household ? String(row.linked_household) : null,
       linked_household_name: row.linked_household
         ? (householdNames.get(String(row.linked_household)) ?? null)
+        : null,
+      feedback_template_id: row.feedback_template_id
+        ? String(row.feedback_template_id)
+        : null,
+      feedback_template_name: row.feedback_template_id
+        ? (feedbackTemplateNames.get(String(row.feedback_template_id)) ?? null)
         : null,
       services_count: held.length,
       total_attendance: sessionTotal > 0 ? sessionTotal : counts.male + counts.female,

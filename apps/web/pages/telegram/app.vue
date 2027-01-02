@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue'
 import {
   ATTENDANCE_SERVICE_ROW_DEFS,
-  ATTENDANCE_SPECIAL_PROGRAMS,
+  ATTENDANCE_SPECIAL_PROGRAM_FORM_OPTIONS,
   ATTENDANCE_SPECIAL_PROGRAM_LABELS,
   DEFAULT_PRAYER_ROOM_TIMES,
   DROPOFF_OUTCOMES,
@@ -20,6 +20,7 @@ import {
   prayerRoomRowDefs,
   resolvePrayerRoomTimes,
   resolveSundaySchoolAgeBand,
+  specialProgrammeDateError,
   sundaySchoolAgeBandLabel,
 } from '@afc/shared'
 import { getPhoneLocation } from '~/utils/geolocation'
@@ -1048,6 +1049,8 @@ const attendanceForm = reactive({
   special_program: 'other',
   preacher_name: '',
   sermon_topic: '',
+  youth_theme: '',
+  youth_anchor: '',
   lesson_number: '',
   lesson_title: '',
   centre_id: '',
@@ -1070,12 +1073,33 @@ const attendanceRows = ref<MiniAttendanceRow[]>([])
 const attendanceClasses = ref<Array<{ id: string; name: string; level?: string | null }>>(
   [],
 )
-const attendanceBibleCentres = ref<Array<{ id: string; name: string }>>([])
+const attendanceBibleCentres = ref<
+  Array<{ id: string; name: string; status?: string | null }>
+>([])
 const attendanceMembers = ref<Array<{ id: string; name: string }>>([])
-const attendanceSpecialProgramOptions = ATTENDANCE_SPECIAL_PROGRAMS.map((value) => ({
-  label: ATTENDANCE_SPECIAL_PROGRAM_LABELS[value] ?? value,
-  value,
-}))
+const showInactiveAttendanceCentres = ref(false)
+const attendanceBibleCentreOptions = computed(() =>
+  attendanceBibleCentres.value.filter(
+    (centre) =>
+      !(centre.status && centre.status !== 'active') ||
+      showInactiveAttendanceCentres.value ||
+      centre.id === attendanceForm.centre_id,
+  ),
+)
+const attendanceSpecialProgramOptions = ATTENDANCE_SPECIAL_PROGRAM_FORM_OPTIONS.map(
+  (value) => ({
+    label: ATTENDANCE_SPECIAL_PROGRAM_LABELS[value] ?? value,
+    value,
+  }),
+)
+const attendanceSpecialDateError = computed(() =>
+  attendanceForm.service_key === 'special'
+    ? specialProgrammeDateError(
+        attendanceForm.special_program,
+        attendanceForm.service_date,
+      )
+    : null,
+)
 interface MiniFullService {
   service_key: string
   label: string
@@ -1086,6 +1110,8 @@ interface MiniFullService {
   sermon_topic?: string
   lesson_number?: string
   lesson_title?: string
+  youth_theme?: string
+  youth_anchor?: string
   rows: MiniAttendanceRow[]
 }
 const FULL_SUNDAY_SERVICES: Array<{ key: string; label: string }> = [
@@ -1116,6 +1142,8 @@ function resetFullAttendanceServices(): void {
     sermon_topic: '',
     lesson_number: '',
     lesson_title: '',
+    youth_theme: '',
+    youth_anchor: '',
     rows: defaultAttendanceRows(def.key, { central_class: false, combined_class: false }),
   }))
 }
@@ -1300,6 +1328,8 @@ function resetFullServiceRows(svc: MiniFullService): void {
   svc.sermon_topic = ''
   svc.lesson_number = ''
   svc.lesson_title = ''
+  svc.youth_theme = ''
+  svc.youth_anchor = ''
   svc.rows = defaultAttendanceRows(svc.service_key, {
     central_class: svc.central_class === true,
     combined_class: svc.combined_class === true,
@@ -1319,6 +1349,8 @@ interface MiniExistingAttendance {
   sermon_topic?: string | null
   lesson_number?: string | null
   lesson_title?: string | null
+  youth_theme?: string | null
+  youth_anchor?: string | null
   centre_id?: string | null
   rows?: MiniAttendanceRow[]
   blessings?: {
@@ -1476,6 +1508,8 @@ async function loadExistingAttendance(): Promise<void> {
           svc.sermon_topic = existing.sermon_topic ?? ''
           svc.lesson_number = existing.lesson_number ?? ''
           svc.lesson_title = existing.lesson_title ?? ''
+          svc.youth_theme = existing.youth_theme ?? ''
+          svc.youth_anchor = existing.youth_anchor ?? ''
           svc.rows =
             existing.rows && existing.rows.length > 0
               ? normalizeExistingRows(existing.rows)
@@ -1535,6 +1569,8 @@ async function loadExistingAttendance(): Promise<void> {
       attendanceForm.sermon_topic = ''
       attendanceForm.lesson_number = ''
       attendanceForm.lesson_title = ''
+      attendanceForm.youth_theme = ''
+      attendanceForm.youth_anchor = ''
       clearAttendanceExtras(serviceKey)
       attendanceExistingNotice.value = ''
       return
@@ -1564,6 +1600,8 @@ async function loadExistingAttendance(): Promise<void> {
     attendanceForm.sermon_topic = existing.sermon_topic ?? ''
     attendanceForm.lesson_number = existing.lesson_number ?? ''
     attendanceForm.lesson_title = existing.lesson_title ?? ''
+    attendanceForm.youth_theme = existing.youth_theme ?? ''
+    attendanceForm.youth_anchor = existing.youth_anchor ?? ''
     await nextTick()
     attendanceRows.value =
       existing.rows && existing.rows.length > 0
@@ -1719,6 +1757,8 @@ watch(
     attendanceForm.sermon_topic = ''
     attendanceForm.lesson_number = ''
     attendanceForm.lesson_title = ''
+    attendanceForm.youth_theme = ''
+    attendanceForm.youth_anchor = ''
     attendanceForm.centre_id = ''
     attendanceForm.centre_label = ''
     resetAttendanceRows(key)
@@ -2449,6 +2489,14 @@ async function submitFullSundayAttendance(): Promise<void> {
       special_title: '',
       special_note: isBibleStudy ? `Bible Study — ${prayerCentre?.name ?? 'Church'}` : '',
       special_program: 'other',
+      youth_theme:
+        svc.service_key === 'youth'
+          ? (svc.youth_theme ?? '').trim() || undefined
+          : undefined,
+      youth_anchor:
+        svc.service_key === 'youth'
+          ? (svc.youth_anchor ?? '').trim() || undefined
+          : undefined,
       preacher_name: sermonServiceKeys.includes(svc.service_key)
         ? (svc.preacher_name ?? '').trim() || undefined
         : undefined,
@@ -2482,9 +2530,13 @@ async function submitFullSundayAttendance(): Promise<void> {
 }
 
 async function submitAttendance(): Promise<void> {
-  submitting.value = true
   submitMessage.value = ''
   submitError.value = ''
+  if (attendanceSpecialDateError.value) {
+    submitError.value = attendanceSpecialDateError.value
+    return
+  }
+  submitting.value = true
   try {
     if (attendanceForm.service_key === 'full_sunday') {
       await submitFullSundayAttendance()
@@ -5369,6 +5421,13 @@ onMounted(async () => {
                       aria-label="Attendance date"
                     />
                   </span>
+                  <span
+                    v-if="attendanceSpecialDateError"
+                    class="mt-1 block text-xs font-medium text-red-600"
+                    role="alert"
+                  >
+                    {{ attendanceSpecialDateError }}
+                  </span>
                 </label>
                 <label class="text-xs text-gray-500 sm:col-span-2">
                   Service
@@ -5442,13 +5501,33 @@ onMounted(async () => {
                   >
                     <option value="">Church (main)</option>
                     <option
-                      v-for="centre in attendanceBibleCentres"
+                      v-for="centre in attendanceBibleCentreOptions"
                       :key="centre.id"
                       :value="centre.id"
                     >
-                      {{ centre.name }}
+                      {{ centre.name
+                      }}{{
+                        centre.status && centre.status !== 'active' ? ' (inactive)' : ''
+                      }}
                     </option>
                   </select>
+                </label>
+                <label
+                  v-if="
+                    attendanceBibleCentres.some(
+                      (centre) => centre.status && centre.status !== 'active',
+                    ) &&
+                    (attendanceForm.service_key === 'bible_study' ||
+                      attendanceForm.service_key === 'full_sunday')
+                  "
+                  class="flex min-h-11 items-center gap-2 text-xs text-gray-600 sm:col-span-2 dark:text-gray-300"
+                >
+                  <input
+                    v-model="showInactiveAttendanceCentres"
+                    type="checkbox"
+                    class="size-4"
+                  />
+                  Show inactive Bible Study centres
                 </label>
                 <template
                   v-if="
@@ -5473,6 +5552,26 @@ onMounted(async () => {
                       :class="inputClass"
                       class="mt-1"
                       placeholder="Topic / theme"
+                    />
+                  </label>
+                </template>
+                <template v-if="attendanceForm.service_key === 'youth'">
+                  <label class="text-xs text-gray-500">
+                    Theme
+                    <input
+                      v-model="attendanceForm.youth_theme"
+                      :class="inputClass"
+                      class="mt-1"
+                      placeholder="Youth service theme"
+                    />
+                  </label>
+                  <label class="text-xs text-gray-500">
+                    Anchor
+                    <input
+                      v-model="attendanceForm.youth_anchor"
+                      :class="inputClass"
+                      class="mt-1"
+                      placeholder="Anchor scripture / text"
                     />
                   </label>
                 </template>
@@ -5705,6 +5804,29 @@ onMounted(async () => {
                         :class="inputClass"
                         class="mt-1"
                         placeholder="Lesson title / theme"
+                      />
+                    </label>
+                  </div>
+                  <div
+                    v-if="svc.held && svc.service_key === 'youth'"
+                    class="mt-2 grid gap-2 sm:grid-cols-2"
+                  >
+                    <label class="text-xs text-gray-500">
+                      Theme
+                      <input
+                        v-model="svc.youth_theme"
+                        :class="inputClass"
+                        class="mt-1"
+                        placeholder="Youth service theme"
+                      />
+                    </label>
+                    <label class="text-xs text-gray-500">
+                      Anchor
+                      <input
+                        v-model="svc.youth_anchor"
+                        :class="inputClass"
+                        class="mt-1"
+                        placeholder="Anchor scripture / text"
                       />
                     </label>
                   </div>

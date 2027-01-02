@@ -65,18 +65,18 @@ export default defineEventHandler(async (event) => {
       }>,
     })),
     directusFetch<{
-      data: Array<{ id: string; name?: string | null }>
+      data: Array<{ id: string; name?: string | null; status?: string | null }>
     }>(event, '/items/bible_study_centres', {
       accessToken: token,
       query: {
-        filter: {
-          _and: [{ parent_branch: { _eq: branch } }, { status: { _eq: 'active' } }],
-        },
-        fields: 'id,name',
+        filter: { parent_branch: { _eq: branch } },
+        fields: 'id,name,status',
         sort: 'name',
         limit: -1,
       },
-    }).catch(() => ({ data: [] as Array<{ id: string; name?: string | null }> })),
+    }).catch(() => ({
+      data: [] as Array<{ id: string; name?: string | null; status?: string | null }>,
+    })),
     directusFetch<{
       data: {
         id?: string
@@ -122,6 +122,7 @@ export default defineEventHandler(async (event) => {
       bibleStudyCentres: (bscsRes.data ?? []).map((row) => ({
         id: String(row.id),
         name: String(row.name ?? 'Bible Study Centre'),
+        status: row.status ?? null,
       })),
       prayerRoomTimes: resolvePrayerRoomTimes(
         branchRes.data?.prayer_room_time_1,

@@ -17,7 +17,8 @@ describe('batch 122 — attendance, feedback and tracking follow-ups', () => {
     assert.match(weekly, /RETREAT_RALLY_KEYS/)
     assert.match(weekly, /isRetreatRallyProgramme/)
     assert.match(weekly, /route\.query\.special_program/)
-    assert.match(weekly, /ATTENDANCE_SPECIAL_PROGRAMS\.filter/)
+    assert.match(weekly, /ATTENDANCE_SPECIAL_PROGRAM_FORM_OPTIONS/)
+    assert.match(weekly, /isRetreatRallyProgramme\(specialProgram\.value\)/)
   })
 
   it('keeps service attendance sections fully expanded (batch 124 restored)', () => {

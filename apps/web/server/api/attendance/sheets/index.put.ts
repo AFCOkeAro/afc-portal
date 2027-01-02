@@ -1,10 +1,12 @@
 import {
   ATTENDANCE_COST_BREAKDOWN_KEYS,
+  ATTENDANCE_RETREAT_RALLY_PROGRAMS,
   attendanceSheetPutSchema,
   formatFriendlyDate,
   isSundayDateKey,
   prayerRoomRowDefs,
   resolvePrayerRoomTimes,
+  specialProgrammeDateError,
 } from '@afc/shared'
 import {
   assertWeeklyViewAccess,
@@ -77,13 +79,24 @@ export default defineEventHandler(async (event) => {
   }
 
   // Sunday services default to (and must stay on) a Sunday; Bible Study
-  // and special programs may be recorded on any day.
+  // and special programs may be recorded on any day, with fixed-date
+  // programmes locked to their calendar date.
   if (form.kind === 'sunday' && !isSundayDateKey(form.service_date)) {
     throw createError({
       statusCode: 422,
       statusMessage: 'Sunday services must be recorded on a Sunday',
       data: { code: 'not_a_sunday' },
     })
+  }
+  if (form.kind === 'special') {
+    const dateError = specialProgrammeDateError(form.special_program, form.service_date)
+    if (dateError) {
+      throw createError({
+        statusCode: 422,
+        statusMessage: dateError,
+        data: { code: 'special_program_date' },
+      })
+    }
   }
 
   // Sunday School must carry attendance rows. With a central/combined
@@ -240,6 +253,7 @@ export default defineEventHandler(async (event) => {
     let existingPrimaryName: string | null = null
     let existingSecondaryName: string | null = null
     let existingLinkedHousehold: string | null = null
+    let existingFeedbackTemplateId: string | null = null
     if (sheetId) {
       const existingSheet = await weeklyFetch<{
         data: {
@@ -255,11 +269,12 @@ export default defineEventHandler(async (event) => {
           primary_name?: string | null
           secondary_name?: string | null
           linked_household?: string | null
+          feedback_template_id?: string | null
         } | null
       }>(event, token, `/items/attendance_sheets/${sheetId}`, {
         query: {
           fields:
-            'salvation,sanctification,baptism_holy_ghost,healing,reanointing,other_count,approval_status,primary_person,secondary_person,primary_name,secondary_name,linked_household',
+            'salvation,sanctification,baptism_holy_ghost,healing,reanointing,other_count,approval_status,primary_person,secondary_person,primary_name,secondary_name,linked_household,feedback_template_id',
         },
       }).catch(() => ({ data: null }))
       const row = existingSheet.data
@@ -276,6 +291,7 @@ export default defineEventHandler(async (event) => {
       existingPrimaryName = row?.primary_name ?? null
       existingSecondaryName = row?.secondary_name ?? null
       existingLinkedHousehold = row?.linked_household ?? null
+      existingFeedbackTemplateId = row?.feedback_template_id ?? null
     }
 
     const manualTeachersConferenceSubmitted = form.teachers_conference_submitted === true
@@ -294,6 +310,45 @@ export default defineEventHandler(async (event) => {
       (sum, key) => sum + Number(costBreakdown[key] ?? 0),
       0,
     )
+    const specialProgramme = form.special_program ?? 'other'
+    const isRetreatRally =
+      form.kind === 'special' &&
+      (ATTENDANCE_RETREAT_RALLY_PROGRAMS as readonly string[]).includes(specialProgramme)
+    if (isRetreatRally) {
+      const rawCost = form.cost_breakdown as Record<string, unknown> | undefined
+      const costIncomplete = ATTENDANCE_COST_BREAKDOWN_KEYS.some(
+        (key) => rawCost?.[key] === undefined,
+      )
+      if (costIncomplete || breakdownTotal <= 0) {
+        throw createError({
+          statusCode: 422,
+          statusMessage:
+            'Enter the full financial cost breakdown (Feeding, Transport, Publicity and Misc) for Retreats and Rally',
+          data: { code: 'retreat_cost_required' },
+        })
+      }
+      if (!form.feedback_template_id) {
+        throw createError({
+          statusCode: 422,
+          statusMessage: 'Attach a feedback form template for this Retreat/Rally',
+          data: { code: 'retreat_feedback_template_required' },
+        })
+      }
+      const templateToken = await directusAdminToken(event).catch(() => token)
+      const templateRow = await directusFetch<{
+        data: { id: string } | null
+      }>(event, `/items/feedback_templates/${form.feedback_template_id}`, {
+        accessToken: templateToken,
+        query: { fields: 'id' },
+      }).catch(() => ({ data: null }))
+      if (!templateRow.data) {
+        throw createError({
+          statusCode: 422,
+          statusMessage: 'Choose an existing feedback form template',
+          data: { code: 'retreat_feedback_template_invalid' },
+        })
+      }
+    }
     const formBlessingsTotal = form.blessings
       ? Number(form.blessings.salvation ?? 0) +
         Number(form.blessings.sanctification ?? 0) +
@@ -336,8 +391,14 @@ export default defineEventHandler(async (event) => {
       zone: sheetZone,
       kind: form.kind,
       service_date: form.service_date,
-      special_program: form.kind === 'special' ? (form.special_program ?? 'other') : null,
+      special_program: form.kind === 'special' ? specialProgramme : null,
       special_note: form.special_note ?? null,
+      ...(form.kind === 'special'
+        ? {
+            feedback_template_id:
+              form.feedback_template_id ?? existingFeedbackTemplateId ?? null,
+          }
+        : {}),
       ...(form.kind === 'special' || form.cost_breakdown !== undefined
         ? { cost_breakdown: costBreakdown }
         : {}),
@@ -583,6 +644,10 @@ export default defineEventHandler(async (event) => {
         sermon_topic: service.sermon_topic ?? null,
         lesson_number: service.lesson_number ?? null,
         lesson_title: service.lesson_title ?? null,
+        youth_theme:
+          service.service_key === 'youth' ? (service.youth_theme ?? null) : null,
+        youth_anchor:
+          service.service_key === 'youth' ? (service.youth_anchor ?? null) : null,
         special_note: specialNote,
         public_visible: false,
         requires_checkout: false,

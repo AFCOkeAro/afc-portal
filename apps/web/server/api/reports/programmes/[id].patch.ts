@@ -1,8 +1,10 @@
 import { z } from 'zod'
 import {
   ATTENDANCE_COST_BREAKDOWN_KEYS,
+  ATTENDANCE_RETREAT_RALLY_PROGRAMS,
   ATTENDANCE_SPECIAL_PROGRAMS,
   attendanceCostBreakdownSchema,
+  specialProgrammeDateError,
 } from '@afc/shared'
 import {
   findScopedItem,
@@ -34,6 +36,11 @@ const bodySchema = z.object({
   linked_household: nullableUuid,
   cost_breakdown: attendanceCostBreakdownSchema.optional(),
   total_cost: z.coerce.number().min(0).max(1_000_000_000).optional(),
+  feedback_template_id: z
+    .string()
+    .regex(/^[0-9a-f-]{36}$/i, 'Choose a valid feedback template')
+    .nullable()
+    .optional(),
   mark_married: z.boolean().optional(),
   create_household: z.boolean().optional(),
   household_name: z.string().trim().max(255).nullable().optional(),
@@ -53,6 +60,9 @@ interface SheetRow {
   primary_name: string | null
   secondary_name: string | null
   linked_household: string | null
+  cost_breakdown?: Record<string, number> | null
+  total_cost?: number | string | null
+  feedback_template_id?: string | null
 }
 
 interface PersonRow {
@@ -145,6 +155,9 @@ export default defineEventHandler(async (event) => {
       'primary_name',
       'secondary_name',
       'linked_household',
+      'cost_breakdown',
+      'total_cost',
+      'feedback_template_id',
     ],
   })
   if (String(existing.kind) !== 'special') {
@@ -171,6 +184,9 @@ export default defineEventHandler(async (event) => {
   if (body.linked_household !== undefined) {
     payload.linked_household = body.linked_household
   }
+  if (body.feedback_template_id !== undefined) {
+    payload.feedback_template_id = body.feedback_template_id
+  }
 
   const nextPrimaryPerson =
     body.primary_person !== undefined ? body.primary_person : existing.primary_person
@@ -186,6 +202,66 @@ export default defineEventHandler(async (event) => {
       : existing.secondary_name
   const programme = body.special_program ?? existing.special_program ?? 'other'
   const sheetDate = body.service_date ?? String(existing.service_date).slice(0, 10)
+  const dateError = specialProgrammeDateError(programme, sheetDate)
+  if (dateError) {
+    throw createError({
+      statusCode: 422,
+      statusMessage: dateError,
+      data: { code: 'special_program_date' },
+    })
+  }
+  const retreatRally = (ATTENDANCE_RETREAT_RALLY_PROGRAMS as readonly string[]).includes(
+    programme,
+  )
+  const existingCost =
+    existing.cost_breakdown && typeof existing.cost_breakdown === 'object'
+      ? existing.cost_breakdown
+      : {}
+  const nextCost = body.cost_breakdown ?? existingCost
+  const nextCostTotal =
+    body.cost_breakdown !== undefined
+      ? ATTENDANCE_COST_BREAKDOWN_KEYS.reduce(
+          (sum, key) => sum + (Number(nextCost[key]) || 0),
+          0,
+        )
+      : Number(body.total_cost ?? existing.total_cost ?? 0) ||
+        ATTENDANCE_COST_BREAKDOWN_KEYS.reduce(
+          (sum, key) => sum + (Number(nextCost[key]) || 0),
+          0,
+        )
+  const nextFeedbackTemplateId =
+    body.feedback_template_id !== undefined
+      ? body.feedback_template_id
+      : (existing.feedback_template_id ?? null)
+  if (retreatRally) {
+    if (nextCostTotal <= 0) {
+      throw createError({
+        statusCode: 422,
+        statusMessage:
+          'Enter the full financial cost breakdown (Feeding, Transport, Publicity and Misc) for Retreats and Rally',
+        data: { code: 'retreat_cost_required' },
+      })
+    }
+    if (!nextFeedbackTemplateId) {
+      throw createError({
+        statusCode: 422,
+        statusMessage: 'Attach a feedback form template for this Retreat/Rally',
+        data: { code: 'retreat_feedback_template_required' },
+      })
+    }
+    const tpl = await directusFetch<{ data: { id: string } | null }>(
+      event,
+      `/items/feedback_templates/${nextFeedbackTemplateId}`,
+      { accessToken: token, query: { fields: 'id' } },
+    ).catch(() => ({ data: null }))
+    if (!tpl.data) {
+      throw createError({
+        statusCode: 422,
+        statusMessage: 'Choose an existing feedback form template',
+        data: { code: 'retreat_feedback_template_invalid' },
+      })
+    }
+  }
 
   let areaBranchIds: string[] | null = null
   if (['wedding', 'funeral'].includes(String(programme)) && existing.branch) {

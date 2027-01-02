@@ -7,7 +7,12 @@ import {
   type WeeklyAccess,
 } from '../../../utils/attendance-weekly'
 import { branchNames, throwStoreUnavailable } from '../../../utils/portal'
-import { resolvePrayerRoomTimes } from '@afc/shared'
+import {
+  ATTENDANCE_RETREAT_RALLY_BREAKDOWN_ROWS,
+  ATTENDANCE_RETREAT_RALLY_PROGRAMS,
+  ATTENDANCE_SPECIAL_BREAKDOWN_ROWS,
+  resolvePrayerRoomTimes,
+} from '@afc/shared'
 import { sundaySchoolServerToken } from '../../../utils/teaching-workers'
 
 interface SessionRow {
@@ -23,6 +28,8 @@ interface SessionRow {
   sermon_topic?: string | null
   lesson_number?: string | null
   lesson_title?: string | null
+  youth_theme?: string | null
+  youth_anchor?: string | null
 }
 
 interface CountRow {
@@ -47,6 +54,8 @@ const SESSION_FIELDS = [
   'sermon_topic',
   'lesson_number',
   'lesson_title',
+  'youth_theme',
+  'youth_anchor',
   'headcount_total',
   'headcount_men',
   'headcount_women',
@@ -236,6 +245,90 @@ function buildSheetCountRows(
   )
 }
 
+function addRowTotal(a: number | null, b: number | null): number | null {
+  if (a === null || a === undefined) return b ?? null
+  if (b === null || b === undefined) return a
+  return a + b
+}
+
+/** Fold legacy special-programme categories into the current form rows. */
+function normalizeSpecialRows(
+  rows: Array<{
+    category: string
+    label: string
+    male: number | null
+    female: number | null
+    total: number | null
+  }>,
+  programme: string,
+) {
+  const retreat = (ATTENDANCE_RETREAT_RALLY_PROGRAMS as readonly string[]).includes(
+    programme,
+  )
+  const defs = retreat
+    ? ATTENDANCE_RETREAT_RALLY_BREAKDOWN_ROWS
+    : ATTENDANCE_SPECIAL_BREAKDOWN_ROWS
+  const map: Record<string, string> = retreat
+    ? {
+        teachers_secretaries: 'teachers_secretaries',
+        intermediate: 'intermediate',
+        children: 'children',
+        afternoon_adults: 'afternoon_adults',
+        afternoon_children: 'afternoon_children',
+        adults: 'afternoon_adults',
+        youth: 'intermediate',
+        teens: 'intermediate',
+        visitors: 'afternoon_adults',
+      }
+    : {
+        adults: 'adults',
+        youth: 'adults',
+        teachers_secretaries: 'adults',
+        children: 'children',
+        teens: 'children',
+        visitors: 'visitors',
+        newcomers: 'visitors',
+      }
+  const merged = new Map<
+    string,
+    {
+      category: string
+      label: string
+      male: number | null
+      female: number | null
+      total: number | null
+    }
+  >()
+  for (const row of rows) {
+    const category = map[row.category]
+    if (!category) continue
+    const def = defs.find((entry) => entry.category === category)
+    const current = merged.get(category) ?? {
+      category,
+      label: def?.label ?? row.label,
+      male: null,
+      female: null,
+      total: null,
+    }
+    current.male = addRowTotal(current.male, row.male)
+    current.female = addRowTotal(current.female, row.female)
+    current.total = addRowTotal(current.total, row.total)
+    merged.set(category, current)
+  }
+  return defs.map((def) => {
+    const row = merged.get(def.category)
+    return row && (row.male != null || row.female != null || row.total != null)
+      ? row
+      : {
+          category: def.category,
+          label: def.label,
+          male: null,
+          female: null,
+          total: null,
+        }
+  })
+}
+
 /** Assemble one sheet: sessions + counts regrouped into form rows. */
 export async function assembleWeeklySheet(
   event: Parameters<typeof weeklyFetch>[0],
@@ -423,7 +516,11 @@ export async function assembleWeeklySheet(
   }
 
   const services = sessionRows.map((session) => {
-    const visibleRows = buildSheetCountRows(countsBySession.get(session.id), labelFor)
+    const rawRows = buildSheetCountRows(countsBySession.get(session.id), labelFor)
+    const visibleRows =
+      sheet.kind === 'special' && session.session_type === 'special'
+        ? normalizeSpecialRows(rawRows, String(sheet.special_program ?? 'other'))
+        : rawRows
     return {
       centre_id: (session as SessionRow & { bsc?: string | null }).bsc ?? null,
       centre_label:
@@ -444,6 +541,8 @@ export async function assembleWeeklySheet(
       sermon_topic: session.sermon_topic ?? null,
       lesson_number: session.lesson_number ?? null,
       lesson_title: session.lesson_title ?? null,
+      youth_theme: session.youth_theme ?? null,
+      youth_anchor: session.youth_anchor ?? null,
       special_note: session.special_note,
       rows: visibleRows,
     }
@@ -468,7 +567,11 @@ export async function assembleWeeklySheet(
     // Flag is a form aid only.
   }
   let ssClasses: Array<{ id: string; class_name: string; level?: string | null }> = []
-  let bibleStudyCentres: Array<{ id: string; name: string }> = []
+  let bibleStudyCentres: Array<{
+    id: string
+    name: string
+    status?: string | null
+  }> = []
   try {
     const branchId = sheet.branch ? String(sheet.branch) : ''
     if (branchId) {
@@ -498,24 +601,22 @@ export async function assembleWeeklySheet(
             level?: string | null
           }>,
         })),
-        weeklyFetch<{ data: Array<{ id: string | number; name: string }> }>(
-          event,
-          token,
-          '/items/bible_study_centres',
-          {
-            query: {
-              filter: {
-                _and: [
-                  { parent_branch: { _eq: branchId } },
-                  { status: { _eq: 'active' } },
-                ],
-              },
-              fields: 'id,name',
-              sort: 'name',
-              limit: -1,
-            },
+        weeklyFetch<{
+          data: Array<{ id: string | number; name: string; status?: string | null }>
+        }>(event, token, '/items/bible_study_centres', {
+          query: {
+            filter: { parent_branch: { _eq: branchId } },
+            fields: 'id,name,status',
+            sort: 'name',
+            limit: -1,
           },
-        ).catch(() => ({ data: [] as Array<{ id: string | number; name: string }> })),
+        }).catch(() => ({
+          data: [] as Array<{
+            id: string | number
+            name: string
+            status?: string | null
+          }>,
+        })),
       ])
       ssClasses = cls.data.map((c) => ({
         id: String(c.id),
@@ -541,7 +642,11 @@ export async function assembleWeeklySheet(
       } catch {
         // Flag is a form aid only.
       }
-      bibleStudyCentres = bscs.data.map((b) => ({ id: String(b.id), name: b.name }))
+      bibleStudyCentres = bscs.data.map((b) => ({
+        id: String(b.id),
+        name: b.name,
+        status: b.status ?? null,
+      }))
     }
   } catch {
     // Catalogues are form aids; saved counts stay authoritative.

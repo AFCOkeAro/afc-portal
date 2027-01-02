@@ -414,9 +414,9 @@ function groupLabel(row: {
       <template v-else-if="data">
         <div class="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
           <StatCard
-            label="Frequency count"
+            label="Recorded dates"
             :value="formatInt(data.totals.sessions)"
-            hint="Recorded sessions in range"
+            hint="Distinct recorded dates in range"
           />
           <StatCard label="Male" :value="formatInt(data.totals.male)" />
           <StatCard label="Female" :value="formatInt(data.totals.female)" />
@@ -432,7 +432,7 @@ function groupLabel(row: {
           <StatCard
             label="Average attendance"
             :value="averageAttendance"
-            hint="Total ÷ frequency count"
+            hint="Total ÷ recorded dates"
           />
         </div>
 

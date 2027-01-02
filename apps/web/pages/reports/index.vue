@@ -91,12 +91,12 @@ const reportFamilies: ReportFamily[] = [
     accent: 'violet' as const,
   },
   {
-    key: 'multi-year',
-    label: '2023–2026 comparison',
+    key: 'church-growth',
+    label: 'Church growth 2023–2026',
     description:
-      'Side-by-side comparison of attendance by service, special programmes, newcomers, blessings by type and Bible Study centres across 2023–2026.',
-    to: '/reports/multi-year',
-    icon: 'i-lucide-table-2',
+      'Unified 2023–2026 comparison and growth analytics: attendance by service, special programmes, newcomers, blessings by type, Bible Study centres, targets and downloadable workbook.',
+    to: '/reports/church-growth',
+    icon: 'i-lucide-trending-up',
     requires: ['attendance_sessions', 'read'] as const,
     accent: 'teal' as const,
   },

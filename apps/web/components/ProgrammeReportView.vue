@@ -3,8 +3,10 @@ import {
   ATTENDANCE_COST_BREAKDOWN_KEYS,
   ATTENDANCE_COST_BREAKDOWN_LABELS,
   ATTENDANCE_RETREAT_RALLY_PROGRAMS,
+  ATTENDANCE_SPECIAL_PROGRAM_FORM_OPTIONS,
   ATTENDANCE_SPECIAL_PROGRAMS,
   ATTENDANCE_SPECIAL_PROGRAM_LABELS,
+  specialProgrammeDateError,
 } from '@afc/shared'
 import { formatInt } from '~/utils/format'
 
@@ -28,6 +30,8 @@ interface ProgrammeReportRow {
   secondary_name: string | null
   linked_household: string | null
   linked_household_name: string | null
+  feedback_template_id: string | null
+  feedback_template_name: string | null
   services_count: number
   total_attendance: number
   male: number
@@ -114,6 +118,11 @@ const programmeColumns: TableColumnDef<ProgrammeReportRow>[] = [
   { key: 'branch', label: 'Branch', value: (r) => r.branch_name ?? 'Area-wide' },
   { key: 'zone', label: 'Zone', value: (r) => r.zone_name ?? '' },
   { key: 'programme', label: 'Programme', value: (r) => r.programme_label },
+  {
+    key: 'feedback',
+    label: 'Feedback form',
+    value: (r) => r.feedback_template_name ?? '',
+  },
   { key: 'title', label: 'Topic / theme / names', value: (r) => r.title ?? '' },
   {
     key: 'people',
@@ -141,14 +150,9 @@ const programmeColumns: TableColumnDef<ProgrammeReportRow>[] = [
     value: (r) => r.attendance_breakdown.adults ?? 0,
   },
   {
-    key: 'youth',
-    label: 'Youth',
-    value: (r) => r.attendance_breakdown.youth ?? 0,
-  },
-  {
-    key: 'teens',
-    label: 'Teens',
-    value: (r) => r.attendance_breakdown.teens ?? 0,
+    key: 'intermediate',
+    label: 'Intermediate',
+    value: (r) => r.attendance_breakdown.intermediate ?? 0,
   },
   {
     key: 'children',
@@ -196,17 +200,13 @@ watch(searchInput, (value: string) => {
 
 const programmeOptions = computed(() => [
   { label: 'All special programmes', value: 'all' },
-  ...[
-    ...ATTENDANCE_RETREAT_RALLY_PROGRAMS,
-    ...ATTENDANCE_SPECIAL_PROGRAMS.filter(
-      (p) => !(ATTENDANCE_RETREAT_RALLY_PROGRAMS as readonly string[]).includes(p),
-    ),
-  ]
+  ...[...ATTENDANCE_SPECIAL_PROGRAM_FORM_OPTIONS, ...ATTENDANCE_RETREAT_RALLY_PROGRAMS]
     .filter((value, index, arr) => arr.indexOf(value) === index)
     .map((value) => ({
       label: ATTENDANCE_SPECIAL_PROGRAM_LABELS[value] ?? value,
       value,
-    })),
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label)),
 ])
 
 const query = computed(() => ({
@@ -278,6 +278,7 @@ const editRow = ref<ProgrammeReportRow | null>(null)
 const editForm = ref({
   service_date: '',
   special_program: 'easter_retreat',
+  feedback_template_id: '',
   special_note: '',
   primary_person: '',
   secondary_person: '',
@@ -302,6 +303,42 @@ const editCostTotal = computed(() =>
 )
 const editIsWedding = computed(() => editForm.value.special_program === 'wedding')
 const editIsFuneral = computed(() => editForm.value.special_program === 'funeral')
+const editIsRetreatRally = computed(() =>
+  (ATTENDANCE_RETREAT_RALLY_PROGRAMS as readonly string[]).includes(
+    editForm.value.special_program,
+  ),
+)
+const editDateError = computed(() =>
+  specialProgrammeDateError(editForm.value.special_program, editForm.value.service_date),
+)
+const feedbackTemplates = ref<Array<{ id: string; name: string }>>([])
+const editFeedbackOptions = computed(() => {
+  const items = feedbackTemplates.value.map((template) => ({
+    label: template.name,
+    value: template.id,
+  }))
+  const currentId = editRow.value?.feedback_template_id
+  if (currentId && !items.some((item) => item.value === currentId)) {
+    items.unshift({
+      label: editRow.value?.feedback_template_name ?? 'Attached feedback form',
+      value: currentId,
+    })
+  }
+  return items
+})
+async function loadFeedbackTemplates(): Promise<void> {
+  try {
+    const res = await api.get<{ data: Array<{ id: string; name: string }> }>(
+      '/api/feedback-templates',
+    )
+    feedbackTemplates.value = res.data ?? []
+  } catch {
+    feedbackTemplates.value = []
+  }
+}
+onMounted(() => {
+  if (canEditProgramme.value) void loadFeedbackTemplates()
+})
 const editPrimaryLabel = computed(() => {
   if (editIsWedding.value) return 'Groom / first person'
   if (editIsFuneral.value) return 'Name of the deceased'
@@ -344,6 +381,7 @@ async function openEdit(row: ProgrammeReportRow): Promise<void> {
   editForm.value = {
     service_date: row.service_date.slice(0, 10),
     special_program: row.special_program || 'easter_retreat',
+    feedback_template_id: row.feedback_template_id ?? '',
     special_note: row.title ?? '',
     primary_person: row.primary_person ?? '',
     secondary_person: row.secondary_person ?? '',
@@ -387,10 +425,22 @@ async function saveEdit(): Promise<void> {
   editError.value = ''
   editNotice.value = ''
   try {
+    if (editDateError.value) throw new Error(editDateError.value)
+    if (editIsRetreatRally.value) {
+      if (editCostTotal.value <= 0) {
+        throw new Error(
+          'Enter the full financial cost breakdown (Feeding, Transport, Publicity and Misc) for Retreats and Rally',
+        )
+      }
+      if (!editForm.value.feedback_template_id) {
+        throw new Error('Attach a feedback form template for this Retreat/Rally')
+      }
+    }
     const payload: Record<string, unknown> = {
       service_date: editForm.value.service_date,
       special_program: editForm.value.special_program,
       special_note: editForm.value.special_note.trim() || null,
+      feedback_template_id: editForm.value.feedback_template_id || null,
       cost_breakdown: Object.fromEntries(
         ATTENDANCE_COST_BREAKDOWN_KEYS.map((key) => [
           key,
@@ -644,6 +694,12 @@ async function saveEdit(): Promise<void> {
                 <th v-if="programmeColumnVisible('title')" class="px-2 py-2 font-medium">
                   Topic / theme / names
                 </th>
+                <th
+                  v-if="programmeColumnVisible('feedback')"
+                  class="px-2 py-2 font-medium"
+                >
+                  Feedback form
+                </th>
                 <th v-if="programmeColumnVisible('people')" class="px-2 py-2 font-medium">
                   People / household
                 </th>
@@ -675,16 +731,10 @@ async function saveEdit(): Promise<void> {
                   Adult
                 </th>
                 <th
-                  v-if="programmeColumnVisible('youth')"
+                  v-if="programmeColumnVisible('intermediate')"
                   class="px-2 py-2 text-right font-medium"
                 >
-                  Youth
-                </th>
-                <th
-                  v-if="programmeColumnVisible('teens')"
-                  class="px-2 py-2 text-right font-medium"
-                >
-                  Teens
+                  Intermediate
                 </th>
                 <th
                   v-if="programmeColumnVisible('children')"
@@ -801,6 +851,12 @@ async function saveEdit(): Promise<void> {
                   {{ row.title || '—' }}
                 </td>
                 <td
+                  v-if="programmeColumnVisible('feedback')"
+                  class="px-2 py-2.5 align-top text-xs"
+                >
+                  {{ row.feedback_template_name || '—' }}
+                </td>
+                <td
                   v-if="programmeColumnVisible('people')"
                   class="px-2 py-2.5 align-top text-xs"
                 >
@@ -855,16 +911,10 @@ async function saveEdit(): Promise<void> {
                   {{ formatInt(row.attendance_breakdown.adults ?? 0) }}
                 </td>
                 <td
-                  v-if="programmeColumnVisible('youth')"
+                  v-if="programmeColumnVisible('intermediate')"
                   class="px-2 py-2.5 text-right align-top tabular-nums"
                 >
-                  {{ formatInt(row.attendance_breakdown.youth ?? 0) }}
-                </td>
-                <td
-                  v-if="programmeColumnVisible('teens')"
-                  class="px-2 py-2.5 text-right align-top tabular-nums"
-                >
-                  {{ formatInt(row.attendance_breakdown.teens ?? 0) }}
+                  {{ formatInt(row.attendance_breakdown.intermediate ?? 0) }}
                 </td>
                 <td
                   v-if="programmeColumnVisible('children')"
@@ -957,12 +1007,26 @@ async function saveEdit(): Promise<void> {
                   ATTENDANCE_SPECIAL_PROGRAMS.map((value: string) => ({
                     label: ATTENDANCE_SPECIAL_PROGRAM_LABELS[value] ?? value,
                     value,
-                  }))
+                  })).sort((a, b) => a.label.localeCompare(b.label))
                 "
                 class="w-full"
               />
             </UFormField>
           </div>
+          <UAlert
+            v-if="editDateError"
+            color="warning"
+            variant="subtle"
+            :description="editDateError"
+          />
+          <UFormField v-if="editIsRetreatRally" label="Feedback form template" required>
+            <USelect
+              v-model="editForm.feedback_template_id"
+              :items="editFeedbackOptions"
+              placeholder="Choose feedback template"
+              class="w-full"
+            />
+          </UFormField>
           <UFormField
             label="Topic / theme / names"
             hint="Topic or theme, or the names of the people getting married or the name of the deceased"
@@ -1075,7 +1139,11 @@ async function saveEdit(): Promise<void> {
             </label>
           </div>
           <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
-            Retreats / Rally expenses
+            {{
+              editIsRetreatRally
+                ? 'Retreats / Rally expenses (required)'
+                : 'Programme expenses'
+            }}
           </p>
           <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <UFormField

@@ -64,6 +64,8 @@ interface SessionRow {
   sermon_topic?: string | null
   lesson_number?: string | null
   lesson_title?: string | null
+  youth_theme?: string | null
+  youth_anchor?: string | null
   bsc?: string | null
 }
 interface CountRow {
@@ -226,7 +228,7 @@ async function loadSession(
       query: {
         filter,
         fields:
-          'id,held,is_special,special_note,preacher_name,sermon_topic,lesson_number,lesson_title,bsc',
+          'id,held,is_special,special_note,preacher_name,sermon_topic,lesson_number,lesson_title,youth_theme,youth_anchor,bsc',
         sort: '-updated_at',
         limit: 1,
       },
@@ -433,6 +435,8 @@ function baseResponse(query: ExistingQuery, sheet: SheetRow, session: SessionRow
     sermon_topic: session.sermon_topic ?? '',
     lesson_number: session.lesson_number ?? '',
     lesson_title: session.lesson_title ?? '',
+    youth_theme: session.youth_theme ?? '',
+    youth_anchor: session.youth_anchor ?? '',
   }
 }
 
