@@ -101,6 +101,8 @@ export interface CapabilitiesPayload {
   departmentModules?: Record<string, string[]>
   /** Pastoral leader read-only view of every department/group in their branch scope. */
   pastoralDepartmentView?: boolean
+  /** Portal route paths enabled by the linked person's positional modules. */
+  positionalPaths?: string[]
 }
 
 export function capabilityKey(

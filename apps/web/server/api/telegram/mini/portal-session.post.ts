@@ -2,7 +2,10 @@ import {
   resolveTelegramMiniAccess,
   verifyTelegramMiniRequest,
 } from '../../../utils/telegram-mini-access'
-import { issueTelegramPortalSession } from '../../../utils/telegram-portal-session'
+import {
+  issueTelegramPersonPortalSession,
+  issueTelegramPortalSession,
+} from '../../../utils/telegram-portal-session'
 
 /**
  * POST /api/telegram/mini/portal-session
@@ -18,7 +21,10 @@ export default defineEventHandler(async (event) => {
   if (!access) {
     throw createError({ statusCode: 401, statusMessage: 'Link this chat first' })
   }
-  if (!access.userId) {
+  const hasPositionalAccess = Boolean(
+    access.personId && (access.scope.positionalAccess?.grants.length ?? 0) > 0,
+  )
+  if (!access.userId && !hasPositionalAccess) {
     throw createError({
       statusCode: 403,
       statusMessage:
@@ -26,8 +32,11 @@ export default defineEventHandler(async (event) => {
       data: { code: 'telegram_portal_login_missing' },
     })
   }
-  const user = await issueTelegramPortalSession(event, {
-    userId: access.userId,
-  })
+  const user = access.userId
+    ? await issueTelegramPortalSession(event, { userId: access.userId })
+    : await issueTelegramPersonPortalSession(event, {
+        personId: String(access.personId),
+        fallbackName: access.recipient.name,
+      })
   return { data: { ok: true, email: user.email, name: user.name } }
 })
