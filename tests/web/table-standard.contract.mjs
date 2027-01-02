@@ -91,12 +91,28 @@ const LEGACY_TABLE_GAPS = new Set([
   'pages/youth/trackers/school-leavers.vue',
 ])
 
+const REQUIRED_CONTROLS = [
+  ['columns', /ColumnVisibilityMenu|useColumnVisibility/],
+  ['filter', /PageFilterBar|filter|search/i],
+  ['sort', /<th\b|SortableTh/],
+  ['csv', /Export CSV|\.csv|downloadCsv|CSV/i],
+]
+
 function walk(dir) {
-  return readdirSync(dir).flatMap((name) => {
-    if (name === 'node_modules' || name.startsWith('.')) return []
+  const out = []
+  for (const name of readdirSync(dir)) {
+    if (name === 'node_modules' || name.startsWith('.')) continue
     const full = path.join(dir, name)
-    return statSync(full).isDirectory() ? walk(full) : [full]
-  })
+    if (statSync(full).isDirectory()) out.push(...walk(full))
+    else out.push(full)
+  }
+  return out
+}
+
+function tableIssues(text) {
+  return REQUIRED_CONTROLS.filter(([, pattern]) => !pattern.test(text)).map(
+    ([name]) => name,
+  )
 }
 
 describe('table standard for new tables', () => {
@@ -110,13 +126,7 @@ describe('table standard for new tables', () => {
       const text = readFileSync(file, 'utf8')
       if (!/<table\b/.test(text)) continue
       if (LEGACY_TABLE_GAPS.has(rel)) continue
-      const issues = []
-      if (!/ColumnVisibilityMenu|useColumnVisibility/.test(text)) {
-        issues.push('columns')
-      }
-      if (!/PageFilterBar|filter|search/i.test(text)) issues.push('filter')
-      if (!/<th\b|SortableTh/.test(text)) issues.push('sort')
-      if (!/Export CSV|\.csv|downloadCsv|CSV/i.test(text)) issues.push('csv')
+      const issues = tableIssues(text)
       if (issues.length > 0) missing.push(`${rel}: ${issues.join(',')}`)
     }
     assert.deepEqual(
