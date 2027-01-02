@@ -99,6 +99,8 @@ export interface CapabilitiesPayload {
   youthModules?: string[]
   /** Configured Department/Group workspace module keys keyed by department id. */
   departmentModules?: Record<string, string[]>
+  /** Pastoral leader read-only view of every department/group in their branch scope. */
+  pastoralDepartmentView?: boolean
 }
 
 export function capabilityKey(

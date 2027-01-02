@@ -140,6 +140,7 @@ export default defineEventHandler(async (event): Promise<CapabilitiesPayload> =>
   const departmentModules = Object.fromEntries(
     (positional?.departments ?? []).map((entry) => [entry.id, entry.modules]),
   )
+  const pastoralDepartmentView = positional?.pastoralDepartmentView === true
   payload.grants = grants
   payload.grants = applyOverrides(payload.grants, [])
   payload.sections = sections
@@ -179,6 +180,7 @@ export default defineEventHandler(async (event): Promise<CapabilitiesPayload> =>
       positionalOnly,
       youthModules,
       departmentModules,
+      pastoralDepartmentView,
     }
   }
 
@@ -194,5 +196,6 @@ export default defineEventHandler(async (event): Promise<CapabilitiesPayload> =>
     positionalOnly,
     youthModules,
     departmentModules,
+    pastoralDepartmentView,
   }
 })

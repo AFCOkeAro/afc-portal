@@ -48,7 +48,7 @@ export function positionalRouteAllowed(
   path: string,
   capabilities: Pick<
     CapabilitiesPayload,
-    'positionalOnly' | 'youthModules' | 'departmentModules'
+    'positionalOnly' | 'youthModules' | 'departmentModules' | 'pastoralDepartmentView'
   >,
 ): boolean {
   if (!capabilities.positionalOnly) return true
@@ -58,13 +58,19 @@ export function positionalRouteAllowed(
     return (capabilities.youthModules ?? []).includes(youthModule)
   }
   if (clean === '/departments') {
-    return Object.values(capabilities.departmentModules ?? {}).some(
-      (modules) => modules.length > 0,
+    return (
+      capabilities.pastoralDepartmentView === true ||
+      Object.values(capabilities.departmentModules ?? {}).some(
+        (modules) => modules.length > 0,
+      )
     )
   }
   const deptMatch = /^\/departments\/([^/]+)/.exec(clean)
   if (deptMatch?.[1]) {
-    return (capabilities.departmentModules?.[deptMatch[1]] ?? []).length > 0
+    return (
+      capabilities.pastoralDepartmentView === true ||
+      (capabilities.departmentModules?.[deptMatch[1]] ?? []).length > 0
+    )
   }
   if (clean === '/member' || clean === '/member/profile' || clean === '/no-access') {
     return true

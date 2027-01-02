@@ -167,6 +167,7 @@ const sections = computed(() => {
     positionalOnly: true,
     youthModules: permissions.youthModules.value,
     departmentModules: permissions.departmentModules.value,
+    pastoralDepartmentView: permissions.pastoralDepartmentView.value,
   }
   return visible
     .map((group) => ({

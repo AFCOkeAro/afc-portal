@@ -119,6 +119,7 @@ interface MiniPermissions {
   canViewConferenceCentres?: boolean
   canViewLeave?: boolean
   canApproveLeave?: boolean
+  canViewBranchDepartments?: boolean
   canManageManagementTeam?: boolean
   canSetCoordinates?: boolean
   isPastorLeader?: boolean
@@ -301,6 +302,7 @@ type MiniTab =
   | 'feedback'
   | 'coverage'
   | 'leave'
+  | 'departments'
   | 'newcomers'
   | 'scanner'
   | 'attendee_updates'
@@ -343,6 +345,7 @@ const TILE_LABELS: Record<MiniTab, string> = {
   feedback: 'Feedback',
   coverage: 'Coverage',
   leave: 'Leave',
+  departments: 'Departments & Groups',
   newcomers: 'Newcomers',
   scanner: 'Badge scanner',
   attendee_updates: 'Live updates',
@@ -2366,6 +2369,7 @@ async function refreshFromDashboard(): Promise<void> {
       await loadManagementTeam()
     }
     if (activeTab.value === 'leave') await loadLeave()
+    if (activeTab.value === 'departments') await loadTelegramDepartments()
     if (activeTab.value === 'attendee_updates') await loadAttendeeUpdates()
     if (activeTab.value === 'attendee_resources') await loadAttendeeResources()
   } catch (cause) {
@@ -4135,6 +4139,79 @@ async function decideTelegramLeave(
   }
 }
 
+/* ---- Pastor departments and groups ---- */
+interface MiniDepartmentRow {
+  id: string
+  name: string
+  code: string | null
+  kind: 'department' | 'group'
+  department_type: string
+  branch_name: string | null
+  leader_name: string | null
+  description: string | null
+  member_count: number
+}
+interface MiniDepartmentMember {
+  id: string
+  name: string
+  role: string
+  status: string
+}
+interface MiniDepartmentDetailPayload {
+  department: MiniDepartmentRow
+  members: MiniDepartmentMember[]
+}
+const departmentsData = ref<{ departments: MiniDepartmentRow[] } | null>(null)
+const departmentsLoading = ref(false)
+const departmentsError = ref('')
+const departmentOpenId = ref('')
+const departmentDetail = ref<MiniDepartmentDetailPayload | null>(null)
+const departmentDetailLoading = ref(false)
+const departmentDetailError = ref('')
+
+async function loadTelegramDepartments(): Promise<void> {
+  if (!data.value?.permissions.canViewBranchDepartments) return
+  departmentsLoading.value = true
+  departmentsError.value = ''
+  try {
+    const payload = await fetchMini<{ departments: MiniDepartmentRow[] }>(
+      '/api/telegram/mini/departments',
+    )
+    departmentsData.value = payload
+  } catch (cause) {
+    departmentsError.value = submitErrorText(cause)
+  } finally {
+    departmentsLoading.value = false
+  }
+}
+
+async function toggleTelegramDepartment(id: string): Promise<void> {
+  if (departmentOpenId.value === id) {
+    departmentOpenId.value = ''
+    departmentDetail.value = null
+    departmentDetailError.value = ''
+    return
+  }
+  departmentOpenId.value = id
+  departmentDetail.value = null
+  departmentDetailError.value = ''
+  departmentDetailLoading.value = true
+  try {
+    departmentDetail.value = await fetchMini<MiniDepartmentDetailPayload>(
+      '/api/telegram/mini/departments',
+      { id },
+    )
+  } catch (cause) {
+    departmentDetailError.value = submitErrorText(cause)
+  } finally {
+    departmentDetailLoading.value = false
+  }
+}
+
+function departmentRoleLabel(role: string): string {
+  return role.replace(/_/g, ' ')
+}
+
 function fmtNumber(value: number | null | undefined): string {
   if (value === null || value === undefined) return '—'
   return Number(value).toLocaleString('en-NG')
@@ -4893,6 +4970,7 @@ watch(activeTab, (tab: MiniTab) => {
   if (tab === 'youth') void loadYouthReport()
   if (tab === 'quarterly') void loadQuarterlyReport()
   if (tab === 'leave') void loadLeave()
+  if (tab === 'departments') void loadTelegramDepartments()
   if (tab === 'attendance') scheduleAttendanceExistingLoad()
   if (tab === 'sunday_school') void loadSundaySchool()
   if (tab === 'coverage') void loadCoverage()
@@ -9678,6 +9756,127 @@ onMounted(async () => {
                     {{ leaveSaving ? 'Submitting…' : 'Submit leave request' }}
                   </button>
                 </div>
+              </div>
+            </div>
+          </template>
+
+          <template v-else-if="activeTab === 'departments'">
+            <div class="space-y-4">
+              <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 class="text-sm font-semibold">Departments &amp; Groups</h2>
+                    <p class="text-xs text-gray-500">
+                      Departments and groups in your branch scope.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    class="min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
+                    @click="loadTelegramDepartments()"
+                  >
+                    Refresh
+                  </button>
+                </div>
+                <p
+                  v-if="departmentsLoading"
+                  role="status"
+                  aria-live="polite"
+                  class="mt-3 text-sm text-gray-500"
+                >
+                  Loading departments and groups…
+                </p>
+                <p
+                  v-if="departmentsError"
+                  class="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/40 dark:text-red-200"
+                >
+                  {{ departmentsError }}
+                </p>
+                <p
+                  v-else-if="departmentsData && departmentsData.departments.length === 0"
+                  class="mt-3 text-sm text-gray-500"
+                >
+                  No departments or groups recorded for your branch yet.
+                </p>
+                <ul v-else class="mt-3 space-y-2">
+                  <li
+                    v-for="dept in departmentsData?.departments ?? []"
+                    :key="dept.id"
+                    class="rounded-lg border border-gray-200 dark:border-gray-800"
+                  >
+                    <button
+                      type="button"
+                      class="flex w-full items-start justify-between gap-2 p-3 text-left"
+                      @click="toggleTelegramDepartment(dept.id)"
+                    >
+                      <span class="min-w-0">
+                        <span class="block text-sm font-semibold">{{ dept.name }}</span>
+                        <span class="mt-0.5 block text-xs text-gray-500">
+                          {{ dept.kind === 'group' ? 'Group' : 'Department' }}
+                          <template v-if="dept.branch_name">
+                            · {{ dept.branch_name }}
+                          </template>
+                          · {{ dept.member_count }} member{{
+                            dept.member_count === 1 ? '' : 's'
+                          }}
+                        </span>
+                        <span
+                          v-if="dept.leader_name"
+                          class="mt-0.5 block text-xs text-gray-600 dark:text-gray-300"
+                        >
+                          Leader: {{ dept.leader_name }}
+                        </span>
+                      </span>
+                      <span
+                        class="shrink-0 text-xs font-semibold text-primary-700 dark:text-afc-300"
+                      >
+                        {{ departmentOpenId === dept.id ? 'Hide' : 'View' }}
+                      </span>
+                    </button>
+                    <div
+                      v-if="departmentOpenId === dept.id"
+                      class="border-t border-gray-200 p-3 dark:border-gray-800"
+                    >
+                      <p
+                        v-if="dept.description"
+                        class="mb-2 text-xs text-gray-600 dark:text-gray-300"
+                      >
+                        {{ dept.description }}
+                      </p>
+                      <p v-if="departmentDetailLoading" class="text-xs text-gray-500">
+                        Loading members…
+                      </p>
+                      <p
+                        v-else-if="departmentDetailError"
+                        class="text-xs text-red-600 dark:text-red-300"
+                      >
+                        {{ departmentDetailError }}
+                      </p>
+                      <template v-else-if="departmentDetail">
+                        <p
+                          v-if="departmentDetail.members.length === 0"
+                          class="text-xs text-gray-500"
+                        >
+                          No active members recorded yet.
+                        </p>
+                        <ul v-else class="space-y-1.5">
+                          <li
+                            v-for="member in departmentDetail.members"
+                            :key="member.id"
+                            class="flex items-center justify-between gap-2 text-xs"
+                          >
+                            <span class="min-w-0 truncate font-medium">
+                              {{ member.name }}
+                            </span>
+                            <span class="shrink-0 capitalize text-gray-500">
+                              {{ departmentRoleLabel(member.role) }}
+                            </span>
+                          </li>
+                        </ul>
+                      </template>
+                    </div>
+                  </li>
+                </ul>
               </div>
             </div>
           </template>

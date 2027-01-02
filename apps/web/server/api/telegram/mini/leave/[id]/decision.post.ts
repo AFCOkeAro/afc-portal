@@ -51,7 +51,14 @@ function assertRowInScope(
 
 /** POST /api/telegram/mini/leave/:id/decision — zonal/area stage decision. */
 export default defineEventHandler(async (event) => {
-  const access = await requireTelegramLeaveAccess(event, { requireUser: true })
+  const access = await requireTelegramLeaveAccess(event)
+  if (!access.userId && !access.personId) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'Link this Telegram chat to a Pastor profile first',
+      data: { code: 'no_user_link' },
+    })
+  }
   const parsed = schema.safeParse(await readBody(event))
   if (!parsed.success) {
     throw createError({ statusCode: 400, statusMessage: 'Choose approve or reject' })
@@ -69,7 +76,7 @@ export default defineEventHandler(async (event) => {
     row.branch ? String(row.branch) : null,
     row.zone ? String(row.zone) : null,
   )
-  const actorId = String(access.userId ?? '')
+  const actorId = String(access.userId ?? access.personId ?? '')
   const scope = {
     ...access.scope,
     session: {

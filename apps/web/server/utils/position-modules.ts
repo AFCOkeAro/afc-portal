@@ -1211,6 +1211,10 @@ export interface TreasurerScopeAssignment {
 export interface PositionalAccess {
   /** True when the linked person heads an active department or group. */
   departmentHead: boolean
+  /** True for a Pastor (worker role or branch/zone/area pastoral pointer). */
+  isPastor: boolean
+  /** Pastoral leader read-only view of departments/groups in their scope. */
+  pastoralDepartmentView: boolean
   youthRoles: string[]
   youthRoleLabels: string[]
   youthAreaLeader: boolean
@@ -1236,6 +1240,8 @@ export interface PositionalAccess {
 
 const EMPTY_ACCESS: PositionalAccess = {
   departmentHead: false,
+  isPastor: false,
+  pastoralDepartmentView: false,
   youthRoles: [],
   youthRoleLabels: [],
   youthAreaLeader: false,
@@ -1587,6 +1593,12 @@ export async function resolvePositionalAccess(
     else if (scopeType === 'zone') ministryRoleSet.add('zone_secretary')
     else if (scopeType === 'branch') ministryRoleSet.add('branch_secretary')
   }
+  const isPastor =
+    ministryRoleSet.has('branch_pastor') ||
+    ministryRoleSet.has('zone_pastor') ||
+    ministryRoleSet.has('area_overseer') ||
+    workerRoles.some((role) => /pastor/i.test(role))
+  const pastoralDepartmentView = isPastor
   const treasurerRoleSet = new Set<string>()
   const treasurerScopes: TreasurerScopeAssignment[] = []
   for (const appointment of appointmentsRes.data ?? []) {
@@ -1784,12 +1796,23 @@ export async function resolvePositionalAccess(
       DEPARTMENT_POSITION_MODULES,
       visibleDepartments.flatMap((entry) => entry.modules),
     ),
+    ...(pastoralDepartmentView
+      ? [
+          {
+            ...g('departments', 'read'),
+            scope: 'own_branch' as const,
+            note: 'pastoral department view',
+          },
+        ]
+      : []),
   ]
   const deduped = new Map<string, Grant>()
   for (const grant of grants) deduped.set(`${grant.collection}:${grant.action}`, grant)
 
   const resolved: PositionalAccess = {
     departmentHead,
+    isPastor,
+    pastoralDepartmentView,
     youthRoles,
     youthRoleLabels,
     youthAreaLeader,

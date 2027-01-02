@@ -164,7 +164,7 @@ export default defineEventHandler(async (event) => {
     data: {
       requests,
       pastors,
-      can_create: Boolean(access.userId),
+      can_create: Boolean(access.userId || access.personId),
       my_person_id: access.personId,
       my_user_id: access.userId,
       my_role_label: access.roleLabel,

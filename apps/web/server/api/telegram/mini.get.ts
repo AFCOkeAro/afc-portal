@@ -344,6 +344,7 @@ export default defineEventHandler(async (event) => {
         canViewConferenceCentres: miniAccess?.canViewConferenceCentres ?? false,
         canViewLeave: miniAccess?.canViewLeave ?? false,
         canApproveLeave: miniAccess?.canApproveLeave ?? false,
+        canViewBranchDepartments: miniAccess?.canViewBranchDepartments ?? false,
         canManageManagementTeam: miniAccess?.canManageManagementTeam ?? false,
         canSetCoordinates: miniAccess?.canSetCoordinates ?? false,
         isPastorLeader: miniAccess?.isPastorLeader ?? false,
