@@ -6,6 +6,16 @@ import {
   verifyTelegramMiniRequest,
 } from '../../../../utils/telegram-mini-access'
 
+function mapBibleCentres(
+  rows: Array<{ id: string; name?: string | null; status?: string | null }>,
+): Array<{ id: string; name: string; status: string | null }> {
+  return rows.map((row) => ({
+    id: String(row.id),
+    name: String(row.name ?? 'Bible Study Centre'),
+    status: row.status ?? null,
+  }))
+}
+
 /**
  * GET /api/telegram/mini/attendance/options?branch=
  * Lightweight catalogues for the quick attendance form: Sunday School class
@@ -119,11 +129,7 @@ export default defineEventHandler(async (event) => {
         name: String(row.class_name ?? 'Class'),
         level: row.level ?? null,
       })),
-      bibleStudyCentres: (bscsRes.data ?? []).map((row) => ({
-        id: String(row.id),
-        name: String(row.name ?? 'Bible Study Centre'),
-        status: row.status ?? null,
-      })),
+      bibleStudyCentres: mapBibleCentres(bscsRes.data ?? []),
       prayerRoomTimes: resolvePrayerRoomTimes(
         branchRes.data?.prayer_room_time_1,
         branchRes.data?.prayer_room_time_2,
