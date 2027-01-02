@@ -341,8 +341,11 @@
 .afc-telegram-shell {
   min-height: 100dvh;
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
-  overscroll-behavior-y: contain;
-  -webkit-overflow-scrolling: touch;
+  /* overflow-x-hidden computes overflow-y:auto on this wrapper. Do not set
+   * overscroll-behavior-y: contain here: it traps touch scrolling inside the
+   * non-scrolling wrapper and stops the Telegram WebView from sliding the
+   * page vertically. Leave vertical touch panning to the document. */
+  touch-action: pan-y pinch-zoom;
 }
 
 /* Telegram WebView renders native checkboxes at inconsistent aspect ratios
