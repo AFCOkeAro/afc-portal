@@ -11,6 +11,7 @@ import {
 } from '../../../utils/portal'
 import { directusAdminToken } from '../../../utils/directus-admin'
 import { directusFetch } from '../../../utils/directus'
+import { forgetPositionModuleCache } from '../../../utils/position-modules'
 import {
   resolveLeadershipScope,
   scopeFilterForLeadership,
@@ -215,6 +216,7 @@ async function assignAssistant(
     String(appointment.id),
     { assistant_person: form.person, updated_at: new Date().toISOString() },
   )
+  forgetPositionModuleCache()
   return {
     ...updated,
     id: String(updated.id ?? appointment.id),

@@ -19,6 +19,7 @@ import {
   syncDepartmentsForLeadershipRole,
   syncYouthLeaderRole,
 } from '../../utils/leadership-sync'
+import { forgetPositionModuleCache } from '../../utils/position-modules'
 
 /**
  * POST /api/leadership/roles — set, change, clear or mark acting a configured
@@ -151,6 +152,7 @@ export default defineEventHandler(async (event) => {
         } catch (error) {
           console.warn('[leadership] department sync failed', error)
         }
+        forgetPositionModuleCache()
       }
 
       if (!form.person) {

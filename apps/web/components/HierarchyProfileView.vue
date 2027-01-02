@@ -284,7 +284,6 @@ const canManagePositions = computed(() =>
 )
 const canAssignRoles = computed(
   () =>
-    canEditLeadership.value &&
     permissions.can(COLLECTIONS.leadershipAppointments, 'create') &&
     permissions.can(COLLECTIONS.leadershipAppointments, 'update'),
 )
@@ -301,6 +300,7 @@ const assistantTarget = ref<LeadershipRoleRow | null>(null)
 const assistantPersonPick = ref('')
 const assistantSaving = ref(false)
 const assistantError = ref('')
+const assistantNeedsHead = computed(() => !assistantTarget.value?.person)
 const {
   personOptions: rolePersonOptions,
   personPending: rolePersonPending,
@@ -362,6 +362,10 @@ function openAssistantModal(role: LeadershipRoleRow): void {
 }
 async function saveAssistant(): Promise<void> {
   if (!assistantTarget.value) return
+  if (!assistantTarget.value.person) {
+    assistantError.value = 'Assign the main role holder before adding an assistant'
+    return
+  }
   assistantSaving.value = true
   assistantError.value = ''
   try {
@@ -383,6 +387,11 @@ async function saveAssistant(): Promise<void> {
 async function clearAssistant(): Promise<void> {
   assistantPersonPick.value = ''
   await saveAssistant()
+}
+function openAssistantHeadRole(): void {
+  const role = assistantTarget.value
+  showAssistantModal.value = false
+  if (role) openRoleModal(role)
 }
 function openRoleModal(role: LeadershipRoleRow): void {
   roleTarget.value = role
@@ -1498,11 +1507,10 @@ const branchColSpan = computed(
                 variant="ghost"
                 icon="i-lucide-user-plus"
                 :label="role.assistant_person ? 'Assistant' : 'Add assistant'"
-                :disabled="!role.person"
                 :title="
                   role.person
                     ? 'Add or change the assistant for this role'
-                    : 'Assign the main role holder first'
+                    : 'Open assistant assignment — assign the main role holder first'
                 "
                 @click="openAssistantModal(role)"
               />
@@ -3616,32 +3624,43 @@ const branchColSpan = computed(
             title="Could not update the assistant"
             :description="assistantError"
           />
-          <p
-            class="mb-3 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:bg-gray-950 dark:text-gray-300"
-          >
-            The assistant helps when the main holder is not digitally literate. They keep
-            their own role head and receive only the capture access needed:
-            <strong>{{
-              assistantTarget?.key?.includes('treasurer')
-                ? 'Weekly Remittances & Cash Certificate'
-                : 'weekly attendance'
-            }}</strong>
-            — not the full role.
-          </p>
-          <UFormField label="Assistant">
-            <EntitySelect
-              v-model="assistantPersonPick"
-              :items="assistantPersonItems"
-              server-search
-              :loading="rolePersonPending"
-              placeholder="Type a name or worker ID to search…"
-              class="w-full"
-              @update:search-term="onRoleSearch"
-            />
-          </UFormField>
-          <p class="mt-2 text-xs text-gray-500">
-            Leave empty and save to remove the assistant. The main holder stays unchanged.
-          </p>
+          <UAlert
+            v-if="assistantNeedsHead"
+            class="mb-3"
+            color="warning"
+            variant="subtle"
+            title="Assign the main role holder first"
+            :description="`This ${assistantTarget?.name ?? 'leadership role'} has no main holder yet. Assign the main holder, then add the assistant.`"
+          />
+          <template v-else>
+            <p
+              class="mb-3 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:bg-gray-950 dark:text-gray-300"
+            >
+              The assistant helps when the main holder is not digitally literate. They
+              keep their own role head and receive only the capture access needed:
+              <strong>{{
+                assistantTarget?.key?.includes('treasurer')
+                  ? 'Weekly Remittances & Cash Certificate'
+                  : 'weekly attendance'
+              }}</strong>
+              — not the full role.
+            </p>
+            <UFormField label="Assistant">
+              <EntitySelect
+                v-model="assistantPersonPick"
+                :items="assistantPersonItems"
+                server-search
+                :loading="rolePersonPending"
+                placeholder="Type a name or worker ID to search…"
+                class="w-full"
+                @update:search-term="onRoleSearch"
+              />
+            </UFormField>
+            <p class="mt-2 text-xs text-gray-500">
+              Leave empty and save to remove the assistant. The main holder stays
+              unchanged.
+            </p>
+          </template>
         </template>
         <template #footer>
           <div class="flex w-full flex-wrap justify-end gap-2">
@@ -3660,6 +3679,13 @@ const branchColSpan = computed(
               @click="showAssistantModal = false"
             />
             <UButton
+              v-if="assistantNeedsHead"
+              icon="i-lucide-user-round-cog"
+              label="Assign main role holder"
+              @click="openAssistantHeadRole"
+            />
+            <UButton
+              v-else
               icon="i-lucide-save"
               label="Save assistant"
               :loading="assistantSaving"
