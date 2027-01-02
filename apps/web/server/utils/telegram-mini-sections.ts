@@ -312,6 +312,13 @@ function youthPortalTiles(access: TelegramMiniAccess): MiniTileDef[] {
       allowed: () => true,
     }))
   }
+  const memberOnlyAccount =
+    !access.isPastorLeader &&
+    (access.roles.length === 0 ||
+      access.roles.every((role) => role === 'none' || role === 'member'))
+  // Shared lookup grants (branches:read) must not conjure Youth tiles for a
+  // member-only secretary/usher account with no youth role.
+  if (memberOnlyAccount) return []
   const tiles: MiniTileDef[] = []
   const seen = new Set<string>()
   for (const item of YOUTH_MODULE_LINKS) {

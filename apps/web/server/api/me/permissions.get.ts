@@ -19,8 +19,12 @@ import { requireSession } from '../../utils/session'
 import { intersectGrants } from '../../utils/impersonation'
 import { resolveLiveUserScope, scopeHasValues } from '../../utils/person-scope'
 import { directusAdminToken } from '../../utils/directus-admin'
-import { resolvePositionalAccess } from '../../utils/position-modules'
+import {
+  resolvePositionalAccess,
+  type PositionalAccess,
+} from '../../utils/position-modules'
 import { positionalModuleLinks } from '../../utils/positional-module-links'
+import { NAVIGATION } from '../../../utils/navigation'
 import { loadOrganiserContext } from '../../utils/organiser'
 import {
   applyOverrides,
@@ -34,6 +38,32 @@ import {
   applyUserPermissionExceptions,
   loadUserPermissionExceptions,
 } from '../../utils/permission-exceptions'
+
+const POSITIONAL_NAV_GROUPS: Record<string, string[]> = {
+  Youth: ['youth'],
+  'Outreach & AVS': ['outreach'],
+  Finance: ['finance'],
+  Attendance: ['reports'],
+  Reports: ['reports'],
+  'Ministry team': ['finance', 'reports', 'people', 'events', 'sunday_school'],
+}
+
+function positionalRoutePaths(
+  positional: PositionalAccess | null,
+  grants: Grant[],
+): string[] {
+  if (!positional) return []
+  const links = positionalModuleLinks(positional)
+  const groups = new Set(links.flatMap((link) => POSITIONAL_NAV_GROUPS[link.group] ?? []))
+  const paths = new Set(links.map((link) => link.to.split('?')[0] ?? '/'))
+  const granted = new Set(grants.map((grant) => `${grant.collection}:${grant.action}`))
+  for (const item of NAVIGATION) {
+    if (!groups.has(item.group)) continue
+    if (!granted.has(`${item.requires[0]}:${item.requires[1]}`)) continue
+    paths.add(item.to)
+  }
+  return [...paths]
+}
 
 /**
  * GET /api/me/permissions
@@ -142,13 +172,7 @@ export default defineEventHandler(async (event): Promise<CapabilitiesPayload> =>
     (positional?.departments ?? []).map((entry) => [entry.id, entry.modules]),
   )
   const pastoralDepartmentView = positional?.pastoralDepartmentView === true
-  const positionalPaths = positional
-    ? [
-        ...new Set(
-          positionalModuleLinks(positional).map((link) => link.to.split('?')[0] ?? '/'),
-        ),
-      ]
-    : []
+  const positionalPaths = positionalRoutePaths(positional, grants)
   payload.grants = grants
   payload.grants = applyOverrides(payload.grants, [])
   payload.sections = sections
