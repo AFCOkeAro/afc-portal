@@ -251,6 +251,27 @@ function addRowTotal(a: number | null, b: number | null): number | null {
   return a + b
 }
 
+const RETREAT_SPECIAL_ROW_MAP: Record<string, string> = {
+  teachers_secretaries: 'teachers_secretaries',
+  intermediate: 'intermediate',
+  children: 'children',
+  afternoon_adults: 'afternoon_adults',
+  afternoon_children: 'afternoon_children',
+  adults: 'afternoon_adults',
+  youth: 'intermediate',
+  teens: 'intermediate',
+  visitors: 'afternoon_adults',
+}
+const SPECIAL_PROGRAMME_ROW_MAP: Record<string, string> = {
+  adults: 'adults',
+  youth: 'adults',
+  teachers_secretaries: 'adults',
+  children: 'children',
+  teens: 'children',
+  visitors: 'visitors',
+  newcomers: 'visitors',
+}
+
 /** Fold legacy special-programme categories into the current form rows. */
 function normalizeSpecialRows(
   rows: Array<{
@@ -268,27 +289,7 @@ function normalizeSpecialRows(
   const defs = retreat
     ? ATTENDANCE_RETREAT_RALLY_BREAKDOWN_ROWS
     : ATTENDANCE_SPECIAL_BREAKDOWN_ROWS
-  const map: Record<string, string> = retreat
-    ? {
-        teachers_secretaries: 'teachers_secretaries',
-        intermediate: 'intermediate',
-        children: 'children',
-        afternoon_adults: 'afternoon_adults',
-        afternoon_children: 'afternoon_children',
-        adults: 'afternoon_adults',
-        youth: 'intermediate',
-        teens: 'intermediate',
-        visitors: 'afternoon_adults',
-      }
-    : {
-        adults: 'adults',
-        youth: 'adults',
-        teachers_secretaries: 'adults',
-        children: 'children',
-        teens: 'children',
-        visitors: 'visitors',
-        newcomers: 'visitors',
-      }
+  const map = retreat ? RETREAT_SPECIAL_ROW_MAP : SPECIAL_PROGRAMME_ROW_MAP
   const merged = new Map<
     string,
     {
